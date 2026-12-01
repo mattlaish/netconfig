@@ -192,21 +192,30 @@ def test_health_and_login_respond_while_real_cleanup_sql_is_paused(tmp_path, mon
     assert not cleaning.is_alive()
 
 
-def test_batch_sql_is_portable_to_postgres_adapter():
+def test_postgres_compaction_uses_adapter_sql_and_refuses_autocommit():
     from netconfig.postgres_core import PostgresConn
+    from netconfig.history_rollup import retire_batch
     class Cursor:
-        rowcount = 2
+        rowcount = 0
         description = None
+        def fetchall(self):
+            return []
+    class Acquired(Cursor):
+        description = [("acquired",)]
+        def fetchall(self):
+            return [{"acquired": True}]
     class Raw:
         def __init__(self):
             self.statements = []
         def execute(self, sql, args):
-            self.statements.append((sql, args))
-            return Cursor()
+            self.statements.append((sql,args))
+            return Acquired() if "pg_try_advisory_xact_lock" in sql else Cursor()
     raw = Raw()
-    assert delete_sensor_history_batch(PostgresConn(raw), 10.0, 20.0, 500) == [2, 2]
-    assert len(raw.statements) == 2
-    for sql, args in raw.statements:
-        assert "ORDER BY observed_at,id LIMIT %s" in sql
-        assert "WHERE id IN (SELECT id" in sql
-        assert args[-1] == 500
+    conn = PostgresConn(raw)
+    with pytest.raises(RuntimeError, match="dedicated"):
+        delete_sensor_history_batch(conn, 10.0, 20.0, 500)
+    assert retire_batch(conn, "sensor_observations", now=1000000, dialect="core-postgres")==0
+    assert "pg_try_advisory_xact_lock(%s)" in raw.statements[0][0]
+    assert "ctid AS retire_key" in raw.statements[1][0]
+    assert "FOR UPDATE" in raw.statements[1][0]
+    assert raw.statements[1][1][-1] == 1000

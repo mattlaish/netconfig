@@ -1,4 +1,4 @@
-"""24-hour PostgreSQL flow history, with bounded asynchronous write buffering.
+"""seven-day detailed PostgreSQL flow history, with bounded asynchronous write buffering.
 
 Uses the existing History PostgreSQL connection, not the Core Database. Receive
 timestamps and decoded counters are preserved; this is not lossless UDP capture
@@ -11,9 +11,10 @@ import time
 import uuid
 
 from . import ifhistory
+from .history_policy import HISTORY_SECONDS, HISTORY_HOURS
 from .history_diagnostics import failure_verdict, verdict_text
 
-RETENTION_SECONDS = 86400
+RETENTION_SECONDS = HISTORY_SECONDS
 QUERY_LIMIT = 200000
 COLUMNS = ("record_id", "ts", "exporter", "src", "dst", "sport", "dport",
            "proto", "packets", "bytes")
@@ -24,6 +25,8 @@ class PgFlowHistory(ifhistory.PgHistory):
     """Separate raw-flow table. All variable values use bound parameters."""
 
     def _create(self, c):
+        from .history_rollup import ensure_schema
+        ensure_schema(c, "postgres")
         c.execute(f"CREATE TABLE IF NOT EXISTS {TABLE} ("
                   "record_id text PRIMARY KEY, ts double precision NOT NULL, "
                   "exporter text NOT NULL, src text NOT NULL, dst text NOT NULL, "
@@ -78,6 +81,20 @@ class PgFlowHistory(ifhistory.PgHistory):
                     raise ValueError("flow probe roundtrip mismatch")
                 stage = "remove flow record"
                 c.execute(f"DELETE FROM {TABLE} WHERE record_id=%s", (probe["record_id"],))
+                from .history_rollup import summarize_rows, read_daily
+                now = time.time()
+                sample = {**probe, "ts": now-8*86400,
+                          "exporter": "probe-"+uuid.uuid4().hex}
+                stage = "write daily traffic summary"
+                summarize_rows(c, TABLE, [sample], now=now, dialect="postgres")
+                summarize_rows(c, TABLE, [sample], now=now, dialect="postgres")
+                stage = "read daily traffic summary"
+                daily = read_daily(c, TABLE, device=sample["exporter"], now=now, dialect="postgres")
+                if len(daily) != 1 or daily[0]["count"] != 2:
+                    raise ValueError("daily traffic summary probe mismatch")
+                stage = "remove daily traffic summary"
+                c.execute("DELETE FROM history_daily WHERE kind=%s AND device=%s",
+                          (TABLE, sample["exporter"]))
                 c.rollback()
             return {"ok": True, "stage": "complete",
                     "message": "Saved History connection passed NetFlow table setup, write, read and cleanup checks."}
@@ -87,15 +104,25 @@ class PgFlowHistory(ifhistory.PgHistory):
             return {"ok": False, "stage": stage, "verdict": verdict,
                     "message": verdict_text(verdict)}
 
-    def prune(self, now=None):
-        self.ensure_schema()
-        cutoff = (time.time() if now is None else now) - RETENTION_SECONDS
+    def prune(self, now=None, limit=10000):
+        """Summarize then retire a bounded batch in one transaction."""
+        from .history_rollup import ensure_schema, retire_batch, expire_daily
         with self._connect() as c:
-            # Short transactions; repeat on later maintenance ticks after a backlog.
-            result = c.execute(f"DELETE FROM {TABLE} WHERE record_id IN "
-                      f"(SELECT record_id FROM {TABLE} WHERE ts < %s LIMIT 10000)", (cutoff,))
+            c.execute("SET LOCAL statement_timeout = '2000ms'")
+            c.execute("SET LOCAL lock_timeout = '100ms'")
+            if not c.execute("SELECT to_regclass(%s)", (TABLE,)).fetchone()[0]:
+                return 0
+            ensure_schema(c, "postgres")
+            count = retire_batch(c, TABLE, now=now, limit=limit, dialect="postgres")
+            expire_daily(c, now, "postgres")
             c.commit()
-            return result.rowcount
+            return count
+
+    def daily(self, device=None, since=None, before=None):
+        from .history_rollup import read_daily
+        with self._connect() as c:
+            return read_daily(c, TABLE, device=device, since=since, before=before,
+                              dialect="postgres")
 
     def read(self, since, until, exporter=None, limit=QUERY_LIMIT):
         # Read-only: schema provisioning belongs to the background worker.
@@ -168,7 +195,7 @@ class FlowHistory:
         # None = not yet known; False = no History database is set, so nothing is
         # buffered and nothing is reported as lost (memory mode is the setup).
         self._configured = None
-        self._status = {"enabled": True, "configured": None, "retention_hours": 24, "written": 0,
+        self._status = {"enabled": True, "configured": None, "retention_hours": HISTORY_HOURS, "written": 0,
                         "dropped": 0, "expired": 0, "last_write_ts": None,
                         "last_maintenance_ts": None, "write_error": "Waiting for database connection.",
                         "read_error": "", "maintenance_error": ""}

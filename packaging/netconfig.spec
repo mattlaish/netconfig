@@ -1,6 +1,6 @@
 Name:           netconfig
 Version:        2.0.0
-Release:        67.14%{?dist}
+Release:        67.15%{?dist}
 Summary:        Network configuration and security operations console
 License:        Proprietary
 BuildArch:      noarch
@@ -80,6 +80,7 @@ exit 0
 %dir /opt/netconfig
 /opt/netconfig/netconfig
 /opt/netconfig/selftest.py
+/opt/netconfig/rebuild_history.py
 /opt/netconfig/README.md
 /opt/netconfig/INSTALL.md
 /opt/netconfig/WEBGUI.md
@@ -97,6 +98,11 @@ exit 0
 %dir %attr(0700,netconfig,netconfig) %{_localstatedir}/lib/netconfig
 
 %changelog
+* Tue Dec 01 2026 OpenAI <noreply@openai.com> - 2.0.0-67.15
+- Keep seven-day monitoring detail and thirty-calendar-day daily summaries with atomic bounded compaction.
+- Stop inventory-wide Sensor rewrites after individual SNMP polls and preserve sign-in responsiveness.
+- Include verified offline history rebuild tooling, recent security and operator workflow corrections.
+
 * Thu Nov 12 2026 OpenAI <noreply@openai.com> - 2.0.0-67.14
 - Show saved monitoring availability on Devices cards and move collection settings into Network devices.
 - Refresh Traffic views in place, add destination reverse DNS, and compact the throughput display.

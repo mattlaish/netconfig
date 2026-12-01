@@ -278,6 +278,7 @@ def collect_netconfig_payload(repo_root: Path, package_version: str) -> list[Pac
             add_file(dest, path, 0o644)
 
     add_file("/opt/netconfig/selftest.py", repo_root / "opt/netconfig/selftest.py", 0o644)
+    add_file("/opt/netconfig/rebuild_history.py", repo_root / "opt/netconfig/rebuild_history.py", 0o644)
     add_file("/usr/bin/netconfig", repo_root / "usr/bin/netconfig", 0o755, normalize_lf=True)
     add_dir("/usr/share/netconfig", 0o755)
     add_dir("/usr/share/netconfig/snmp-profiles", 0o755)

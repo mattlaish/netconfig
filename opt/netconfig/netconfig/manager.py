@@ -994,7 +994,7 @@ class Manager:
                self.settings.get("pg_host"), self.settings.get("pg_port"),
                self.settings.get("pg_dbname"), self.settings.get("pg_user"),
                self.settings.get("pg_sslmode"),
-               self.settings.get("if_history_hours", 24), bool(pw))
+               168, bool(pw))
         if key != self._ifhist_key:
             self._ifhist_key = key
             self._ifhist = _ifhistory.get_backend(self.settings, password=pw)
@@ -1010,7 +1010,8 @@ class Manager:
         before_id = self.sensors.latest_transition_id()
         facts=self.inv.get_facts(device_name) or {}
         self.sensors.refresh_vendor_profile(device_name, self.vendor_profiles.match(facts.get("sysobjectid", "")))
-        self.sensors.refresh_inventory_health(self.inv)
+        self.sensors.refresh_device_health(device_name)
+        self.sensors.refresh_endpoint_evidence("")
         bridged = []
         for transition in self.sensors.transitions_after_id(before_id, device=device_name):
             row = self.events.record_sensor_transition(transition)
@@ -1046,7 +1047,7 @@ class Manager:
                             v3=v3, timeout=self.settings.get("snmp_timeout", 2.0))
                     samples = self.inv.set_interfaces(
                         device_name, ifs,
-                        history_seconds=self.settings.get("snmp_history_seconds", 1800))
+                        history_seconds=7 * 86400)
                     iface_count = len(ifs)
                     self.db.set_topology_interfaces(device_name, ifs)
                     backend = self._history_backend()
@@ -1146,6 +1147,8 @@ class Manager:
         return out
 
     def close(self):
+        if hasattr(self, "_history_maintenance"):
+            self._history_maintenance.close()
         if hasattr(self, "_console_operations"):
             self._console_operations.close()
         self.db.close()

@@ -1,3 +1,68 @@
+## Release 67.15 monitoring-history upgrade RPM — 2026-12-01
+
+The user requested a new upgrade RPM. Selected identity: 2.0.0-67.15.el10,
+newer than 67.14 and the reported installed 67.13. Preserve all December 1
+seven-day-detail / thirty-day-daily-summary source repairs plus November
+security and operator workflow changes.
+
+The spec and stdlib offline builder explicitly include
+/opt/netconfig/rebuild_history.py. The canonical source-tar build now also
+includes packaging/bootstrap-postgres-core.sh required by its spec.
+Package-version generation drives both sign-in and authenticated footer.
+
+Installing the RPM does not rebuild or truncate the Core database. When the
+updated service starts, bounded background compaction summarizes days 8–30,
+then deletes the same old raw rows atomically; older monitoring samples and
+expired daily buckets are removed. This makes SQLite pages reusable but does
+not shrink a 375 GiB DB or immediately free filesystem space. Offline rebuilding
+is separate and requires enough candidate/temp space; do not assume 23 GiB fits.
+
+Packaging uses the existing unsigned offline helper on Windows. Two identical
+builds and independent artifact/source verification are required before
+delivery. External build evidence belongs under dist, outside the source-SBOM
+hash cycle. Live AlmaLinux DNF/systemd/SELinux, actual PostgreSQL and large-DB
+migration remain unqualified; there is no production release promotion.
+No Git operation or live DB action is authorized/performed.
+
+## Large existing SQLite DB: seven-day detail / thirty-day summary rebuild
+
+Source update 2026-12-01, not yet a new RPM. Helper:
+opt/netconfig/rebuild_history.py; future installed path:
+/opt/netconfig/rebuild_history.py. It imports the updated adjacent policy/
+compactor. Run from the complete updated source tree or an updated install;
+a lone script beside an old installation is insufficient.
+
+About 23 GiB free is NOT assurance the candidate will fit. Seven days of old
+amplified samples may require much more space. Arrange sufficient destination
+AND SQLite temporary space first. The tool reserves 2 GiB and refuses an
+existing candidate. Reading retained old history may take hours; batch/working
+progress is printed. It does not use DBSTAT, full-history COUNT or in-place
+VACUUM.
+
+Stop netconfig-web and all audit/backup DB users. Linux checks actual open
+inodes, including bind aliases. Keep recovery backups. From the updated source
+tree, build a candidate on a filesystem with sufficient room:
+
+~~~sh
+sudo systemctl stop netconfig-web
+sudo /usr/bin/python3.12 opt/netconfig/rebuild_history.py --source /var/lib/netconfig/inventory.db --output /path/with/enough/space/inventory.compact.db
+~~~
+
+The default leaves the original unchanged. Do not run another copy concurrently.
+--apply requires a new absent candidate on the SAME filesystem as the source.
+It copies seven-day detail, compacts days 8–30, preserves other tables and
+sequence/application metadata, verifies raw content and per-series daily
+statistics, checks SQLite/FK integrity and refuses a changed/busy source.
+Successful explicit --apply preserves owner/mode, handles WAL sidecars and
+atomically replaces the source; it intentionally discards expired monitoring
+data. Failure leaves the original in place; a partial candidate is not a backup.
+
+A previous candidate is not blindly promoted; another explicit build/apply is
+needed while the source remains idle. The tool does not restart services.
+Install the updated runtime repair before restarting and verify login/8778,
+collection, daily history, cleanup/queue errors and DB growth. None of these
+production operations was executed during this source session.
+
 Version 2.0.0-67.14.el10 upgrades 67.13 with Devices monitoring cards,
 Traffic auto-refresh and destination lookup, and consistent package version
 display on the sign-in screen and console footer.

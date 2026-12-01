@@ -4,7 +4,7 @@ A small UDP listener that receives NetFlow export packets from network devices,
 parses flow records, and keeps a bounded in-memory ring of recent flows per
 exporter (keyed by the exporter's source IP, which maps to a device host).
 
-The receiver uses only the Python standard library. Optional 24-hour PostgreSQL
+The receiver uses only the Python standard library. Optional seven-day detailed PostgreSQL
 history is written by a separate bounded background worker. IPFIX (v10) is not
 decoded; unknown versions are counted and ignored.
 """

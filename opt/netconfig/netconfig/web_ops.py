@@ -665,7 +665,7 @@ class WebOpsMixin:
                 '<div><label>Heartbeat ms</label><input name="heartbeat_interval_ms" value="0"></div></div>'
                 '<div class="row"><div><label>Window seconds</label><input name="window_seconds" value="30"></div>'
                 '<div><label>Collection interval seconds</label><input name="collection_interval_seconds" value="60"></div>'
-                '<div><label>Retention days</label><input name="retention_days" value="30"></div></div>'
+                '<div><label>Detailed history (days)</label><input name="retention_days" value="7" readonly><span class=muted>Daily summaries through 30 days.</span></div></div>'
                 '<button>Create subscription</button></form></div>'
             )
         detail = ""
@@ -708,7 +708,7 @@ class WebOpsMixin:
                         f'<div><label>Heartbeat ms</label><input name="heartbeat_interval_ms" value="{int(sub.get("heartbeat_interval_ms") or 0)}"></div>'
                         f'<div><label>Window seconds</label><input name="window_seconds" value="{int(sub.get("window_seconds") or 30)}"></div></div>'
                         f'<div class="row"><div><label>Collection interval seconds</label><input name="collection_interval_seconds" value="{int(sub.get("collection_interval_seconds") or 60)}"></div>'
-                        f'<div><label>Retention days</label><input name="retention_days" value="{int(sub.get("retention_days") or 30)}"></div></div>'
+                        f'<div><label>Detailed history (days)</label><input name="retention_days" value="7" readonly><span class=muted>Daily summaries through 30 days.</span></div></div>'
                         '<button>Save subscription</button></form>'
                     )
                 path_opts = ''.join(
@@ -740,7 +740,7 @@ class WebOpsMixin:
             maintenance = (
                 '<div class="panel"><h2>Telemetry maintenance</h2><div class="row">'
                 f'<form method="post" action="/ops-telemetry-run-due">{self._csrf_field()}<label>Scheduler batch limit</label><input name="limit" value="32"><button>Run due subscriptions</button></form>'
-                f'<form method="post" action="/ops-telemetry-prune">{self._csrf_field()}<p class="muted">Prune samples using each subscription retention policy.</p><button>Run retention prune</button></form>'
+                f'<form method="post" action="/ops-telemetry-prune">{self._csrf_field()}<p class="muted">Summarize samples older than 7 days; keep daily summaries through 30 days.</p><button>Run retention prune</button></form>'
                 '</div></div>'
             )
         table = f'<div class="panel"><h2>Subscriptions</h2><table><tr><th>Name</th><th>Device</th><th>Path</th><th>Mode</th><th>State</th><th>Enabled</th><th>Interval</th></tr>{"".join(rows) or "<tr><td colspan=7 class=muted>no subscriptions</td></tr>"}</table></div>'
@@ -755,7 +755,7 @@ class WebOpsMixin:
             "heartbeat_interval_ms": int(_value(form, "heartbeat_interval_ms", "0")),
             "window_seconds": int(_value(form, "window_seconds", "30")),
             "collection_interval_seconds": int(_value(form, "collection_interval_seconds", "60")),
-            "retention_days": int(_value(form, "retention_days", "30")),
+            "retention_days": int(_value(form, "retention_days", "7")),
         }
 
     def _do_ops_telemetry_create(self, form, sess):

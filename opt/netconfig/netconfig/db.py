@@ -99,6 +99,16 @@ CREATE TABLE IF NOT EXISTS runs (
 CREATE INDEX IF NOT EXISTS idx_runs_device ON runs(device, ts);
 
 
+CREATE TABLE IF NOT EXISTS history_daily (
+    kind TEXT NOT NULL, series_key TEXT NOT NULL, day REAL NOT NULL,
+    device TEXT NOT NULL DEFAULT '', subject TEXT NOT NULL DEFAULT '', identity_json TEXT NOT NULL,
+    stats_json TEXT NOT NULL,
+    PRIMARY KEY(kind,series_key,day)
+);
+CREATE INDEX IF NOT EXISTS idx_history_daily_time ON history_daily(day);
+CREATE INDEX IF NOT EXISTS idx_history_daily_device ON history_daily(device,kind,day);
+CREATE INDEX IF NOT EXISTS idx_history_daily_subject ON history_daily(kind,subject,day);
+
 -- ---- sensor history (MC-2) -----------------------------------------------
 CREATE TABLE IF NOT EXISTS sensor_observations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -307,6 +317,8 @@ CREATE TABLE IF NOT EXISTS interface_samples (
     out_bps REAL
 );
 CREATE INDEX IF NOT EXISTS idx_ifsamp ON interface_samples(device, ts);
+CREATE INDEX IF NOT EXISTS idx_interface_samples_time ON interface_samples(ts);
+
 
 -- ---- audit trail -----------------------------------------------------------
 -- Append-only record of who did what. Satisfies the "who requested / approved /
@@ -790,7 +802,7 @@ CREATE TABLE IF NOT EXISTS telemetry_subscriptions (
     path TEXT NOT NULL, mode TEXT NOT NULL DEFAULT 'ON_CHANGE', encoding TEXT NOT NULL DEFAULT 'json_ietf',
     sample_interval_ms INTEGER NOT NULL DEFAULT 10000, heartbeat_interval_ms INTEGER NOT NULL DEFAULT 0,
     window_seconds INTEGER NOT NULL DEFAULT 30, collection_interval_seconds INTEGER NOT NULL DEFAULT 60,
-    retention_days INTEGER NOT NULL DEFAULT 30, next_run_ts REAL NOT NULL DEFAULT 0,
+    retention_days INTEGER NOT NULL DEFAULT 7, next_run_ts REAL NOT NULL DEFAULT 0,
     enabled INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL DEFAULT 'IDLE',
     last_error TEXT NOT NULL DEFAULT '', created_ts REAL NOT NULL, updated_ts REAL NOT NULL, last_run_ts REAL NOT NULL DEFAULT 0
 );
@@ -1029,6 +1041,10 @@ CREATE INDEX IF NOT EXISTS idx_correlation_runs_fingerprint
     ON correlation_runs(incident_id, mode, rule_version, input_fingerprint, state, finished_ts DESC);
 CREATE INDEX IF NOT EXISTS idx_correlation_runs_state
     ON correlation_runs(state, started_ts);
+
+CREATE INDEX IF NOT EXISTS idx_monitor_history_time ON monitor_results(ts,id);
+CREATE INDEX IF NOT EXISTS idx_telemetry_samples_time ON telemetry_samples(observed_ts,id);
+CREATE INDEX IF NOT EXISTS idx_telemetry_points_time ON telemetry_points(observed_ts,id);
 """
 
 # Additive column migrations: (table, column, coldef). Applied only if absent.
@@ -1147,7 +1163,7 @@ _MIGRATIONS = [
     ("structured_change_transactions", "rollback_transaction_id", "INTEGER"),
     ("telemetry_subscriptions", "window_seconds", "INTEGER NOT NULL DEFAULT 30"),
     ("telemetry_subscriptions", "collection_interval_seconds", "INTEGER NOT NULL DEFAULT 60"),
-    ("telemetry_subscriptions", "retention_days", "INTEGER NOT NULL DEFAULT 30"),
+    ("telemetry_subscriptions", "retention_days", "INTEGER NOT NULL DEFAULT 7"),
     ("telemetry_subscriptions", "next_run_ts", "REAL NOT NULL DEFAULT 0"),
     ("desired_states", "revision", "INTEGER NOT NULL DEFAULT 1"),
     ("desired_states", "supersedes_id", "INTEGER"),
@@ -1227,15 +1243,20 @@ def delete_sensor_history_batch(conn, observation_before, transition_before, lim
     The primary-key subquery is portable to SQLite and PostgreSQL; DELETE LIMIT
     is not. Callers own connection isolation/locking and error recovery.
     """
+    from .history_rollup import ensure_schema, retire_batch
+    from .history_policy import HISTORY_SECONDS
+    if getattr(conn, "dialect", "") == "postgres":
+        raise RuntimeError("PostgreSQL compaction requires the dedicated maintenance transaction")
     counts = []
+    ensure_schema(conn)
     for table, cutoff in (("sensor_observations", observation_before),
                           ("sensor_transitions", transition_before)):
-        cur = conn.execute(
-            f"DELETE FROM {table} WHERE id IN ("
-            f"SELECT id FROM {table} WHERE observed_at<? "
-            "ORDER BY observed_at,id LIMIT ?)", (cutoff, limit))
+        if hasattr(conn, "in_transaction") and not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
+        count = retire_batch(conn, table, now=cutoff + HISTORY_SECONDS, limit=limit,
+                             dialect="core-postgres" if getattr(conn, "dialect", "") == "postgres" else "sqlite")
         conn.commit()
-        counts.append(cur.rowcount)
+        counts.append(count)
     return counts
 
 
@@ -1252,6 +1273,7 @@ class _LockedConn:
         # databases have no filename and must keep using their original handle.
         filename = next((r[2] for r in conn.execute("PRAGMA database_list")
                          if r[1] == "main"), "")
+        self.history_space_path = str(Path(filename).parent) if filename else None
         self._maintenance_uri = Path(filename).as_uri() + "?mode=rw" if filename else None
 
     def prune_sensor_history_batch(self, observation_before, transition_before, limit):
@@ -1451,6 +1473,8 @@ class Database:
         self.conn.commit()
 
     def result_history(self, device, kind=None, target=None, since=None, limit=500):
+        from .history_policy import history_since
+        since = history_since(since)
         q = "SELECT * FROM monitor_results WHERE device=?"
         args = [device]
         if kind:
@@ -1463,8 +1487,16 @@ class Database:
         return [dict(r) for r in self.conn.execute(q, args).fetchall()]
 
     def prune_results(self, older_than_ts):
-        self.conn.execute("DELETE FROM monitor_results WHERE ts < ?", (older_than_ts,))
-        self.conn.commit()
+        """Compatibility entry point; never bypass daily compaction."""
+        from types import SimpleNamespace
+        from .history_maintenance import HistoryMaintenance
+        manager = SimpleNamespace(db=self, paths=SimpleNamespace(inventory_db=self.path))
+        worker = HistoryMaintenance(manager)
+        counts = worker.run_once(tables=(("monitor_results","ts",("id",)),),
+                                 postgres_history=False,before=float(older_than_ts))
+        if worker.status["errors"]:
+            raise RuntimeError("Monitor history maintenance is busy; source rows were kept")
+        return counts.get("monitor_results",0)
 
     def latest_monitor_results(self, device, targets):
         """Get one indexed result per currently configured (kind, target)."""

@@ -418,14 +418,13 @@ def poll_once(manager):
 
 def poller(manager, interval, stop):
     """Background loop. Prunes history beyond the retention window each pass."""
-    retain = float(manager.settings.get("monitor_history_days", 7)) * 86400
     while not stop.is_set():
         try:
             if not manager.scheduler_leader("monitor-poller"):
                 stop.wait(interval)
                 continue
             poll_once(manager)
-            manager.db.prune_results(time.time() - retain)
+            # Independent history maintenance owns bounded cleanup.
         except Exception:
             pass
         stop.wait(interval)

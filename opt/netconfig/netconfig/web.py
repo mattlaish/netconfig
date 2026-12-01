@@ -15,6 +15,7 @@ from pathlib import Path
 from . import compliance as _compliance
 from .users import can as _can
 from .monitor import snmp_availability
+from .history_policy import HISTORY_SECONDS, HISTORY_HOURS
 from . import workspaces
 from .workflow import Workflow, Scripts
 from .drivers import get_driver as _get_driver
@@ -741,6 +742,7 @@ class Console(WebWorkflowMixin, WebUxMixin, WebFeatureControlsMixin, WebDatabase
             "/diagnostics": lambda s: self._diagnostics_page(s),
             "/traces": lambda s: self._traces_page(q, s),
             "/debug-download": lambda s: self._debug_download(q, s),
+            "/device-history": lambda s: self._device_history_page(q, s),
             "/snmp-series": lambda s: self._snmp_series(q, s),
             "/snmp-history": lambda s: self._snmp_history(q, s),
             "/secret-info": lambda s: self._secret_info(q, s),
@@ -1013,6 +1015,14 @@ class Console(WebWorkflowMixin, WebUxMixin, WebFeatureControlsMixin, WebDatabase
                 'placeholder="Vault master password" required>'
                 '<div style="flex:0"><button>Reveal saved values once</button></div></form></div>')
 
+    def _device_history_page(self, q, sess):
+        name = (q.get("name") or [""])[0]
+        if not self.manager.inv.get(name):
+            return self._send("unknown device",404,"text/plain")
+        from .web_history import device_history
+        body = device_history(self,name,(q.get("kind") or ["sensor_observations"])[0])
+        return self._send(self._page("Daily history · "+name,body,sess))
+
     def _device_monitoring_trends(self, q, sess):
         name = (q.get("name") or [""])[0].strip()
         dev = self.manager.inv.get(name)
@@ -1276,7 +1286,8 @@ class Console(WebWorkflowMixin, WebUxMixin, WebFeatureControlsMixin, WebDatabase
             ("monitoring", "Monitoring", portmon_panel + appmon_panel),
             ("addresses", "ARP / MAC", addresses),
         ], "device-tabs")
-        inner = self._device_tools(dev, sess) + inner
+        daily_link = "/device-history?" + urllib.parse.urlencode({"name": name})
+        inner = self._device_tools(dev, sess) + f'<p><a href="{html.escape(daily_link, quote=True)}">Daily history · days 8–30</a></p>' + inner
         self._send(self._page(f"Device \u00b7 {name}", inner, sess), reveal_status,
                    headers=reveal_headers)
 
@@ -1549,7 +1560,7 @@ class Console(WebWorkflowMixin, WebUxMixin, WebFeatureControlsMixin, WebDatabase
 <label style="color:var(--text);font-weight:400"><input type=checkbox name=netflow_enabled value=1 style="width:auto" {"checked" if s.get("netflow_enabled") else ""}> receive NetFlow</label>
 <div class=muted>UDP listener for flow exports from network devices</div></div>
 {field("netflow_port","NetFlow UDP port","default 2055")}{field("netflow_max_flows","Recent flows kept per device","memory fallback only; default 10000")}</div>
-<label><input type=checkbox name=netflow_history_enabled value=1 {"checked" if s.get("netflow_history_enabled", True) else ""}> Save flow history for 24 hours</label>
+<label><input type=checkbox name=netflow_history_enabled value=1 {"checked" if s.get("netflow_history_enabled", True) else ""}> Save 7-day flow detail and daily totals through 30 days</label>
 <p class=muted>Uses the History PostgreSQL connection and vault password from <a href="/settings?section=db">Database settings</a>, in a separate flow table. Independent of interface-history retention. Starts saving new records after restart; previously discarded flows cannot be recovered. Traffic pages show database failures and incomplete results.</p>
 <label style="color:var(--text);font-weight:400"><input type=checkbox name=netflow_resolve_names value=1 style="width:auto" {"checked" if s.get("netflow_resolve_names") else ""}> Look up host names (reverse DNS)</label>
 <div class=muted>Names are looked up in the background using this server's DNS resolver and cached; pages never wait for DNS.</div>
@@ -1566,7 +1577,7 @@ class Console(WebWorkflowMixin, WebUxMixin, WebFeatureControlsMixin, WebDatabase
             content = f"""<div class="panel"><h2>Monitoring &amp; alerts</h2>
 <p class="muted">Background port, HTTP and TLS monitoring schedule and retention.</p>
 {form}<div class="row">{field("monitor_poll_interval","Monitor poll interval (s)","0 = off; e.g. 60 enables background polling")}
-{field("monitor_history_days","Monitor history retention (days)")}</div>
+<div><label>Monitoring history retention</label><input name=monitor_history_days value=7 readonly></div></div>
 <h3>Event-driven collection &amp; digest</h3>
 <div class="row"><div><label>Syslog change receiver</label><label style="color:var(--text);font-weight:400"><input type=checkbox name=syslog_enabled value=1 style="width:auto" {"checked" if s.get("syslog_enabled") else ""}> enabled (restart required)</label></div>
 {field("syslog_port","Syslog UDP port","default 5514; forward udp/514 if required")}{field("syslog_queue_size","Maximum queued Syslog messages")}{field("syslog_debounce_seconds","Minimum time between change collections (s)")}</div>
@@ -1680,7 +1691,7 @@ bind/port changes take effect on next console restart.</p>
 {field("netflow_max_flows","Recent flows kept per device")}</div>
 <h2 style="margin-top:18px">Monitoring &amp; alerts</h2>
 <div class="row">{field("monitor_poll_interval","Monitor poll interval (s)","0 = off; e.g. 60 polls port/http/tls in the background")}
-{field("monitor_history_days","Monitor history retention (days)")}</div>
+<div><label>Monitoring history retention</label><input name=monitor_history_days value=7 readonly></div></div>
 <h2 style="margin-top:18px">SMTP (alert email)</h2>
 <div class="row"><div><label>Send alert email</label>
 <label style="color:var(--text);font-weight:400"><input type=checkbox name=smtp_enabled value=1 style="width:auto" {"checked" if s.get("smtp_enabled") else ""}> enabled</label></div>
@@ -2101,7 +2112,9 @@ The client secret is stored in the vault.</p>
         device = (q.get("device") or [""])[0]
         m = self.manager
         window = float(m.settings.get("snmp_history_seconds", 1800))
-        series = m.inv.get_samples(device, since=time.time() - window)
+        window = max(1, min(window, HISTORY_SECONDS))
+        series = m.inv.get_samples(device, since=time.time() - window,
+                                   bucket_seconds=max(1, int((window + 398) // 399)))
         def _idx(k):
             return int(k) if str(k).isdigit() else 0
         interfaces = [{"ifindex": k, "descr": v["descr"], "points": v["points"][-400:]}
@@ -2112,7 +2125,7 @@ The client secret is stored in the vault.</p>
         self._send(json.dumps(payload), ctype="application/json")
 
     def _snmp_history(self, q, sess):
-        """24h (configurable) interface throughput from the optional history
+        """Seven-day interface throughput from the optional history
         backend. Same JSON shape as _snmp_series so the graph JS is reused;
         `enabled: false` tells the client no backend is configured."""
         device = (q.get("device") or [""])[0]
@@ -2122,8 +2135,8 @@ The client secret is stored in the vault.</p>
             return self._send(json.dumps(
                 {"device": device, "enabled": False, "interfaces": []}),
                 ctype="application/json")
-        hours = float(m.settings.get("if_history_hours", 24) or 24)
-        bucket = int(m.settings.get("if_history_bucket_seconds", 60) or 60)
+        hours = float(HISTORY_HOURS)
+        bucket = int(m.settings.get("if_history_bucket_seconds", 600) or 600)
         try:
             series = backend.read(device, hours=hours, bucket_seconds=bucket)
         except Exception as e:
@@ -2159,7 +2172,7 @@ The client secret is stored in the vault.</p>
         seed_json = json.dumps(seed).replace("<", "\\u003c")
         dev_json = json.dumps(device).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
         js = _GRAPH_JS.replace("__DEV__", dev_json).replace("__IV__", str(refresh))
-        hist_hours = int(self.manager.settings.get("if_history_hours", 24) or 24)
+        hist_hours = int(HISTORY_HOURS)
         mode_ctrl = ""
         if self.manager._history_backend() is not None:
             mode_ctrl = (
@@ -3363,6 +3376,10 @@ def serve(manager, bind="127.0.0.1", port=8778):
         scheme = "https"
     else:
         Console.tls_enabled = False
+    from .history_maintenance import HistoryMaintenance
+    manager._history_maintenance = HistoryMaintenance(manager, stop)
+    manager._history_maintenance.start()
+    manager.sensors.history.external_maintenance = True
     print(f"NetConfig console on {scheme}://{bind}:{port}  (Ctrl-C to stop)")
     if interval > 0:
         print(f"  background SNMP poller: every {interval}s (vault must be unlocked)")
@@ -3377,6 +3394,7 @@ def serve(manager, bind="127.0.0.1", port=8778):
         print("\nshutting down")
     finally:
         stop.set()
+        manager._history_maintenance.close()
         if Console.netflow:
             Console.netflow.stop()
         if Console.syslog:

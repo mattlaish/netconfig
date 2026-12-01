@@ -69,7 +69,7 @@ Main database credential status: <b>{core_secret_label}</b>.</p>
 <p class="muted">Optional long-term interface-rate history. This connection is independent from
 the Core Database. Existing installations temporarily inherit legacy shared PostgreSQL fields until
 these History settings are saved.</p>
-<p class=muted>NetFlow can reuse this connection to save flow records for a separate, fixed 24-hour period. Enable it and check saving status in <a href="/settings?section=netflow">NetFlow settings</a>. The interface-history switch and retention below do not control NetFlow.</p>
+<p class=muted>NetFlow can reuse this connection to save flow records for 7 days of detail and daily exporter totals through 30 days. Enable it and check saving status in <a href="/settings?section=netflow">NetFlow settings</a>. The interface-history switch and retention below do not control NetFlow.</p>
 {history_form}<div class="row"><div><label>Interface history store</label>
 <label style="color:var(--text);font-weight:400"><input type=checkbox name=if_history_enabled value=1 style="width:auto" {"checked" if s.get("if_history_enabled") else ""}> enabled</label></div>
 {hfield("if_history_pg_host","pg_host","History PostgreSQL host","hostname or IP")}
@@ -79,7 +79,7 @@ these History settings are saved.</p>
 <div><label>History SSL mode</label><select name=if_history_pg_sslmode>{history_sslmodes}</select></div></div>
 <div class="row"><div><label>History database password{" ✓ set" if history_pw_set else ""}</label>
 <input type=password name=if_history_pg_password placeholder="interface and flow history; kept in vault"></div>
-{field("if_history_hours","History retention (hours)","default graph window; e.g. 24")}
+<div><label>History retention</label><input name=if_history_hours value=168 readonly><div class=muted>7 days of detail; daily summaries through 30 days.</div></div>
 {field("if_history_bucket_seconds","Downsample bucket (s)","points averaged into this bucket")}</div>
 <p class=muted>The test uses saved connection settings and the saved Vault password. Save any edits first.</p>
 <button>Save Interface History settings</button>

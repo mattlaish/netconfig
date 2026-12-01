@@ -5,7 +5,7 @@ import uuid
 
 import pytest
 
-from netconfig.netflow_history import PgFlowHistory
+from netconfig.netflow_history import PgFlowHistory, RETENTION_SECONDS
 
 
 @pytest.mark.integration
@@ -27,12 +27,17 @@ def test_real_postgres_history_restart_retention_and_unsigned_counters():
                    "dport": 443, "proto": "TCP", "packets": 2, "bytes": (1 << 64) - 1}
             assert backend.check_flow_ready()["ok"]
             assert backend.read(now - 86400, now)[0] == []
-            backend.write([row, dict(row, record_id=uuid.uuid4().hex, ts=now - 86401)])
+            backend.write([row, dict(row, record_id=uuid.uuid4().hex, ts=now - RETENTION_SECONDS - 1)])
             backend.write([row])  # retry must not duplicate
             restarted = PgFlowHistory(conninfo=backend.conninfo)
             rows, truncated = restarted.read(now - 86400, now, exporter="192.0.2.1")
             assert not truncated and len(rows) == 1 and rows[0]["bytes"] == (1 << 64) - 1
             assert restarted.prune(now) == 1
+            daily = restarted.daily("192.0.2.1")
+            assert len(daily) == 1 and daily[0]["count"] == 1
+            assert daily[0]["metrics"]["bytes"]["sum"] == (1 << 64) - 1
+            assert restarted.prune(now) == 0
+            assert restarted.daily("192.0.2.1")[0]["count"] == 1
             assert restarted.read(now - 86400, now, exporter="other")[0] == []
         finally:
             admin.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))

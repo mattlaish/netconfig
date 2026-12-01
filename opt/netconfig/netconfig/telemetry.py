@@ -11,6 +11,7 @@ import json
 import math
 import threading
 import time
+from .history_policy import HISTORY_DAYS, history_since
 from contextlib import contextmanager
 
 from .structured_protocols import GnmiPath, StructuredProtocolError
@@ -65,7 +66,7 @@ class TelemetryService:
         heartbeat_interval_ms=0,
         window_seconds=30,
         collection_interval_seconds=60,
-        retention_days=30,
+        retention_days=HISTORY_DAYS,
         actor="system",
     ):
         dev, profile = self.manager._structured_profile_for(device)
@@ -79,15 +80,15 @@ class TelemetryService:
         heartbeat = int(heartbeat_interval_ms)
         window = int(window_seconds)
         collection = int(collection_interval_seconds)
-        retention = int(retention_days)
+        retention = HISTORY_DAYS
         if sample < 1000 or sample > 3_600_000 or heartbeat < 0 or heartbeat > 3_600_000:
             raise TelemetryError("telemetry interval outside safe bounds")
         if window < 1 or window > _MAX_WINDOW_SECONDS:
             raise TelemetryError("telemetry collection window must be 1..300 seconds")
         if collection < max(5, window) or collection > 86_400:
             raise TelemetryError("telemetry collection interval must be >= window and <= 86400 seconds")
-        if retention < 1 or retention > 3650:
-            raise TelemetryError("telemetry retention must be 1..3650 days")
+        if retention != HISTORY_DAYS:
+            raise TelemetryError("telemetry history retention is fixed at 7 days")
         name = str(name or "").strip()
         if not name or len(name) > 128:
             raise TelemetryError("telemetry subscription name is required and must be <=128 characters")
@@ -125,11 +126,11 @@ class TelemetryService:
         row = self.conn.execute(
             "SELECT * FROM telemetry_subscriptions WHERE id=?", (int(sid),)
         ).fetchone()
-        return dict(row) if row else None
+        return {**dict(row), "retention_days": HISTORY_DAYS} if row else None
 
     def list(self):
         return [
-            dict(row)
+            {**dict(row), "retention_days": HISTORY_DAYS}
             for row in self.conn.execute(
                 "SELECT * FROM telemetry_subscriptions ORDER BY name"
             ).fetchall()
@@ -146,7 +147,7 @@ class TelemetryService:
         heartbeat_interval_ms=0,
         window_seconds=30,
         collection_interval_seconds=60,
-        retention_days=30,
+        retention_days=HISTORY_DAYS,
         actor="system",
     ):
         """Update a subscription without changing its bound device.
@@ -172,15 +173,15 @@ class TelemetryService:
             heartbeat = int(heartbeat_interval_ms)
             window = int(window_seconds)
             collection = int(collection_interval_seconds)
-            retention = int(retention_days)
+            retention = HISTORY_DAYS
             if sample < 1000 or sample > 3_600_000 or heartbeat < 0 or heartbeat > 3_600_000:
                 raise TelemetryError("telemetry interval outside safe bounds")
             if window < 1 or window > _MAX_WINDOW_SECONDS:
                 raise TelemetryError("telemetry collection window must be 1..300 seconds")
             if collection < max(5, window) or collection > 86_400:
                 raise TelemetryError("telemetry collection interval must be >= window and <= 86400 seconds")
-            if retention < 1 or retention > 3650:
-                raise TelemetryError("telemetry retention must be 1..3650 days")
+            if retention != HISTORY_DAYS:
+                raise TelemetryError("telemetry history retention is fixed at 7 days")
             name = str(name or "").strip()
             if not name or len(name) > 128:
                 raise TelemetryError("telemetry subscription name is required and must be <=128 characters")
@@ -234,6 +235,8 @@ class TelemetryService:
                 raise TelemetryError("running telemetry subscription cannot be deleted")
             self.conn.execute("DELETE FROM telemetry_points WHERE subscription_id=?", (int(sid),))
             self.conn.execute("DELETE FROM telemetry_samples WHERE subscription_id=?", (int(sid),))
+            self.conn.execute("DELETE FROM history_daily WHERE kind IN ('telemetry_points','telemetry_samples') AND subject=?",
+                              (str(int(sid)),))
             self.conn.execute("DELETE FROM telemetry_subscriptions WHERE id=?", (int(sid),))
             self.conn.commit()
             self.manager.db.audit(
@@ -477,20 +480,28 @@ class TelemetryService:
                         "error": type(exc).__name__,
                     }
                 )
-        pruned = self.prune_expired(now=started)
+        pruned = {"samples": 0, "points": 0}  # independent worker owns scheduled compaction
         return {"processed": len(results), "results": results, "pruned": pruned}
+
+    def daily(self, sid, value_path=None):
+        from .history_rollup import read_daily
+        identity = {"subscription_id": int(sid)}
+        if value_path:
+            identity["value_path"] = str(value_path)
+        return read_daily(self.conn, "telemetry_points", identity=identity)
 
     def samples(self, sid, limit=500):
         return [
             dict(row)
             for row in self.conn.execute(
                 "SELECT * FROM telemetry_samples "
-                "WHERE subscription_id=? ORDER BY observed_ts DESC LIMIT ?",
-                (int(sid), min(5000, max(1, int(limit)))),
+                "WHERE subscription_id=? AND observed_ts>=? ORDER BY observed_ts DESC LIMIT ?",
+                (int(sid), history_since(), min(5000, max(1, int(limit)))),
             ).fetchall()
         ]
 
     def points(self, sid, *, value_path=None, since_ts=0, limit=2000):
+        since_ts = history_since(since_ts)
         limit = min(20_000, max(1, int(limit)))
         if value_path:
             rows = self.conn.execute(
@@ -551,37 +562,24 @@ class TelemetryService:
         return result
 
     def prune_expired(self, now=None):
-        now = float(time.time() if now is None else now)
-        deleted_samples = 0
-        deleted_points = 0
-        for sub in self.list():
-            cutoff = now - max(1, int(sub.get("retention_days") or 30)) * 86_400
-            cur = self.conn.execute(
-                "DELETE FROM telemetry_samples WHERE subscription_id=? AND observed_ts<?",
-                (int(sub["id"]), cutoff),
-            )
-            deleted_samples += max(0, int(cur.rowcount or 0))
-            cur = self.conn.execute(
-                "DELETE FROM telemetry_points WHERE subscription_id=? AND observed_ts<?",
-                (int(sub["id"]), cutoff),
-            )
-            deleted_points += max(0, int(cur.rowcount or 0))
-        self.conn.commit()
-        return {"samples": deleted_samples, "points": deleted_points}
+        from .history_maintenance import HistoryMaintenance
+        from .history_policy import CORE_HISTORY
+        tables = tuple(row for row in CORE_HISTORY if row[0].startswith("telemetry_"))
+        worker = HistoryMaintenance(self.manager)
+        counts = worker.run_once(now, tables=tables, postgres_history=False)
+        if worker.status["errors"]:
+            raise TelemetryError("History compaction is busy or unavailable; original samples were kept")
+        return {"samples": counts.get("telemetry_samples",0), "points": counts.get("telemetry_points",0)}
 
     def prune(self, older_than_ts):
-        cutoff = float(older_than_ts)
-        samples = self.conn.execute(
-            "DELETE FROM telemetry_samples WHERE observed_ts < ?", (cutoff,)
-        )
-        points = self.conn.execute(
-            "DELETE FROM telemetry_points WHERE observed_ts < ?", (cutoff,)
-        )
-        self.conn.commit()
-        return {
-            "samples": max(0, int(samples.rowcount or 0)),
-            "points": max(0, int(points.rowcount or 0)),
-        }
+        from .history_maintenance import HistoryMaintenance
+        from .history_policy import CORE_HISTORY
+        tables = tuple(row for row in CORE_HISTORY if row[0].startswith("telemetry_"))
+        worker = HistoryMaintenance(self.manager)
+        counts = worker.run_once(tables=tables,postgres_history=False,before=float(older_than_ts))
+        if worker.status["errors"]:
+            raise TelemetryError("History compaction is busy or unavailable; original samples were kept")
+        return {"samples": counts.get("telemetry_samples",0), "points": counts.get("telemetry_points",0)}
 
 
 def poller(manager, interval, stop_event):

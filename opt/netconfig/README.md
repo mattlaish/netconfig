@@ -1,5 +1,21 @@
 # NetConfig
 
+## Monitoring history — version 2.0.0-67.15.el10
+
+Detailed monitoring samples last seven days. Older samples become one daily
+summary per measurement through thirty UTC+8 calendar days (today included);
+expired monitoring history is removed. Device Daily history, SNMP daily curves
+and Traffic Daily history read these saved summaries. Missing periods remain
+unknown. NetFlow daily totals are per exporter, not individual connections.
+
+After upgrade/restart, maintenance works in bounded background transactions.
+It does not immediately shrink an existing SQLite database. The separately run
+/opt/netconfig/rebuild_history.py helper creates a verified compact candidate;
+it needs enough free destination and temporary space. Do not start a rebuild
+without stopping the service and other DB users. No automatic rebuild runs
+during RPM installation. Configuration archives, users, Vault and audit
+evidence are outside monitoring-history expiry.
+
 ## Confirmed static-route intent corrective RPM — 2026-11-11
 
 Configuration collection now matches configured IPv4 static routes against the

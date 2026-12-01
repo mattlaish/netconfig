@@ -8,8 +8,8 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASE = "67.14"
-VERSION = "2.0.0-67.14"
+RELEASE = "67.15"
+VERSION = "2.0.0-67.15"
 SCHEMA = "mc11-topology-change-planning-1"
 EXCLUDE_NAMES = {
     "SBOM.spdx.json", "RELEASE_MANIFEST.json", "RELEASE_MANIFEST_SHA256.txt",
@@ -106,14 +106,22 @@ def build_release_manifest(sbom):
         "version": "2.0.0",
         "current_release": RELEASE,
         "current_package": VERSION,
-        "current_slice": "R67.14 Devices and Traffic Console Corrective RPM",
-        "base_track": "Corrective packaging on R67.13; frozen MC-11 feature lineage",
+        "current_slice": "R67.15 Monitoring History Retention Corrective RPM",
+        "base_track": "Corrective packaging on R67.14; frozen MC-11 feature lineage",
         "status": "IMPLEMENTED_TESTING_DEFERRED",
         "schema_revision": SCHEMA,
         "feature_freeze": True,
         "mc12_defined": False,
         "monitoring_correlation_lineage": "CLOSED at R59/MC-11; do not create MC-12",
-        "authority_boundary": "Feature lineage remains frozen. R67.14 presents saved monitoring availability on Devices cards, refreshes Traffic views, supports on-demand reverse DNS for displayed destinations, and displays the RPM version in the console. R67.13 confirmed static-route evidence remains available.",
+        "authority_boundary": "Feature lineage remains frozen. R67.15 adds seven-day monitoring detail, daily summaries through thirty UTC+8 calendar days, bounded transactional compaction and offline rebuild tooling. It preserves prior topology, security, Devices/Traffic and operator workflow repairs. No live deployment or release promotion is claimed.",
+        "source_update": {
+            "date": "2026-12-01",
+            "monitoring_history": {"detail_days": 7, "daily_calendar_days": 30, "timezone": "UTC+8"},
+            "validation": "267 related source tests passed; final overlapping compatibility run 55 passed; legacy selftest ALL PASS",
+            "real_postgresql": "SKIPPED without isolated NETCONFIG_TEST_FLOW_PG_DSN",
+            "rpm_rebuilt": True,
+            "live_database_modified": False,
+        },
         "release_candidate_policy": {
             "candidate_evidence_bound_to_exact_fingerprint": True,
             "changes_invalidate_prior_rc_evidence": True,
@@ -127,7 +135,7 @@ def build_release_manifest(sbom):
             "package_verification_code": sbom["packages"][0]["packageVerificationCode"]["packageVerificationCodeValue"],
         },
         "qualification": {
-            "source_tree": "2026-11-12 focused localhost HTTP regressions, Node refresh-script check and legacy selftest PASS; full pytest and live AlmaLinux qualification remain deferred",
+            "source_tree": "2026-12-01 related source regressions and legacy selftest PASS; offline artifact verification remains distinct from live AlmaLinux and PostgreSQL qualification",
             "vendor_profile_focused": "Historical September checkpoint: 8/8 PASS; November evidence repairs covered by focused source regression",
             "legacy_selftest": "ALL PASS",
             "release_candidate_qualified": False,

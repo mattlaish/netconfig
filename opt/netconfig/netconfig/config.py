@@ -8,6 +8,7 @@ exactly what exists.
 
 import os
 import json
+from .history_policy import enforce_settings
 
 DEFAULT_HOME = os.environ.get("NETCONFIG_HOME", os.path.abspath("netconfig-data"))
 
@@ -76,8 +77,8 @@ DEFAULT_SETTINGS = {
     "cluster_stale_seconds": 90,         # heartbeat freshness budget for HA membership
     "distributed_task_lease_seconds": 60, # bounded PH-6/R63 worker ownership lease
     "if_history_enabled": False,       # persist long interface throughput history
-    "if_history_hours": 24,            # retention / default history window (hours)
-    "if_history_bucket_seconds": 60,   # downsample bucket for 24h history reads
+    "if_history_hours": 168,            # retention / default history window (hours)
+    "if_history_bucket_seconds": 600,   # downsample bucket for 24h history reads
     # PostgreSQL connection for the history store (Settings -> Database). The
     # password is kept in the vault, never here. if_history_dsn is a legacy
     # single-string override; when set it wins over the discrete columns.
@@ -151,10 +152,11 @@ def load_settings(paths):
                 s.update(json.load(f))
         except (json.JSONDecodeError, OSError):
             pass
-    return s
+    return enforce_settings(s)
 
 
 def save_settings(paths, settings):
+    settings = enforce_settings(dict(settings))
     tmp = paths.settings_file + ".tmp"
     with open(tmp, "w") as f:
         json.dump(settings, f, indent=2)

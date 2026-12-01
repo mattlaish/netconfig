@@ -226,7 +226,7 @@ def test_ui1_telemetry_create_edit_enable_disable_and_delete(tmp_path):
         sub = manager.telemetry.get(sid)
         assert sub["name"] == "if-state-updated"
         assert sub["mode"] == "SAMPLE"
-        assert sub["retention_days"] == 14
+        assert sub["retention_days"] == 7  # detailed history is fixed; daily summaries remain through day 30
 
         status, _headers, _data = _request(
             server,

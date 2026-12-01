@@ -1,5 +1,93 @@
 # NetConfig AI Handover
 
+## Release 67.15 monitoring-history upgrade RPM — 2026-12-01
+
+The user requested a new upgrade RPM. Selected identity: 2.0.0-67.15.el10,
+newer than 67.14 and the reported installed 67.13. Preserve all December 1
+seven-day-detail / thirty-day-daily-summary source repairs plus November
+security and operator workflow changes.
+
+The spec and stdlib offline builder explicitly include
+/opt/netconfig/rebuild_history.py. The canonical source-tar build now also
+includes packaging/bootstrap-postgres-core.sh required by its spec.
+Package-version generation drives both sign-in and authenticated footer.
+
+Installing the RPM does not rebuild or truncate the Core database. When the
+updated service starts, bounded background compaction summarizes days 8–30,
+then deletes the same old raw rows atomically; older monitoring samples and
+expired daily buckets are removed. This makes SQLite pages reusable but does
+not shrink a 375 GiB DB or immediately free filesystem space. Offline rebuilding
+is separate and requires enough candidate/temp space; do not assume 23 GiB fits.
+
+Packaging uses the existing unsigned offline helper on Windows. Two identical
+builds and independent artifact/source verification are required before
+delivery. External build evidence belongs under dist, outside the source-SBOM
+hash cycle. Live AlmaLinux DNF/systemd/SELinux, actual PostgreSQL and large-DB
+migration remain unqualified; there is no production release promotion.
+No Git operation or live DB action is authorized/performed.
+
+## Seven-day detail and thirty-day daily summaries — 2026-12-01
+
+The earlier seven-day-only draft is superseded. Monitoring keeps seven rolling
+days of detail, then one daily summary per measurement/identity through thirty
+UTC+8 calendar days, including today. Oldest summary day = UTC+8 midnight today
+minus 29 days. Missing periods are never fabricated or treated as healthy.
+
+Scope: Sensor observations/transitions, interface samples, monitor results,
+streaming telemetry, and optional PostgreSQL interface/flow history. Inventory,
+current state, users, Vault, configuration archives, incidents, approvals and
+audit evidence are excluded from automatic monitoring expiry. Explicit object
+deletion retains its meaning; telemetry subscription deletion removes its
+daily summaries too.
+
+A single-device SNMP poll refreshes only that device plus two global endpoint
+summary Sensors; it no longer rewrites the inventory. Real unchanged samples
+are retained so flat curves still have observations. Independent maintenance
+runs when collection is idle/off. Short transactions save/merge a daily summary
+and delete precisely the same source batch together, or roll both back.
+PostgreSQL uses dedicated transactions and per-kind advisory locks. Raw and
+summary reads enforce their age limits even if cleanup has a backlog.
+
+Daily statistics include numeric count/sum/min/max and weighted average,
+state/value counts, first/last timestamps and latest bounded textual values.
+Null/non-numeric values do not become zeros. VPN keeps up/down counts and
+fraction-up average. Counts are observations, not measured downtime or proof
+of coverage. NetFlow daily history is bytes/packets/records per exporter;
+it cannot reconstruct individual connections or exact hourly throughput.
+
+Devices links to Daily history · days 8–30. SNMP has daily-average curves and
+min/max tables. Traffic adds Daily history. Existing Sensor detail remains
+bounded newest 60/50 points; seven-day storage does not mean every graph plots
+seven days. Settings fixes detail at seven days / 168 hours; the visible live
+SNMP window is separate and legacy larger settings cannot extend retention.
+
+SQLite cleanup uses a separate connection and bounded batches, preserving
+sign-in responsiveness. Below 2 GiB local free space, high-volume Sensor
+observations pause; current state and rare transitions remain for alert
+generation. This does not measure a remote PostgreSQL disk. Runtime DELETE
+reuses SQLite pages; it does not automatically shrink the existing 375 GiB file.
+
+Validation: 267 related source tests passed, one real PostgreSQL test skipped
+(no isolated NETCONFIG_TEST_FLOW_PG_DSN), four qualification/Windows-mode cases
+deselected. After the last compatibility guard, 55 overlapping focused tests
+passed. Legacy selftest ALL PASS. This is not full-suite, live PostgreSQL,
+375 GiB rebuild, AlmaLinux or production qualification.
+
+No RPM build, package bump, Git synchronization or live DB modification.
+Existing dist artifacts predate this source update.
+
+Continuation: preserve the November operator workflow. Offline maintenance
+tool: opt/netconfig/rebuild_history.py, copied automatically by both current
+RPM build paths. Package remains 2.0.0-67.14 until packaging is requested.
+A future build/deployment must verify the actual RPM, maintenance throughput,
+permissions, WAL behavior and reader responsiveness on AlmaLinux.
+
+Last reported production state, NOT remotely rechecked: installed 67.13,
+Core SQLite about 374.96 GiB and about 23 GiB free after moving old recovery
+data. Do not claim 23 GiB will fit seven days of the amplified old samples.
+Stop the old audit and backup users before offline work. No production
+rebuild has been performed. See packaging/README.md for maintenance boundaries.
+
 ## Approved 7+6 operator workflow — 2026-11-24
 
 The user approved all thirteen items. Their implementation map is at the top of

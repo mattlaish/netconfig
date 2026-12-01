@@ -99,7 +99,10 @@ def test_settings_validation_has_no_partial_mutation_and_retains_input(console, 
                          **{key: value, "web_bind": "192.0.2.99"})
     assert code == 400 and "not saved" in page
     assert console.m.settings == before
-    assert f'name="{key}" value="{value}"' in page
+    if key == "if_history_hours":
+        assert "name=if_history_hours value=168 readonly" in page
+    else:
+        assert f'name="{key}" value="{value}"' in page
     assert "settings saved." not in page
 
 

@@ -23,6 +23,8 @@ test -x /usr/bin/python3.12 || {
 
 mkdir -p "$TOPDIR"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS} "$SOURCE_ROOT"
 cp -a "$PROJECT_ROOT/opt" "$PROJECT_ROOT/usr" "$PROJECT_ROOT/etc" "$SOURCE_ROOT/"
+mkdir -p "$SOURCE_ROOT/packaging"
+install -m 0755 "$PROJECT_ROOT/packaging/bootstrap-postgres-core.sh" "$SOURCE_ROOT/packaging/bootstrap-postgres-core.sh"
 find "$SOURCE_ROOT" -type d -name __pycache__ -prune -exec rm -rf -- {} +
 find "$SOURCE_ROOT" -type f -name '*.py[co]' -delete
 # The workspace may have been prepared on Windows. A CRLF shebang makes Linux

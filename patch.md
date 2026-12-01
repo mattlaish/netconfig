@@ -1,3 +1,39 @@
+## PATCH-20261201-02 — Package 67.15 monitoring-history corrective
+
+- Select 2.0.0-67.15.el10 for dnf upgrade from previous delivered releases.
+- Include the offline history rebuild helper in both RPM payload definitions.
+- Add the spec-required PostgreSQL bootstrap script to the canonical source tar.
+- Update installed operator notes, source identity, manifest and SBOM.
+- Verify repeated deterministic unsigned builds, payload/source identity,
+  startup entry point, package version and included retention/rebuild paths.
+- This package starts bounded summary-before-delete maintenance with the web
+  service; it does not shrink/rebuild the live SQLite file during installation.
+- No Git, live database cleanup or production qualification.
+
+## PATCH-20261201-01 — Bounded monitoring history and daily summaries
+
+- Supersede seven-day-only expiry with seven-day detail and daily summaries
+  through thirty UTC+8 calendar days (today included).
+- Repair inventory-wide Sensor rewrites after each individual SNMP poll.
+- Add history_policy.py, history_rollup.py, history_maintenance.py and the
+  additive indexed history_daily Core/PostgreSQL table.
+- Compact and delete each batch atomically; retain weighted statistics,
+  actual numeric counts/extrema, state counts, latest values and VPN fractions.
+- Run independent bounded cleanup for all six Core histories and both optional
+  PostgreSQL stores, including when collection is off. Preserve sign-in readers
+  and pending shared transactions; clamp read ages and legacy settings.
+- Add Device/SNMP daily history and daily NetFlow exporter totals. History
+  preflight checks summary INSERT/UPDATE/SELECT/DELETE with rolled-back probes.
+- Pause high-volume Sensor observations below a 2 GiB local reserve while
+  preserving current state and transitions for alert generation.
+- Add opt/netconfig/rebuild_history.py: offline candidate, recent raw copy,
+  older daily compaction, count/content and per-series statistics verification,
+  source-change/free-space refusal and explicit verified --apply replacement.
+- 267 related tests passed / one real-PG skip / four deselections. Final focused
+  overlapping compatibility run: 55 passed. Legacy selftest ALL PASS.
+- Update docs/metadata without a Git operation, new RPM, package bump or live
+  DB action. No full-suite or production qualification claim.
+
 ## PATCH-20261124-02 — Implement the approved 7+6 operator workflow
 
 - Preserve redacted HTTP/TLS causes through monitoring storage, Sensors and Web.

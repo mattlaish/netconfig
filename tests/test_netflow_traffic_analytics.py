@@ -242,7 +242,7 @@ def test_traffic_page_uses_saved_history_and_reports_partial_results(traffic_con
     Console.netflow.max_flows = 2
     status, body = get("/traffic?window=86400")
     assert status == 200 and "10.4.5.6" in body
-    assert "Retention: 24 hours" in body and "Results are incomplete" in body
+    assert "Retention: 7 days" in body and "Results are incomplete" in body
     assert "PostgreSQL flow history" not in body and "Pending:" not in body
     assert "Flow memory is full" not in body and "Records are held in memory" not in body
     status, body = get("/traffic?window=3600")

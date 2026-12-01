@@ -10,6 +10,7 @@ import threading
 import time
 
 from .db import delete_sensor_history_batch
+from .history_policy import HISTORY_SECONDS, history_since, history_space_available
 
 
 _SENSOR_STATUSES = {"OK", "WARNING", "CRITICAL", "UNKNOWN"}
@@ -32,8 +33,8 @@ _SENSOR_VALUE_THRESHOLDS = {
     },
 }
 
-_SENSOR_OBSERVATION_RETENTION_SECONDS = 30 * 24 * 60 * 60
-_SENSOR_TRANSITION_RETENTION_SECONDS = 180 * 24 * 60 * 60
+_SENSOR_OBSERVATION_RETENTION_SECONDS = HISTORY_SECONDS
+_SENSOR_TRANSITION_RETENTION_SECONDS = HISTORY_SECONDS
 _SENSOR_HISTORY_PRUNE_INTERVAL_SECONDS = 60 * 60
 _SENSOR_HISTORY_BATCH_ROWS = 500
 _SENSOR_HISTORY_BACKLOG_RETRY_SECONDS = 1
@@ -64,6 +65,9 @@ class SensorHistoryRecorder:
         self.conn = conn
         self._next_prune = 0.0
         self._prune_lock = threading.Lock()
+        self.storage_paused = False
+        self.skipped_for_space = 0
+        self._last_space_log = 0.0
 
     @staticmethod
     def key(sensor_type, device, resource):
@@ -104,6 +108,8 @@ class SensorHistoryRecorder:
         return str(previous_status or "UNKNOWN").upper() != str(new_status or "UNKNOWN").upper()
 
     def _prune_history(self, now):
+        if getattr(self.conn, "dialect", "") == "postgres":
+            return  # dedicated transactional maintenance; never autocommit compaction
         if time.monotonic() < self._next_prune or not self._prune_lock.acquire(blocking=False):
             return
         try:
@@ -153,6 +159,12 @@ class SensorHistoryRecorder:
         an unchanged state.
         """
         try:
+            self.storage_paused = not history_space_available(self.conn)
+            if self.storage_paused:
+                self.skipped_for_space += 1
+                if time.monotonic() >= self._last_space_log + 60:
+                    _LOG.warning("Sensor history paused: less than 2 GiB of disk space remains")
+                    self._last_space_log = time.monotonic()
             now = time.time()
             sensor_type = str(current.get("sensor_type") or "")
             device = str(current.get("device") or "")
@@ -164,12 +176,13 @@ class SensorHistoryRecorder:
             message = str(current.get("message") or "")
             source = str(current.get("source") or "")
 
-            self.conn.execute(
-                "INSERT INTO sensor_observations("
-                "sensor_key,sensor_type,device,resource,value,unit,status,message,source,"
-                "observed_at,metadata_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-                (key, sensor_type, device, resource, value, unit, status, message, source,
-                 now, "{}", now))
+            if not self.storage_paused:
+                self.conn.execute(
+                    "INSERT INTO sensor_observations("
+                    "sensor_key,sensor_type,device,resource,value,unit,status,message,source,"
+                    "observed_at,metadata_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (key, sensor_type, device, resource, value, unit, status, message, source,
+                     now, "{}", now))
 
             if previous:
                 old_status = str(previous.get("status") or "UNKNOWN").upper()
@@ -189,7 +202,8 @@ class SensorHistoryRecorder:
                          old_value, value, source, now, metadata, now))
             self.conn.commit()
             # Cleanup cannot discard the new observation or its transition.
-            self._prune_history(now)
+            if not getattr(self, "external_maintenance", False):
+                self._prune_history(now)
         except Exception:
             # The current Sensor row is already committed by SensorEngine.upsert().
             # History is diagnostic evidence and must fail independently.
@@ -289,9 +303,16 @@ class SensorEngine:
     def sensor_key(sensor_type, device="", resource=""):
         return SensorHistoryRecorder.key(sensor_type, device, resource)
 
+    def daily_for(self, sensor_key, since=None, before=None):
+        from .history_rollup import read_daily
+        return read_daily(self.conn, "sensor_observations",
+                          device=(str(sensor_key).split("|")+[""])[1], identity={"sensor_key": sensor_key}, since=since, before=before)
+
     def history_for(self, sensor_key, limit=200, since=None, before=None):
         """Return bounded observation + transition history for one stable Sensor key."""
         limit = max(1, min(int(limit), 2000))
+        requested_since = since
+        since = history_since(since)
         obs_sql = "SELECT * FROM sensor_observations WHERE sensor_key=?"
         tr_sql = "SELECT * FROM sensor_transitions WHERE sensor_key=?"
         obs_args = [sensor_key]
@@ -314,6 +335,8 @@ class SensorEngine:
         transitions = [dict(row) for row in self.conn.execute(tr_sql, tuple(tr_args)).fetchall()]
         return {
             "sensor_key": sensor_key,
+            "daily": self.daily_for(sensor_key, since=requested_since, before=before),
+            "retention": {"detail_days": 7, "daily_days": 30},
             "observations": observations,
             "transitions": transitions,
         }
@@ -322,37 +345,29 @@ class SensorEngine:
         """Return bounded observation history for multiple Sensors in one query.
 
         Monitoring pages use this instead of issuing one history query per chart
-        line.  The window function keeps the newest ``limit`` rows independently
-        for each key, so a frequently updated Sensor cannot crowd out the others.
+        line. Individually bounded indexed subqueries avoid ranking all retained
+        history before selecting the newest points for each key.
         """
         keys = list(dict.fromkeys(str(key) for key in sensor_keys if str(key)))[:100]
         if not keys:
             return {}
         limit = max(1, min(int(limit), 400))
-        placeholders = ",".join("?" for _ in keys)
-        clauses = [f"sensor_key IN ({placeholders})"]
-        args = list(keys)
-        if since is not None:
-            clauses.append("observed_at>=?")
-            args.append(float(since))
-        if before is not None:
-            clauses.append("observed_at<?")
-            args.append(float(before))
-        sql = (
-            "SELECT * FROM ("
-            "SELECT sensor_observations.*, "
-            "ROW_NUMBER() OVER (PARTITION BY sensor_key "
-            "ORDER BY observed_at DESC,id DESC) AS history_rank "
-            "FROM sensor_observations WHERE " + " AND ".join(clauses) +
-            ") ranked WHERE history_rank<=? "
-            "ORDER BY sensor_key,observed_at DESC,id DESC"
-        )
-        args.append(limit)
+        since = history_since(since)
+        queries, args = [], []
+        for i, key in enumerate(keys):
+            where = "sensor_key=? AND observed_at>=?"
+            args.extend((key, since))
+            if before is not None:
+                where += " AND observed_at<?"
+                args.append(float(before))
+            args.append(limit)
+            queries.append(
+                "SELECT * FROM (SELECT * FROM sensor_observations WHERE " +
+                where + " ORDER BY observed_at DESC,id DESC LIMIT ?) AS h" + str(i))
         grouped = {key: [] for key in keys}
-        for row in self.conn.execute(sql, tuple(args)).fetchall():
+        for row in self.conn.execute(" UNION ALL ".join(queries), tuple(args)).fetchall():
             item = dict(row)
-            item.pop("history_rank", None)
-            grouped.setdefault(str(item.get("sensor_key") or ""), []).append(item)
+            grouped[str(item["sensor_key"])].append(item)
         return grouped
 
     def latest_transition_id(self):
@@ -379,6 +394,7 @@ class SensorEngine:
     def transitions(self, device=None, sensor_type=None, from_status=None,
                     to_status=None, since=None, before=None, limit=200):
         """Return bounded Sensor transitions for API/UI investigation."""
+        since = history_since(since)
         clauses = []
         args = []
         if device:

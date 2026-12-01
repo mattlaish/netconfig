@@ -249,7 +249,7 @@ def _chart_groups(device, sensors, histories):
         observations = histories.get(sensor_key) or []
         points = []
         for row in reversed(observations):
-            value = _chart_value(item, row.get("value"))
+            value = _number(row.get("value")) if row.get("resolution") == "daily" else _chart_value(item, row.get("value"))
             ts = _number(row.get("observed_at"))
             if value is not None and ts is not None:
                 points.append((ts, value))
@@ -268,7 +268,7 @@ def _chart_groups(device, sensors, histories):
     return sorted(groups.values(), key=lambda row: (order.get(row["key"], 99), row["title"]))
 
 
-def _svg_path_segments(points, x_of, y_of):
+def _svg_path_segments(points, x_of, y_of, max_gap=None):
     if not points:
         return []
     gaps = [points[i][0] - points[i - 1][0] for i in range(1, len(points))
@@ -278,6 +278,8 @@ def _svg_path_segments(points, x_of, y_of):
         ordered = sorted(gaps)
         median = ordered[len(ordered) // 2]
         gap_limit = max(180.0, median * 2.5)
+    if max_gap is not None:
+        gap_limit = float(max_gap)
     paths, current = [], []
     for index, (ts, value) in enumerate(points):
         if index and gap_limit is not None and ts - points[index - 1][0] > gap_limit:
@@ -298,7 +300,10 @@ def _render_telemetry_chart(group, compact=False):
     times = [ts for series in group["series"] for ts, _value in series["points"]]
     if not values or not times:
         return ""
+    daily = group.get("resolution") == "daily"
     unit = group["unit"]
+    if daily and unit == "state":
+        unit = "fraction up"
     if unit == "%":
         low, high = 0.0, 100.0
     elif unit == "state":
@@ -332,12 +337,16 @@ def _render_telemetry_chart(group, compact=False):
             f"{value:.0f}" if abs(value) >= 10 or value.is_integer() else f"{value:.1f}")
         grid.append(f'<line class="telemetry-grid-line" x1="{left}" y1="{y:.1f}" x2="{width-right}" y2="{y:.1f}"/>'
                     f'<text class="telemetry-axis" x="{left-7}" y="{y+4:.1f}" text-anchor="end">{e(label)}</text>')
-    start_label = time.strftime("%H:%M", time.localtime(t_min))
-    end_label = time.strftime("%H:%M", time.localtime(t_max))
+    if daily:
+        from .web_history import day_label
+        start_label,end_label = day_label(t_min),day_label(t_max)
+    else:
+        start_label = time.strftime("%H:%M", time.localtime(t_min))
+        end_label = time.strftime("%H:%M", time.localtime(t_max))
     paths, legends = [], []
     for index, series in enumerate(group["series"][:14]):
         color = index % 14
-        segments = _svg_path_segments(series["points"], x_of, y_of)
+        segments = _svg_path_segments(series["points"], x_of, y_of, max_gap=129600 if daily else None)
         for segment in segments:
             command = " ".join(("M" if point_index == 0 else "L") + f"{x:.1f},{y:.1f}"
                                for point_index, (x, y) in enumerate(segment))
@@ -352,9 +361,10 @@ def _render_telemetry_chart(group, compact=False):
     worst = max((_STATUS_RANK.get(str(s["item"].get("status") or "UNKNOWN").upper(), 0)
                  for s in group["series"]), default=0)
     card_state = {1: "ok", 2: "warn", 3: "bad"}.get(worst, "dim")
+    description = (f'{max(len(s["points"]) for s in group["series"])} saved daily summary point(s) · gaps are not filled' if daily else f'Latest {max(len(s["points"]) for s in group["series"])} saved poll(s) · gaps are not filled')
     chart = (f'<article class="telemetry-chart-card {card_state}" data-telemetry-group="{e(group["key"])}" '
              f'data-series-count="{len(group["series"])}"><div class="telemetry-chart-head">'
-             f'<div><h3>{e(group["title"])}</h3><p>Latest {max(len(s["points"]) for s in group["series"])} saved poll(s) · gaps are not filled</p></div>'
+             f'<div><h3>{e(group["title"])}</h3><p>{description}</p></div>'
              f'<span class="badge b-{"ok" if card_state == "ok" else "chg" if card_state == "warn" else "bad" if card_state == "bad" else "dim"}">{len(group["series"])} channel(s)</span></div>'
              f'<svg class="telemetry-svg" viewBox="0 0 {width} {height}" role="img" aria-label="{e(group["title"])} trend">'
              + ''.join(grid) + ''.join(paths)
@@ -362,6 +372,9 @@ def _render_telemetry_chart(group, compact=False):
              f'<text class="telemetry-axis" x="{width-right}" y="{height-8}" text-anchor="end">{e(end_label)}</text>'
              f'<text class="telemetry-axis" x="{width-right}" y="{top+12}" text-anchor="end">{e(unit)}</text></svg>'
              f'<div class="telemetry-legend">{"".join(legends)}</div></article>')
+    if daily:
+        import re
+        chart = re.sub(r'<small class="badge[^"]*">[^<]*</small>', "", chart)
     return chart
 
 
@@ -493,6 +506,51 @@ def vendor_measurements_overview(handler, device):
             f'data-refresh-seconds="{interval}">{content}</div><script>{script}</script>')
 
 
+def daily_measurement_panel(manager, device, sensors, selected=""):
+    from .history_rollup import read_daily
+    from .web_history import day_label
+    daily = read_daily(manager.db.conn, "sensor_observations", device=device, limit=10000)
+    if selected:
+        daily = [row for row in daily if row["identity"].get("sensor_key") == selected]
+    if not daily:
+        return ('<details class="telemetry-details"><summary><b>Daily history · days 8–30</b></summary>'
+                '<p>No daily summaries yet. Detailed samples are summarized after seven days.</p></details>')
+    by_key = {}
+    for row in daily:
+        metric = row["metrics"].get("value")
+        if metric:
+            by_key.setdefault(row["identity"]["sensor_key"], []).append(
+                {"observed_at":row["day"], "value":metric["avg"], "resolution":"daily"})
+    groups = _chart_groups(device, sensors, by_key)
+    # Do not substitute today's current value for an absent historical series.
+    for group in groups:
+        group["resolution"] = "daily"
+        group["series"] = [series for series in group["series"]
+                           if any(row["identity"].get("sensor_type")==series["item"].get("sensor_type")
+                                  and row["identity"].get("resource","")==series["item"].get("resource","")
+                                  and row["metrics"].get("value") for row in daily)]
+        for series in group["series"]:
+            series["label"] += " · daily average"
+            series["item"] = {**series["item"], "status": "UNKNOWN"}
+    charts = "".join(_render_telemetry_chart(g) for g in groups if g["series"])
+    rows = []
+    for row in daily:
+        metric = row["metrics"].get("value",{})
+        ident = row["identity"]
+        label = " · ".join(str(ident.get(k) or "") for k in ("sensor_type","resource")).strip(" ·")
+        status = ", ".join(f"{key}: {value}" for key,value in (row.get("values") or row["statuses"]).items())
+        values = [str(metric.get(k,"—")) for k in ("avg","min","max")]
+        rows.append("<tr><td>"+e(day_label(row["day"]))+"</td><td>"+e(label)+"</td>"+
+                    "".join("<td>"+e(v)+"</td>" for v in values)+
+                    f'<td>{row["count"]}</td><td>{e(status)}</td></tr>')
+    return ('<details class="telemetry-details"><summary><b>Daily history · days 8–30</b></summary>'
+            '<p>One summary per measurement and day (UTC+8). Averages, minimums and maximums use '
+            'actual samples only. Status counts are observations, not measured downtime; missing periods stay unknown.</p>'
+            '<div class="telemetry-grid">'+charts+'</div><div class="table-wrap"><table>'
+            '<tr><th>Day (UTC+8)</th><th>Measurement</th><th>Average</th><th>Minimum</th>'
+            '<th>Maximum</th><th>Samples</th><th>States</th></tr>'+"".join(rows)+'</table></div></details>')
+
+
 def vendor_measurements_panel(handler, device, q=None):
     from .web_ui import _fmt_ts
     selected = str(((q or {}).get("measurement") or [""])[0])
@@ -526,4 +584,4 @@ def vendor_measurements_panel(handler, device, q=None):
                        '<p>Latest 50 saved evaluations; no missing periods are filled in. The trend above is the primary view.</p>'
                        '<div class="table-wrap"><table><tr><th>Evaluated</th><th>Value</th><th>Health</th></tr>'
                        + (history_rows or '<tr><td colspan="3">No saved history yet. Poll the device first.</td></tr>') + '</table></div></details>')
-    return head + trends + status + _measurement_detail_table(device, sensors) + history + '</div>'
+    return head + trends + status + _measurement_detail_table(device, sensors) + history + daily_measurement_panel(handler.manager, device, sensors, selected) + '</div>'

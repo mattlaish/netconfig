@@ -31,7 +31,13 @@ class SqlBridge:
         self.conn.close()
 
     def execute(self, sql, args=()):
-        return self.conn.execute(sql.replace("%s", "?"), args)
+        if sql.startswith("SET "):
+            return self.conn.execute("SELECT 1")
+        if "pg_try_advisory_xact_lock" in sql:
+            return self.conn.execute("SELECT 1 AS acquired")
+        if "to_regclass" in sql:
+            return self.conn.execute("SELECT name FROM sqlite_master WHERE name=?", args)
+        return self.conn.execute(sql.replace("%s", "?").replace("ctid", "rowid").replace(" FOR UPDATE", ""), args)
 
     def executemany(self, sql, args):
         return self.conn.executemany(sql.replace("%s", "?"), args)
@@ -73,7 +79,7 @@ def test_restart_reads_committed_flows_and_ipv6(store):
 
 def test_retention_boundary_and_idle_cleanup(store):
     now = time.time()
-    store.write([flow(now - 86401), flow(now - 86400), flow(now - 2), flow(now + 5)])
+    store.write([flow(now - nh.RETENTION_SECONDS - 1), flow(now - nh.RETENTION_SECONDS), flow(now - 2), flow(now + 5)])
     got, _ = store.read(now - 1000000, now)
     assert len(got) == 2
     worker = nh.FlowHistory(lambda: store)
@@ -130,7 +136,7 @@ class _Unreachable:
 
 def test_queue_capacity_expiry_and_recovery_are_visible(store):
     worker = nh.FlowHistory(lambda: _Unreachable(), capacity=2)
-    worker.submit([flow(time.time() - 86401), flow(), flow()])
+    worker.submit([flow(time.time() - nh.RETENTION_SECONDS - 1), flow(), flow()])
     assert worker.status()["dropped"] == 1
     assert not worker.flush_once()
     assert worker.status()["expired"] == 1 and worker.status()["pending"] == 1

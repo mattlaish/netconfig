@@ -36,6 +36,15 @@ def restart_notice(manager):
     changed = [label for key, label in keys.items()
                if key not in overrides and applied.get(key) != manager.settings.get(key)]
     notices = []
+    recorder = getattr(getattr(manager, "sensors", None), "history", None)
+    if getattr(recorder, "storage_paused", False):
+        notices.append('<div class="flash workflow-warning" role="status">'
+                       'Detailed sensor samples are paused because less than 2 GiB of disk space remains. '
+                       'Current device status and state-change records continue to update. Free disk space to resume detailed history.</div>')
+    maintenance = getattr(manager, "_history_maintenance", None)
+    if maintenance and maintenance.status.get("errors"):
+        notices.append('<div class="flash workflow-warning" role="status">'
+                       'Some history cleanup is delayed. Review the service log and History connection.</div>')
     if changed:
         notices.append('<div class="flash workflow-warning" role="status"><b>Saved · restart required</b>'
                        '<div>' + html.escape(", ".join(changed)) +
@@ -238,14 +247,14 @@ class WebWorkflowMixin:
             status = collector.status()
             receive = "Receiver running" if status.get("running") else "Receiver stopped"
         if not history:
-            saving = "24-hour saving is off"
+            saving = "History saving is off"
         elif st.get("write_error"):
             saving = st["write_error"]
         elif st.get("last_write_ts"):
             from .web_ui import _fmt_ts
             saving = "Saving traffic · last successful write " + _fmt_ts(st["last_write_ts"])
         elif st.get("configured") is False:
-            saving = "Set a History database to save traffic for 24 hours."
+            saving = "Set a History database to save 7-day detail and daily totals through 30 days."
         else:
             saving = "Waiting for the first successful flow write."
         return ('<div class="panel" id="netflow-saving"><h2>NetFlow setup & saving status</h2>'
@@ -254,4 +263,4 @@ class WebWorkflowMixin:
                 f'<form method=post action="/history-db-test">{self._csrf_field()}'
                 '<input type=hidden name=return_section value=netflow>'
                 '<button>Test saved History + NetFlow</button></form>'
-                '<p class=muted>Uses the saved History connection and Vault password. Retention is 24 hours.</p></div>')
+                '<p class=muted>Uses the saved History connection and Vault password. Detail is kept for 7 days; daily summaries through 30 days.</p></div>')

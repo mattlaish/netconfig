@@ -1,7 +1,7 @@
 """MC-9 read-only operations correlation console aggregation.
 
 This service is deliberately presentation-oriented.  It consumes persisted
-NetConfig evidence plus 24-hour PostgreSQL NetFlow history (memory fallback) and never
+NetConfig evidence plus seven-day detailed PostgreSQL NetFlow history (memory fallback) and never
 initiates device I/O, external connector actions, or configuration changes.
 """
 

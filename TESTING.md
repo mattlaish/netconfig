@@ -1,5 +1,51 @@
 # R67.2 corrective RC — current testing truth
 
+## Release 67.15 monitoring-history upgrade RPM — 2026-12-01
+
+The user requested a new upgrade RPM. Selected identity: 2.0.0-67.15.el10,
+newer than 67.14 and the reported installed 67.13. Preserve all December 1
+seven-day-detail / thirty-day-daily-summary source repairs plus November
+security and operator workflow changes.
+
+The spec and stdlib offline builder explicitly include
+/opt/netconfig/rebuild_history.py. The canonical source-tar build now also
+includes packaging/bootstrap-postgres-core.sh required by its spec.
+Package-version generation drives both sign-in and authenticated footer.
+
+Installing the RPM does not rebuild or truncate the Core database. When the
+updated service starts, bounded background compaction summarizes days 8–30,
+then deletes the same old raw rows atomically; older monitoring samples and
+expired daily buckets are removed. This makes SQLite pages reusable but does
+not shrink a 375 GiB DB or immediately free filesystem space. Offline rebuilding
+is separate and requires enough candidate/temp space; do not assume 23 GiB fits.
+
+Packaging uses the existing unsigned offline helper on Windows. Two identical
+builds and independent artifact/source verification are required before
+delivery. External build evidence belongs under dist, outside the source-SBOM
+hash cycle. Live AlmaLinux DNF/systemd/SELinux, actual PostgreSQL and large-DB
+migration remain unqualified; there is no production release promotion.
+No Git operation or live DB action is authorized/performed.
+
+## Layered monitoring retention — 2026-12-01
+
+267 related source regressions passed; one isolated PostgreSQL integration test
+skipped without NETCONFIG_TEST_FLOW_PG_DSN; four qualification/POSIX-mode cases
+deselected on Windows. Final compatibility checks passed 55 overlapping tests.
+Do not sum these runs as independent coverage. Legacy selftest ALL PASS.
+
+Tests cover actual Manager SNMP success/failure scope; all Core history tables;
+calendar and raw cutoffs; weighted extrema/average; invalid/missing samples;
+large integer flow totals; restart idempotence and rollback; idle/busy cleanup
+and sign-in; bounded newest-point reads; low-space state/transition continuity;
+authenticated daily Web views, escaping and VPN charts; and offline copy/apply,
+low-space and concurrent-source-change refusal.
+
+PostgreSQL SQL bridge results are offline evidence. The real PostgreSQL gate
+was updated for seven-day detail/daily totals but skipped here. No full-suite,
+375 GiB migration, real PG, AlmaLinux/systemd/SELinux/RPM upgrade or production
+scale result is claimed. Metadata is regenerated after final docs and checked
+separately.
+
 ## Approved 7+6 operator workflow — 2026-11-24
 
 Final Windows source validation: 274 related regressions passed, one isolated

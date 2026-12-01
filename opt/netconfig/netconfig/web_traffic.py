@@ -16,9 +16,9 @@ from .netflow import REVERSE_DNS, analyze_traffic
 from .web_ui import _fmt_bps
 
 VIEWS = (("sources", "Sources"), ("destinations", "Destinations"), ("services", "Services"),
-         ("connections", "Connections"), ("exporters", "Exporters"))
-WINDOWS = ((60, "Now"), (300, "5 min"), (3600, "1 hour"), (86400, "24 hours"))
-_BUCKET = {60: 10, 300: 60, 3600: 120, 86400: 1800}
+         ("connections", "Connections"), ("exporters", "Exporters"), ("daily", "Daily history"))
+WINDOWS = ((60, "Now"), (300, "5 min"), (3600, "1 hour"), (86400, "24 hours"), (604800, "7 days"))
+_BUCKET = {60: 10, 300: 60, 3600: 120, 86400: 1800, 604800: 3600}
 _BAR_W, _BAR_H = 140, 10
 
 TRAFFIC_CSS = """
@@ -504,6 +504,9 @@ def render_traffic_body(handler, q, *, lookup_destinations=False):
     allowed_views = dict(VIEWS) | ({"raw": "Raw records"} if query else {})
     view = view if view in allowed_views else "sources"
     params = {"view": view, "window": str(window), "q": query, "exporter": arg("exporter")[:64]}
+    if view == "daily":
+        from .web_history import traffic_daily
+        return traffic_daily(handler, params["exporter"])
     collector = getattr(handler, "netflow", None)
     now = time.time()
     data = handler.manager.operations_console.traffic(
@@ -520,7 +523,7 @@ def render_traffic_body(handler, q, *, lookup_destinations=False):
     notes = []
     storage = data.get("storage") or {"source": "memory"}
     if storage.get("source") == "postgres":
-        notes.append('<p class="muted nf-status">Retention: 24 hours</p>')
+        notes.append('<p class="muted nf-status">Retention: 7 days detail · daily totals through 30 days</p>')
     else:
         notes.append('<p class="muted nf-status">Records are held in memory until NetConfig restarts.</p>')
     if storage.get("truncated") or a.get("ring_full_exporters"):
@@ -604,7 +607,7 @@ def render_traffic_body(handler, q, *, lookup_destinations=False):
                 + f'<div class="panel"><h2>{_e(title)}</h2>'
                 + (f'<p class="muted">{_e(hint)}</p>' if hint else "") + table
                 + '</div>')
-    interval = {60: 20, 300: 30, 3600: 60, 86400: 120}[window]
+    interval = {60: 20, 300: 30, 3600: 60, 86400: 120, 604800: 300}[window]
     refresh_controls = ('<div class="bulk-controls"><span data-nf-refresh-status role=status>Live</span>'
                         '<button type=button class=ghost data-nf-pause>Pause updates</button></div>')
     return (f'<div id="traffic-content" data-refresh="{interval}">'
@@ -615,14 +618,14 @@ def render_traffic_body(handler, q, *, lookup_destinations=False):
 def history_notice(storage):
     """Shared English operator status; never expose connection strings/secrets."""
     st = storage.get("status") or {}
-    text = ('PostgreSQL flow history · retention 24 hours · includes pending writes.'
+    text = ('PostgreSQL flow history · retention 7 days · includes pending writes.'
             if storage.get("source") == "postgres" else
             'Records are held in memory and cleared when NetConfig restarts.')
     notes = [f'<p class=muted>{_e(text)}</p>']
     if st.get("enabled") and st.get("configured") is False:
-        return "".join(notes) + ('<p class=muted>24-hour flow history is not saved: no History PostgreSQL '
+        return "".join(notes) + ('<p class=muted>7-day flow history is not saved: no History PostgreSQL '
                                  'database is set. Add one in <a href="/settings?section=db">Database settings</a> '
-                                 'to keep a full day.</p>')
+                                 'to keep seven days.</p>')
     for key in ("write_error", "read_error", "maintenance_error", "exporter_error"):
         if st.get(key):
             notes.append(f'<p class=err>{_e(st[key])}</p>')
@@ -636,7 +639,7 @@ def history_notice(storage):
     if storage.get("truncated"):
         notes.append(f'<p class=err>Results are incomplete: only the newest '
                      f'{int(storage.get("query_limit") or 0)} saved records are included. '
-                     'Select a shorter period or one exporter. Older records remain stored for 24 hours.</p>')
+                     'Select a shorter period or one exporter. Older records remain stored for 7 days.</p>')
     return "".join(notes)
 
 
@@ -644,7 +647,7 @@ def render_device_traffic(handler, dev, flows, now=None, identities=None):
     """Compact per-exporter view for the device page (top 8 of each view)."""
     now = time.time() if now is None else now
     m = handler.manager
-    flows = [f for f in flows if now - 86400 <= float(f.get("ts") or 0) <= now]
+    flows = [f for f in flows if now - 604800 <= float(f.get("ts") or 0) <= now]
     local_ips, host_to_device, arp = set(), {}, {}
     try:
         from .operations_correlation import traffic_host_context, traffic_identities
@@ -652,7 +655,7 @@ def render_device_traffic(handler, dev, flows, now=None, identities=None):
         local_ips = set(host_to_device) | set(arp)
     except Exception:
         traffic_identities = None
-    a = analyze_traffic(flows, window_seconds=86400, now=now, bucket_seconds=300,
+    a = analyze_traffic(flows, window_seconds=604800, now=now, bucket_seconds=3600,
                         local_ips=local_ips, limit=8)
     if traffic_identities is not None:
         a["identities"] = traffic_identities(

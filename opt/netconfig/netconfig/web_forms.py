@@ -49,7 +49,14 @@ def numeric_value(key, raw):
              "web_port": "Web port", "netflow_port": "NetFlow port",
              "snmp_timeout": "SNMP timeout"}.get(key, key.replace("_", " ").capitalize())
     low, high = 0, 31536000
-    if key.endswith("port"):
+    from .history_policy import HISTORY_SECONDS
+    if key == "snmp_history_seconds":
+        low, high = 1, HISTORY_SECONDS
+    elif key == "monitor_history_days":
+        low, high = 7, 7
+    elif key == "if_history_hours":
+        low, high = 168, 168
+    elif key.endswith("port"):
         low, high = 1, 65535
     elif key == "netflow_max_flows":
         low, high = 1, 1000000
@@ -75,6 +82,8 @@ def numeric_value(key, raw):
 
 def commit_settings(manager, candidate, secrets=()):
     """Save secrets before publishing settings; compensate failed writes."""
+    from .history_policy import enforce_settings
+    candidate = enforce_settings(dict(candidate))
     if secrets and (not manager.vault_ready() or not manager.vault.exists()):
         raise ValueError("Settings not saved. Unlock or create the vault before saving a new password or client secret. Re-enter secret fields after unlocking.")
     if not hasattr(manager, "_console_applied_settings"):

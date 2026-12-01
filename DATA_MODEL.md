@@ -1,5 +1,25 @@
 # Data Model
 
+## Daily monitoring summaries — 2026-12-01
+
+history_daily is additive in Core SQLite/PostgreSQL and optional History
+PostgreSQL. Primary key: (kind, series_key, day). series_key hashes normalized
+kind-specific identity, including units where needed. device/subject indexes
+support reads; day supports expiry. Identity/statistics are explicit JSON text.
+
+Statistics contain count, first/last timestamps, state/value counts, bounded
+latest value/status and numeric count/sum/min/max; average = sum/count, not an
+unweighted average of batches. Integral NetFlow counters remain integers.
+Interface bps are sampled rates, not invented integrated byte totals.
+
+Raw telemetry JSON older than seven days becomes per-path sample counts.
+Flattened telemetry points retain separate numeric/text daily summaries.
+Raw detail is seven rolling days; daily buckets use UTC+8 with oldest allowed
+day = midnight(today) minus 29 days. Each retirement transaction updates its
+summaries and deletes precisely its source rows atomically. Independent daily
+expiry works without incoming samples. Current state/audit/configuration are
+outside this table's retention.
+
 ## Operator collection tasks — 2026-11-24 source update
 
 The additive Core table `collection_tasks` stores an explicit read-only

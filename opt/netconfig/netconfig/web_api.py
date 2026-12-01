@@ -444,7 +444,7 @@ class WebApiMixin:
                     collection_interval_seconds=int(
                         (form.get("collection_interval_seconds") or [60])[0]
                     ),
-                    retention_days=int((form.get("retention_days") or [30])[0]),
+                    retention_days=int((form.get("retention_days") or [7])[0]),
                     actor=actor,
                 )
             except Exception as exc:
@@ -485,7 +485,7 @@ class WebApiMixin:
                         collection_interval_seconds=int(
                             (form.get("collection_interval_seconds") or [60])[0]
                         ),
-                        retention_days=int((form.get("retention_days") or [30])[0]),
+                        retention_days=int((form.get("retention_days") or [7])[0]),
                         actor=actor,
                     )
                 elif action == "capture":
@@ -1323,6 +1323,18 @@ class WebApiMixin:
                 self._api_json({"error": "insufficient_scope", "required": "telemetry:read"}, 403)
                 return True
             self._api_json(self.manager.telemetry.list())
+            return True
+        if path.startswith("/api/v1/telemetry/subscriptions/") and path.endswith("/daily"):
+            if "telemetry:read" not in scopes:
+                self._api_json({"error":"insufficient_scope","required":"telemetry:read"},403)
+                return True
+            try:
+                sid = int(path.split("/")[-2])
+                value = self.manager.telemetry.daily(sid, (query.get("value_path") or [None])[0])
+            except (ValueError, TypeError):
+                self._api_json({"error":"invalid_subscription"},400)
+                return True
+            self._api_json(value)
             return True
         if path.startswith("/api/v1/telemetry/subscriptions/") and path.endswith("/samples"):
             if "telemetry:read" not in scopes:

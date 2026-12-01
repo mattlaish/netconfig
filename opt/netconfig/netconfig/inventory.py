@@ -322,20 +322,28 @@ class Inventory:
                         "INSERT INTO interface_samples (device, ifindex, ts, in_bps, out_bps) "
                         "VALUES (?,?,?,?,?)", (device, idx, now, in_bps, out_bps))
                     written.append((idx, r.get("descr", ""), in_bps, out_bps, now))
-            cutoff = now - float(history_seconds or 1800)
-            self._conn.execute("DELETE FROM interface_samples WHERE ts < ?", (cutoff,))
+            # Independent maintenance summarizes old rows before removing detail.
             self._conn.commit()
         # samples that got a computed rate this poll, for an optional long-term
         # history backend (see manager.snmp_poll / ifhistory).
         return written
 
-    def get_samples(self, device, since=None):
+    def get_samples(self, device, since=None, bucket_seconds=None):
         """Return {ifindex: {descr, points: [[ts, in_bps, out_bps], ...]}}."""
+        from .history_policy import history_since
+        since = history_since(since)
         args = [device]
         q = "SELECT * FROM interface_samples WHERE device=?"
         if since is not None:
             q += " AND ts >= ?"
             args.append(since)
+        if bucket_seconds:
+            bucket = max(1, int(bucket_seconds))
+            q = ("SELECT ifindex, CAST(ts / ? AS INTEGER) * ? AS ts, "
+                 "AVG(in_bps) AS in_bps, AVG(out_bps) AS out_bps "
+                 "FROM interface_samples WHERE device=? AND ts>=? "
+                 "GROUP BY ifindex, CAST(ts / ? AS INTEGER)")
+            args = [bucket, bucket, device, since, bucket]
         q += " ORDER BY ts"
         descrs = {r["ifindex"]: r["descr"] for r in self._conn.execute(
             "SELECT ifindex, descr FROM interface_stats WHERE device=?", (device,))}

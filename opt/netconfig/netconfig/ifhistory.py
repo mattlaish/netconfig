@@ -2,9 +2,9 @@
 ifhistory.py -- optional PostgreSQL-backed long interface throughput history.
 
 The base product is stdlib-only and keeps live interface samples in SQLite,
-pruned to a short window (snmp_history_seconds, ~30 min) so the live graph stays
-cheap. This module adds an OPTIONAL longer-retention store -- backed by
-PostgreSQL -- so the SNMP page can also show a 24h history graph.
+kept at full detail for seven days and daily summaries through thirty days.
+The live chart window is independent. This optional PostgreSQL store follows
+the same retention boundaries.
 
 It is imported lazily and is never required. When it is disabled in settings, or
 the psycopg driver / PostgreSQL server is unavailable, the rest of NetConfig runs
@@ -23,6 +23,7 @@ current interface names.
 """
 
 import time
+from .history_policy import HISTORY_HOURS
 
 # Table name is a fixed identifier (never user input); values are always bound.
 _TABLE = "netconfig_if_history"
@@ -52,10 +53,10 @@ class PgHistory:
     imported when a connection is actually opened.
     """
 
-    def __init__(self, conninfo=None, params=None, retention_hours=24):
+    def __init__(self, conninfo=None, params=None, retention_hours=HISTORY_HOURS):
         self.conninfo = conninfo or None
         self.params = dict(params or {})
-        self.retention_hours = float(retention_hours or 24)
+        self.retention_hours = HISTORY_HOURS
         self._psycopg = None
         self._schema_ready = False
         self.last_error = None
@@ -74,10 +75,13 @@ class PgHistory:
         return drv.connect(connect_timeout=5, **self.params)
 
     def _create(self, c):
+        from .history_rollup import ensure_schema
+        ensure_schema(c, "postgres")
         cols = ", ".join(f"{name} {typ}" for name, typ in TABLE_COLUMNS)
         c.execute(f"CREATE TABLE IF NOT EXISTS {_TABLE} ({cols})")
         c.execute(f"CREATE INDEX IF NOT EXISTS idx_{_TABLE}_dev_ts "
                   f"ON {_TABLE} (device, ts)")
+        c.execute(f"CREATE INDEX IF NOT EXISTS idx_{_TABLE}_ts ON {_TABLE} (ts)")
 
     def ensure_schema(self):
         if self._schema_ready:
@@ -114,6 +118,26 @@ class PgHistory:
         """True if the driver imports and the server is reachable/writable."""
         return self.ensure_ready()["ok"]
 
+    def prune(self, now=None, limit=1000):
+        """Summarize then retire a bounded batch in one transaction."""
+        from .history_rollup import ensure_schema, retire_batch, expire_daily
+        with self._connect() as c:
+            c.execute("SET LOCAL statement_timeout = '2000ms'")
+            c.execute("SET LOCAL lock_timeout = '100ms'")
+            if not c.execute("SELECT to_regclass(%s)", (_TABLE,)).fetchone()[0]:
+                return 0
+            ensure_schema(c, "postgres")
+            count = retire_batch(c, _TABLE, now=now, limit=limit, dialect="postgres")
+            expire_daily(c, now, "postgres")
+            c.commit()
+            return count
+
+    def daily(self, device=None, since=None, before=None):
+        from .history_rollup import read_daily
+        with self._connect() as c:
+            return read_daily(c, _TABLE, device=device, since=since, before=before,
+                              dialect="postgres")
+
     def write(self, device, samples):
         """Persist samples and prune beyond the retention window.
 
@@ -129,21 +153,20 @@ class PgHistory:
         if not rows:
             return
         self.ensure_schema()
-        cutoff = time.time() - self.retention_hours * 3600.0
         with self._connect() as c:
             with c.cursor() as cur:
                 cur.executemany(
                     f"INSERT INTO {_TABLE} (device, ifindex, ts, in_bps, out_bps) "
                     "VALUES (%s,%s,%s,%s,%s)", rows)
-            c.execute(f"DELETE FROM {_TABLE} WHERE ts < %s", (cutoff,))
+            # Independent maintenance deletes expired rows in short batches.
             c.commit()
 
-    def read(self, device, hours=24, bucket_seconds=60):
+    def read(self, device, hours=HISTORY_HOURS, bucket_seconds=600):
         """Return {ifindex: {points: [[bucket_ts, avg_in_bps, avg_out_bps], ...]}}
         downsampled into fixed-width time buckets to bound the payload."""
         self.ensure_schema()
-        since = time.time() - float(hours) * 3600.0
-        bucket = max(int(bucket_seconds or 60), 1)
+        since = time.time() - min(max(float(hours), 1), HISTORY_HOURS) * 3600.0
+        bucket = max(int(bucket_seconds or 60), 1, int((min(float(hours), HISTORY_HOURS) * 3600 + 1998) // 1999))
         out = {}
         with self._connect() as c:
             cur = c.execute(
@@ -197,7 +220,7 @@ def build_backend(settings, password=None):
     A non-empty legacy `if_history_dsn` wins as an explicit override; otherwise
     the discrete Settings -> Database columns are used. Never imports psycopg.
     """
-    retention = settings.get("if_history_hours", 24)
+    retention = HISTORY_HOURS
     dsn = (settings.get("if_history_dsn") or "").strip()
     if dsn:
         return PgHistory(conninfo=dsn, retention_hours=retention)

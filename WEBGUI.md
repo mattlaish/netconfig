@@ -1,5 +1,20 @@
 # NetConfig Web Console — Operations and UI
 
+## Monitoring history — 2026-12-01
+
+- Detailed monitoring samples last seven days; default graphs may show a
+  shorter recent window.
+- Devices → **Daily history · days 8–30** opens measurement, interface, service,
+  state-change and streaming daily history.
+- SNMP daily curves show daily averages; tables retain minimums, maximums and
+  sample/state counts. Historic curves never reuse today's health badge.
+- Traffic → **Daily history** shows bytes/packets/record totals per exporter.
+  It cannot reconstruct individual connections or exact hourly throughput.
+- Days use UTC+8; thirty calendar days includes today. Missing periods remain
+  unknown. State counts are observations, not measured downtime.
+- Settings shows fixed retention; live-chart duration is separate. History
+  connection testing also verifies daily-summary permissions.
+
 ## Everyday operation — 2026-11-24 source update
 
 Devices refreshes saved results every 30 seconds. Filter by status, select
