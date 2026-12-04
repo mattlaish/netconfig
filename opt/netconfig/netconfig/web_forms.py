@@ -60,6 +60,10 @@ def numeric_value(key, raw):
         low, high = 1, 65535
     elif key == "netflow_max_flows":
         low, high = 1, 1000000
+    elif key == "monitor_workers":
+        low, high = 1, 32
+    elif key == "monitor_check_deadline":
+        low, high = 5, 120
     elif key == "bulk_workers":
         low, high = 1, 256
     elif key in {"connect_timeout", "command_timeout", "snmp_timeout"}:

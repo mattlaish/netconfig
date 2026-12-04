@@ -1,6 +1,6 @@
 Name:           netconfig
 Version:        2.0.0
-Release:        67.15%{?dist}
+Release:        67.16%{?dist}
 Summary:        Network configuration and security operations console
 License:        Proprietary
 BuildArch:      noarch
@@ -50,6 +50,8 @@ install -D -m 0755 packaging/bootstrap-postgres-core.sh \
     "%{buildroot}%{_libexecdir}/netconfig/bootstrap-postgres-core"
 install -D -m 0644 usr/lib/systemd/system/netconfig-web.service \
     "%{buildroot}%{_unitdir}/netconfig-web.service"
+install -D -m 0644 usr/lib/systemd/system/netconfig-site.service \
+    "%{buildroot}%{_unitdir}/netconfig-site.service"
 install -D -m 0644 usr/lib/systemd/system/netconfig-backup.service \
     "%{buildroot}%{_unitdir}/netconfig-backup.service"
 install -D -m 0644 usr/lib/systemd/system/netconfig-backup.timer \
@@ -71,10 +73,10 @@ exit 0
 %systemd_post netconfig-web.service netconfig-backup.timer
 
 %preun
-%systemd_preun netconfig-web.service netconfig-backup.timer
+%systemd_preun netconfig-web.service netconfig-backup.timer netconfig-site.service
 
 %postun
-%systemd_postun_with_restart netconfig-web.service netconfig-backup.timer
+%systemd_postun_with_restart netconfig-web.service netconfig-backup.timer netconfig-site.service
 
 %files
 %dir /opt/netconfig
@@ -85,9 +87,11 @@ exit 0
 /opt/netconfig/INSTALL.md
 /opt/netconfig/WEBGUI.md
 /opt/netconfig/CREDENTIALS.md
+/opt/netconfig/OPTIONAL_FEATURES.md
 %{_bindir}/netconfig
 %{_libexecdir}/netconfig/bootstrap-postgres-core
 %{_unitdir}/netconfig-web.service
+%{_unitdir}/netconfig-site.service
 %{_unitdir}/netconfig-backup.service
 %{_unitdir}/netconfig-backup.timer
 %config(noreplace) %attr(0640,root,netconfig) %{_sysconfdir}/default/netconfig
@@ -98,6 +102,12 @@ exit 0
 %dir %attr(0700,netconfig,netconfig) %{_localstatedir}/lib/netconfig
 
 %changelog
+* Wed Dec 02 2026 OpenAI <noreply@openai.com> - 2.0.0-67.16
+- Compact Devices cards with accessible floating details.
+- Move Combined connected subnets to device details and preserve next-hop lines.
+- Normalize FortiOS default VRF and confirm enabled fixed static-route evidence.
+- Preserve seven-day detail, thirty-day daily summaries and offline rebuild tooling.
+
 * Tue Dec 01 2026 OpenAI <noreply@openai.com> - 2.0.0-67.15
 - Keep seven-day monitoring detail and thirty-calendar-day daily summaries with atomic bounded compaction.
 - Stop inventory-wide Sensor rewrites after individual SNMP polls and preserve sign-in responsiveness.

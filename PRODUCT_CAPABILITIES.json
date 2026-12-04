@@ -1,0 +1,2012 @@
+{
+  "schema": "netconfig-product-capabilities-1",
+  "updated": "2026-12-04",
+  "scope": "原始 1–10 全部，加上網路、流量、設定、IPAM 與平台能力；是正式開發範圍，不限最近三項。",
+  "status_meanings": {
+    "source_present": "已有來源功能，不等於全廠牌或實機資格驗證完成",
+    "partial": "已有部分能力或基礎，本列完整驗收尚未達成",
+    "planned": "待實作，不是已提供功能",
+    "review_required": "須重新核對來源，未認定完成"
+  },
+  "runtime_changed": false,
+  "rpm_rebuilt": false,
+  "activation_rule": "新增選配模組預設 Off，保留既有設定；core 正確性修正不提供保留錯誤的開關。",
+  "groups": [
+    {
+      "id": "SEN",
+      "original_item": 1,
+      "title": "Sensor／Channel 共用模型",
+      "priority": "P0",
+      "activation": "core",
+      "items": [
+        {
+          "id": "SEN-01",
+          "title": "穩定 Sensor 身份",
+          "status": "partial",
+          "acceptance": "重啟、重新命名及升級後仍可追溯同一監控，不產生重複採樣。",
+          "evidence": [
+            "opt/netconfig/netconfig/sensor.py",
+            "opt/netconfig/netconfig/web_history.py",
+            "opt/netconfig/netconfig/vendor_measurements.py"
+          ]
+        },
+        {
+          "id": "SEN-02",
+          "title": "單一 Sensor 多 Channel",
+          "status": "planned",
+          "acceptance": "Ping 的延遲、最小、最大、丟包及抖動共用同一 Sensor。",
+          "evidence": []
+        },
+        {
+          "id": "SEN-03",
+          "title": "主 Channel",
+          "status": "planned",
+          "acceptance": "卡片、清單、API 及通知使用同一選定主值。",
+          "evidence": []
+        },
+        {
+          "id": "SEN-04",
+          "title": "數值、布林、文字對照與單位",
+          "status": "partial",
+          "acceptance": "缺值與未知不能當成 0 或正常，狀態與單位一致。",
+          "evidence": [
+            "opt/netconfig/netconfig/sensor.py",
+            "opt/netconfig/netconfig/web_history.py",
+            "opt/netconfig/netconfig/vendor_measurements.py"
+          ]
+        },
+        {
+          "id": "SEN-05",
+          "title": "縮放、計數器差值與速率",
+          "status": "partial",
+          "acceptance": "處理 counter wrap、設備重啟及不規則間隔。",
+          "evidence": [
+            "opt/netconfig/netconfig/sensor.py",
+            "opt/netconfig/netconfig/web_history.py",
+            "opt/netconfig/netconfig/vendor_measurements.py"
+          ]
+        },
+        {
+          "id": "SEN-06",
+          "title": "每 Channel 上下限、遲滯與持續時間",
+          "status": "planned",
+          "acceptance": "各通道可分別觸發 Warning/Critical 並定義恢復條件。",
+          "evidence": []
+        },
+        {
+          "id": "SEN-07",
+          "title": "多 CPU／磁碟／VPN 分組心跳圖",
+          "status": "partial",
+          "acceptance": "同類項目合併小圖，滑鼠和鍵盤都能查時間與通道值。",
+          "evidence": [
+            "opt/netconfig/netconfig/sensor.py",
+            "opt/netconfig/netconfig/web_history.py",
+            "opt/netconfig/netconfig/vendor_measurements.py"
+          ]
+        },
+        {
+          "id": "SEN-08",
+          "title": "每輪寫入預算與批次保存",
+          "status": "partial",
+          "acceptance": "按本次收集目標更新，不按全庫設備數重複改寫。",
+          "evidence": [
+            "opt/netconfig/netconfig/sensor.py",
+            "opt/netconfig/netconfig/web_history.py",
+            "opt/netconfig/netconfig/vendor_measurements.py"
+          ]
+        },
+        {
+          "id": "SEN-09",
+          "title": "舊資料與身份遷移",
+          "status": "planned",
+          "acceptance": "可重入、保留既有歷史和告警身份，無聲資料遺失不算成功。",
+          "evidence": []
+        },
+        {
+          "id": "SEN-10",
+          "title": "共用 Adapter 結果契約",
+          "status": "planned",
+          "acceptance": "新增協定不再另造一套歷史、狀態、通知和圖表。",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "DEP",
+      "original_item": 2,
+      "title": "依賴暫停及介面告警降噪",
+      "priority": "P0",
+      "activation": "optional_dependency_pause",
+      "items": [
+        {
+          "id": "DEP-01",
+          "title": "設定主 Sensor 及下游依賴",
+          "status": "partial",
+          "acceptance": "使用者明確指定主監控，能查誰依賴誰。",
+          "evidence": [
+            "opt/netconfig/netconfig/dependencies.py",
+            "opt/netconfig/netconfig/sensor.py",
+            "opt/netconfig/netconfig/operational_events.py",
+            "opt/netconfig/netconfig/operational_alerts.py"
+          ]
+        },
+        {
+          "id": "DEP-02",
+          "title": "上游故障時暫停／抑制子監控",
+          "status": "partial",
+          "acceptance": "保留證據與原因，避免一個上游故障發出整批重複告警。",
+          "evidence": [
+            "opt/netconfig/netconfig/dependencies.py",
+            "opt/netconfig/netconfig/sensor.py",
+            "opt/netconfig/netconfig/operational_events.py",
+            "opt/netconfig/netconfig/operational_alerts.py"
+          ]
+        },
+        {
+          "id": "DEP-03",
+          "title": "Unknown、過期與手動暫停分開",
+          "status": "planned",
+          "acceptance": "沒有採樣或主監控被手動暫停，不得推定上游 Down。",
+          "evidence": []
+        },
+        {
+          "id": "DEP-04",
+          "title": "循環、深度及範圍保護",
+          "status": "partial",
+          "acceptance": "拒絕自循環，跨站及遍歷有界。",
+          "evidence": [
+            "opt/netconfig/netconfig/dependencies.py",
+            "opt/netconfig/netconfig/sensor.py",
+            "opt/netconfig/netconfig/operational_events.py",
+            "opt/netconfig/netconfig/operational_alerts.py"
+          ]
+        },
+        {
+          "id": "DEP-05",
+          "title": "多主監控 AND／OR 規則",
+          "status": "planned",
+          "acceptance": "多上游的條件有明確設定，不用同時故障猜因果。",
+          "evidence": []
+        },
+        {
+          "id": "DEP-06",
+          "title": "上游恢復後延遲重查",
+          "status": "planned",
+          "acceptance": "恢復等待期內不重發全部告警。",
+          "evidence": []
+        },
+        {
+          "id": "DEP-07",
+          "title": "介面預設收集而非全面告警",
+          "status": "partial",
+          "acceptance": "一般電腦開關不會預設觸發營運警報。",
+          "evidence": [
+            "opt/netconfig/netconfig/dependencies.py",
+            "opt/netconfig/netconfig/sensor.py",
+            "opt/netconfig/netconfig/operational_events.py",
+            "opt/netconfig/netconfig/operational_alerts.py"
+          ]
+        },
+        {
+          "id": "DEP-08",
+          "title": "人工選定基礎設施告警介面",
+          "status": "planned",
+          "acceptance": "WAN、LAG、LLDP/CDP 等可提建議，但不自行採納。",
+          "evidence": []
+        },
+        {
+          "id": "DEP-09",
+          "title": "Poll 與 Trap 共用介面政策",
+          "status": "partial",
+          "acceptance": "同一介面的抑制、嚴重性及恢復條件一致。",
+          "evidence": [
+            "opt/netconfig/netconfig/dependencies.py",
+            "opt/netconfig/netconfig/sensor.py",
+            "opt/netconfig/netconfig/operational_events.py",
+            "opt/netconfig/netconfig/operational_alerts.py"
+          ]
+        },
+        {
+          "id": "DEP-10",
+          "title": "Down／Up 確認及 flap 彙總",
+          "status": "partial",
+          "acceptance": "連續失敗和恢復可設定，反覆震盪能彙成一件事件。",
+          "evidence": [
+            "opt/netconfig/netconfig/dependencies.py",
+            "opt/netconfig/netconfig/sensor.py",
+            "opt/netconfig/netconfig/operational_events.py",
+            "opt/netconfig/netconfig/operational_alerts.py"
+          ]
+        },
+        {
+          "id": "DEP-11",
+          "title": "errors／discards 使用差值或速率",
+          "status": "partial",
+          "acceptance": "歷史累計值非零不能永久告警，首次採樣缺前值應顯示未知。",
+          "evidence": [
+            "opt/netconfig/netconfig/dependencies.py",
+            "opt/netconfig/netconfig/sensor.py",
+            "opt/netconfig/netconfig/operational_events.py",
+            "opt/netconfig/netconfig/operational_alerts.py"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "HIE",
+      "original_item": 3,
+      "title": "Site／Group／Device／Sensor 繼承",
+      "priority": "P1",
+      "activation": "optional_policy_inheritance",
+      "items": [
+        {
+          "id": "HIE-01",
+          "title": "站點與巢狀群組樹",
+          "status": "partial",
+          "acceptance": "按 Site/Group 管理，不因多重分類重複輪詢同設備。",
+          "evidence": [
+            "opt/netconfig/netconfig/inventory.py",
+            "opt/netconfig/netconfig/device_templates.py",
+            "opt/netconfig/netconfig/config.py"
+          ]
+        },
+        {
+          "id": "HIE-02",
+          "title": "各層掃描間隔",
+          "status": "planned",
+          "acceptance": "可覆寫且可查有效值來自哪一層。",
+          "evidence": []
+        },
+        {
+          "id": "HIE-03",
+          "title": "憑證參照繼承",
+          "status": "partial",
+          "acceptance": "只繼承 vault 參照，不散播明文。",
+          "evidence": [
+            "opt/netconfig/netconfig/inventory.py",
+            "opt/netconfig/netconfig/device_templates.py",
+            "opt/netconfig/netconfig/config.py"
+          ]
+        },
+        {
+          "id": "HIE-04",
+          "title": "通知與值班繼承",
+          "status": "planned",
+          "acceptance": "收件人、停用及子層覆寫來源可查。",
+          "evidence": []
+        },
+        {
+          "id": "HIE-05",
+          "title": "維護與依賴繼承",
+          "status": "planned",
+          "acceptance": "合併規則明確，不靜默取消限制。",
+          "evidence": []
+        },
+        {
+          "id": "HIE-06",
+          "title": "Channel 限值及單位繼承",
+          "status": "planned",
+          "acceptance": "不同類型不得誤用單位及門檻。",
+          "evidence": []
+        },
+        {
+          "id": "HIE-07",
+          "title": "標籤、模板與監控組合",
+          "status": "partial",
+          "acceptance": "快照新增與持續繼承分開呈現。",
+          "evidence": [
+            "opt/netconfig/netconfig/inventory.py",
+            "opt/netconfig/netconfig/device_templates.py",
+            "opt/netconfig/netconfig/config.py"
+          ]
+        },
+        {
+          "id": "HIE-08",
+          "title": "批次預覽、衝突及回復",
+          "status": "partial",
+          "acceptance": "一百台變更先看影響數與差異，不能改未選欄位。",
+          "evidence": [
+            "opt/netconfig/netconfig/inventory.py",
+            "opt/netconfig/netconfig/device_templates.py",
+            "opt/netconfig/netconfig/config.py"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "DSC",
+      "original_item": 4,
+      "title": "受控發現與設備範本",
+      "priority": "P1",
+      "activation": "optional_discovery_enrollment",
+      "items": [
+        {
+          "id": "DSC-01",
+          "title": "核准 IP／CIDR 發現範圍",
+          "status": "review_required",
+          "acceptance": "限制主機數、速率、並行數與排除網段，不自行擴大掃描。",
+          "evidence": [
+            "opt/netconfig/netconfig/manager.py",
+            "opt/netconfig/netconfig/device_templates.py",
+            "opt/netconfig/netconfig/web_optional.py",
+            "opt/netconfig/netconfig/web_ux.py"
+          ]
+        },
+        {
+          "id": "DSC-02",
+          "title": "Ping／ARP／SNMP 辨識",
+          "status": "partial",
+          "acceptance": "ICMP 被擋不等於設備不存在，身份需來源證據。",
+          "evidence": [
+            "opt/netconfig/netconfig/manager.py",
+            "opt/netconfig/netconfig/device_templates.py",
+            "opt/netconfig/netconfig/web_optional.py",
+            "opt/netconfig/netconfig/web_ux.py"
+          ]
+        },
+        {
+          "id": "DSC-03",
+          "title": "sysObjectID／Vendor Profile 配對",
+          "status": "partial",
+          "acceptance": "預覽廠牌與建議監控，未知不猜測。",
+          "evidence": [
+            "opt/netconfig/netconfig/manager.py",
+            "opt/netconfig/netconfig/device_templates.py",
+            "opt/netconfig/netconfig/web_optional.py",
+            "opt/netconfig/netconfig/web_ux.py"
+          ]
+        },
+        {
+          "id": "DSC-04",
+          "title": "名稱、IP、MAC、序號去重",
+          "status": "partial",
+          "acceptance": "同設備多個位址可人工合併，避免重複負載。",
+          "evidence": [
+            "opt/netconfig/netconfig/manager.py",
+            "opt/netconfig/netconfig/device_templates.py",
+            "opt/netconfig/netconfig/web_optional.py",
+            "opt/netconfig/netconfig/web_ux.py"
+          ]
+        },
+        {
+          "id": "DSC-05",
+          "title": "發現後審查再納管",
+          "status": "partial",
+          "acceptance": "未確認設備不能自行長期輪詢。",
+          "evidence": [
+            "opt/netconfig/netconfig/manager.py",
+            "opt/netconfig/netconfig/device_templates.py",
+            "opt/netconfig/netconfig/web_optional.py",
+            "opt/netconfig/netconfig/web_ux.py"
+          ]
+        },
+        {
+          "id": "DSC-06",
+          "title": "設定快照範本批次新增",
+          "status": "source_present",
+          "acceptance": "現有範本預覽後 create-only 加入，不覆蓋舊設備。",
+          "evidence": [
+            "opt/netconfig/netconfig/manager.py",
+            "opt/netconfig/netconfig/device_templates.py",
+            "opt/netconfig/netconfig/web_optional.py",
+            "opt/netconfig/netconfig/web_ux.py"
+          ],
+          "activation": "optional_device_templates"
+        },
+        {
+          "id": "DSC-07",
+          "title": "Router／Switch／Firewall 範本包",
+          "status": "partial",
+          "acceptance": "CPU、Memory、介面、VPN、硬體與告警介面可選。",
+          "evidence": [
+            "opt/netconfig/netconfig/manager.py",
+            "opt/netconfig/netconfig/device_templates.py",
+            "opt/netconfig/netconfig/web_optional.py",
+            "opt/netconfig/netconfig/web_ux.py"
+          ]
+        },
+        {
+          "id": "DSC-08",
+          "title": "Linux／Windows／Application 範本包",
+          "status": "partial",
+          "acceptance": "按能力選資源、服務和網址，分類欄位不串用。",
+          "evidence": [
+            "opt/netconfig/netconfig/manager.py",
+            "opt/netconfig/netconfig/device_templates.py",
+            "opt/netconfig/netconfig/web_optional.py",
+            "opt/netconfig/netconfig/web_ux.py"
+          ]
+        },
+        {
+          "id": "DSC-09",
+          "title": "憑證與權限預先測試",
+          "status": "partial",
+          "acceptance": "測試未儲存值，區分認證、權限、協定與不支援。",
+          "evidence": [
+            "opt/netconfig/netconfig/manager.py",
+            "opt/netconfig/netconfig/device_templates.py",
+            "opt/netconfig/netconfig/web_optional.py",
+            "opt/netconfig/netconfig/web_ux.py"
+          ]
+        },
+        {
+          "id": "DSC-10",
+          "title": "定期發現與待審清單",
+          "status": "planned",
+          "acceptance": "重掃不重複建立，新出現和消失設備有待辦。",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "SLA",
+      "original_item": 5,
+      "title": "可用率、歷史與 SLA",
+      "priority": "P1",
+      "activation": "optional_availability_reports",
+      "items": [
+        {
+          "id": "SLA-01",
+          "title": "Up／Down／Unknown／Paused 時間模型",
+          "status": "partial",
+          "acceptance": "按時間計算，沒有資料不能補成 Up。",
+          "evidence": [
+            "opt/netconfig/netconfig/sensor.py",
+            "opt/netconfig/netconfig/history_policy.py",
+            "opt/netconfig/netconfig/history_rollup.py",
+            "opt/netconfig/netconfig/operational_alerts.py"
+          ]
+        },
+        {
+          "id": "SLA-02",
+          "title": "可用率與 Coverage",
+          "status": "planned",
+          "acceptance": "分子、分母、未知及有效覆蓋明確呈現。",
+          "evidence": []
+        },
+        {
+          "id": "SLA-03",
+          "title": "停機起訖、時間與清單",
+          "status": "partial",
+          "acceptance": "跨重啟和報表邊界仍可追蹤，標示不完整事件。",
+          "evidence": [
+            "opt/netconfig/netconfig/sensor.py",
+            "opt/netconfig/netconfig/history_policy.py",
+            "opt/netconfig/netconfig/history_rollup.py",
+            "opt/netconfig/netconfig/operational_alerts.py"
+          ]
+        },
+        {
+          "id": "SLA-04",
+          "title": "MTTR／MTBF",
+          "status": "planned",
+          "acceptance": "依明確故障定義計算，維護和缺值不能混入。",
+          "evidence": []
+        },
+        {
+          "id": "SLA-05",
+          "title": "維護與依賴時間排除",
+          "status": "planned",
+          "acceptance": "報表列出排除時間，政策修改不靜默改寫舊結果。",
+          "evidence": []
+        },
+        {
+          "id": "SLA-06",
+          "title": "七天明細、第三十天內每日彙總",
+          "status": "source_present",
+          "acceptance": "保留現有 7/30 天政策，彙總有筆數及缺口。",
+          "evidence": [
+            "opt/netconfig/netconfig/sensor.py",
+            "opt/netconfig/netconfig/history_policy.py",
+            "opt/netconfig/netconfig/history_rollup.py",
+            "opt/netconfig/netconfig/operational_alerts.py"
+          ]
+        },
+        {
+          "id": "SLA-07",
+          "title": "時間加權每日 SLA",
+          "status": "planned",
+          "acceptance": "壓縮前保存各狀態秒數，不能用日均值冒充精確可用率。",
+          "evidence": []
+        },
+        {
+          "id": "SLA-08",
+          "title": "站點、群組、業務服務 SLA",
+          "status": "planned",
+          "acceptance": "可定目標及工作時段，下鑽造成違約的監控。",
+          "evidence": []
+        },
+        {
+          "id": "SLA-09",
+          "title": "排程 HTML／CSV／PDF 報表",
+          "status": "partial",
+          "acceptance": "期間超過保留範圍時標不完整，不私自延長保存。",
+          "evidence": [
+            "opt/netconfig/netconfig/sensor.py",
+            "opt/netconfig/netconfig/history_policy.py",
+            "opt/netconfig/netconfig/history_rollup.py",
+            "opt/netconfig/netconfig/operational_alerts.py"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "SITE",
+      "original_item": 6,
+      "title": "完整分站 Collector 與 HA",
+      "priority": "P1",
+      "activation": "optional_site_collectors",
+      "items": [
+        {
+          "id": "SITE-01",
+          "title": "分站向外配對、認證與撤銷",
+          "status": "source_present",
+          "acceptance": "HTTPS、站點 token 範圍、單一安裝身份與世代切換已接通。",
+          "evidence": [
+            "opt/netconfig/netconfig/site_collectors.py",
+            "opt/netconfig/netconfig/site_agent.py",
+            "opt/netconfig/netconfig/ha_runtime.py",
+            "opt/netconfig/netconfig/ha.py"
+          ]
+        },
+        {
+          "id": "SITE-02",
+          "title": "遠端 TCP／UDP／HTTP／TLS",
+          "status": "source_present",
+          "acceptance": "中央不重複檢查，保留原時間並回到同一歷史。",
+          "evidence": [
+            "opt/netconfig/netconfig/site_collectors.py",
+            "opt/netconfig/netconfig/site_agent.py",
+            "opt/netconfig/netconfig/ha_runtime.py",
+            "opt/netconfig/netconfig/ha.py"
+          ]
+        },
+        {
+          "id": "SITE-03",
+          "title": "遠端 ICMP 與 Channel",
+          "status": "planned",
+          "acceptance": "使用和中央相同契約，不以 TCP 成功假裝 ICMP。",
+          "evidence": []
+        },
+        {
+          "id": "SITE-04",
+          "title": "遠端 SNMP／Vendor／介面／鄰居",
+          "status": "planned",
+          "acceptance": "隔離子網可收集，憑證限站點與設備範圍。",
+          "evidence": []
+        },
+        {
+          "id": "SITE-05",
+          "title": "遠端唯讀 SSH 設定及路由",
+          "status": "planned",
+          "acceptance": "固定允許命令，不變成任意遠端 shell。",
+          "evidence": []
+        },
+        {
+          "id": "SITE-06",
+          "title": "有界暫存、重送及去重",
+          "status": "source_present",
+          "acceptance": "已有 100 MiB/10,000 結果上限和有序確認。",
+          "evidence": [
+            "opt/netconfig/netconfig/site_collectors.py",
+            "opt/netconfig/netconfig/site_agent.py",
+            "opt/netconfig/netconfig/ha_runtime.py",
+            "opt/netconfig/netconfig/ha.py"
+          ]
+        },
+        {
+          "id": "SITE-07",
+          "title": "長時間離線收集授權",
+          "status": "partial",
+          "acceptance": "目前 120 秒到期會停，完整探針需可設定、可撤銷離線政策。",
+          "evidence": [
+            "opt/netconfig/netconfig/site_collectors.py",
+            "opt/netconfig/netconfig/site_agent.py",
+            "opt/netconfig/netconfig/ha_runtime.py",
+            "opt/netconfig/netconfig/ha.py"
+          ]
+        },
+        {
+          "id": "SITE-08",
+          "title": "分站本地健康、告警及狀態頁",
+          "status": "planned",
+          "acceptance": "中央失聯仍可看狀態，恢復後不重複通知。",
+          "evidence": []
+        },
+        {
+          "id": "SITE-09",
+          "title": "時鐘、容量、延遲與遺失判定",
+          "status": "partial",
+          "acceptance": "區分設備故障、站點失聯、緩存滿、時鐘與拒收。",
+          "evidence": [
+            "opt/netconfig/netconfig/site_collectors.py",
+            "opt/netconfig/netconfig/site_agent.py",
+            "opt/netconfig/netconfig/ha_runtime.py",
+            "opt/netconfig/netconfig/ha.py"
+          ]
+        },
+        {
+          "id": "SITE-10",
+          "title": "Collector 轉移與故障接管",
+          "status": "partial",
+          "acceptance": "撤銷舊擁有權後轉派，不重複收集或告警。",
+          "evidence": [
+            "opt/netconfig/netconfig/site_collectors.py",
+            "opt/netconfig/netconfig/site_agent.py",
+            "opt/netconfig/netconfig/ha_runtime.py",
+            "opt/netconfig/netconfig/ha.py"
+          ]
+        },
+        {
+          "id": "SITE-11",
+          "title": "PostgreSQL 排程接管",
+          "status": "partial",
+          "acceptance": "已有程式與本機測試，多主機、分割及共享儲存故障尚須實測。",
+          "evidence": [
+            "opt/netconfig/netconfig/site_collectors.py",
+            "opt/netconfig/netconfig/site_agent.py",
+            "opt/netconfig/netconfig/ha_runtime.py",
+            "opt/netconfig/netconfig/ha.py"
+          ],
+          "activation": "optional_high_availability"
+        },
+        {
+          "id": "SITE-12",
+          "title": "Web、Session 與憑證容錯",
+          "status": "partial",
+          "acceptance": "入口、同步及重登入行為完整列出，不能只靠排程鎖宣稱完整 HA。",
+          "evidence": [
+            "opt/netconfig/netconfig/site_collectors.py",
+            "opt/netconfig/netconfig/site_agent.py",
+            "opt/netconfig/netconfig/ha_runtime.py",
+            "opt/netconfig/netconfig/ha.py"
+          ],
+          "activation": "optional_high_availability"
+        },
+        {
+          "id": "SITE-13",
+          "title": "資料庫容錯與災難恢復",
+          "status": "partial",
+          "acceptance": "外部 PostgreSQL 容錯需受支援部署、健康檢查、還原及實機演練。",
+          "evidence": [
+            "opt/netconfig/netconfig/site_collectors.py",
+            "opt/netconfig/netconfig/site_agent.py",
+            "opt/netconfig/netconfig/ha_runtime.py",
+            "opt/netconfig/netconfig/ha.py"
+          ],
+          "activation": "optional_high_availability"
+        },
+        {
+          "id": "SITE-14",
+          "title": "Agent 相容、升級及退役",
+          "status": "planned",
+          "acceptance": "識別版本、拒絕不相容資料，明確處理未送結果。",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "PAU",
+      "original_item": 7,
+      "title": "暫停、維護與排程",
+      "priority": "P1",
+      "activation": "optional_monitoring_schedules",
+      "items": [
+        {
+          "id": "PAU-01",
+          "title": "Sensor／Device／Group 暫停恢復",
+          "status": "partial",
+          "acceptance": "可從物件頁操作，狀態與恢復時間一致。",
+          "evidence": [
+            "opt/netconfig/netconfig/operational_alerts.py",
+            "opt/netconfig/netconfig/monitor_schedule.py",
+            "opt/netconfig/netconfig/web_operator_workflow.py"
+          ]
+        },
+        {
+          "id": "PAU-02",
+          "title": "5／60 分鐘及 24 小時快速暫停",
+          "status": "partial",
+          "acceptance": "到期自動恢復，重啟不遺失。",
+          "evidence": [
+            "opt/netconfig/netconfig/operational_alerts.py",
+            "opt/netconfig/netconfig/monitor_schedule.py",
+            "opt/netconfig/netconfig/web_operator_workflow.py"
+          ]
+        },
+        {
+          "id": "PAU-03",
+          "title": "一次性維護視窗",
+          "status": "source_present",
+          "acceptance": "已有原因、維護紀錄與取消，抑制告警仍保留事件。",
+          "evidence": [
+            "opt/netconfig/netconfig/operational_alerts.py",
+            "opt/netconfig/netconfig/monitor_schedule.py",
+            "opt/netconfig/netconfig/web_operator_workflow.py"
+          ]
+        },
+        {
+          "id": "PAU-04",
+          "title": "週期、跨日與時區排程",
+          "status": "planned",
+          "acceptance": "可預覽下次時間，夏令時間不重複套用。",
+          "evidence": []
+        },
+        {
+          "id": "PAU-05",
+          "title": "停止檢查與只停通知",
+          "status": "partial",
+          "acceptance": "資料、歷史及通知語義明確，Paused 不能寫成 Up。",
+          "evidence": [
+            "opt/netconfig/netconfig/operational_alerts.py",
+            "opt/netconfig/netconfig/monitor_schedule.py",
+            "opt/netconfig/netconfig/web_operator_workflow.py"
+          ]
+        },
+        {
+          "id": "PAU-06",
+          "title": "維護結束後恢復等待",
+          "status": "planned",
+          "acceptance": "服務啟動期間不立刻洗出整批故障。",
+          "evidence": []
+        },
+        {
+          "id": "PAU-07",
+          "title": "原因、操作者、期限及稽核",
+          "status": "partial",
+          "acceptance": "能查目前政策及設定者，不只顯示 Paused。",
+          "evidence": [
+            "opt/netconfig/netconfig/operational_alerts.py",
+            "opt/netconfig/netconfig/monitor_schedule.py",
+            "opt/netconfig/netconfig/web_operator_workflow.py"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "NOC",
+      "original_item": 8,
+      "title": "自訂 Dashboard、地圖與 NOC",
+      "priority": "P2",
+      "activation": "optional_noc_views",
+      "items": [
+        {
+          "id": "NOC-01",
+          "title": "站點與群組健康總覽",
+          "status": "partial",
+          "acceptance": "下鑽故障設備及監控，過期結果不能顯示目前 Up。",
+          "evidence": [
+            "opt/netconfig/netconfig/web_mc9.py",
+            "opt/netconfig/netconfig/web_ui.py",
+            "opt/netconfig/netconfig/web_traffic.py",
+            "opt/netconfig/netconfig/operations_correlation.py"
+          ]
+        },
+        {
+          "id": "NOC-02",
+          "title": "Widget 選擇、排序與保存",
+          "status": "planned",
+          "acceptance": "使用者能存不同站點和值班看板。",
+          "evidence": []
+        },
+        {
+          "id": "NOC-03",
+          "title": "小型心跳圖與多 Channel",
+          "status": "partial",
+          "acceptance": "同頁看 CPU、Memory、VPN、磁碟，滑鼠和鍵盤可查值。",
+          "evidence": [
+            "opt/netconfig/netconfig/web_mc9.py",
+            "opt/netconfig/netconfig/web_ui.py",
+            "opt/netconfig/netconfig/web_traffic.py",
+            "opt/netconfig/netconfig/operations_correlation.py"
+          ]
+        },
+        {
+          "id": "NOC-04",
+          "title": "延遲、丟包與流量 Top",
+          "status": "partial",
+          "acceptance": "範圍、單位與新鮮度一致。",
+          "evidence": [
+            "opt/netconfig/netconfig/web_mc9.py",
+            "opt/netconfig/netconfig/web_ui.py",
+            "opt/netconfig/netconfig/web_traffic.py",
+            "opt/netconfig/netconfig/operations_correlation.py"
+          ]
+        },
+        {
+          "id": "NOC-05",
+          "title": "告警、待辦、SLA、維護 Widget",
+          "status": "partial",
+          "acceptance": "必要審批待辦不因隱藏區域消失，遵守權限。",
+          "evidence": [
+            "opt/netconfig/netconfig/web_mc9.py",
+            "opt/netconfig/netconfig/web_ui.py",
+            "opt/netconfig/netconfig/web_traffic.py",
+            "opt/netconfig/netconfig/operations_correlation.py"
+          ]
+        },
+        {
+          "id": "NOC-06",
+          "title": "全螢幕自動刷新",
+          "status": "partial",
+          "acceptance": "不重置篩選與滾動，也不延長閒置登入。",
+          "evidence": [
+            "opt/netconfig/netconfig/web_mc9.py",
+            "opt/netconfig/netconfig/web_ui.py",
+            "opt/netconfig/netconfig/web_traffic.py",
+            "opt/netconfig/netconfig/operations_correlation.py"
+          ]
+        },
+        {
+          "id": "NOC-07",
+          "title": "拓撲、站點及服務地圖",
+          "status": "partial",
+          "acceptance": "讀保存證據，GET 不偷偷啟動掃描。",
+          "evidence": [
+            "opt/netconfig/netconfig/web_mc9.py",
+            "opt/netconfig/netconfig/web_ui.py",
+            "opt/netconfig/netconfig/web_traffic.py",
+            "opt/netconfig/netconfig/operations_correlation.py"
+          ]
+        },
+        {
+          "id": "NOC-08",
+          "title": "多時間序列對照",
+          "status": "planned",
+          "acceptance": "可比較不同設備同時間資料，缺口不畫成 0。",
+          "evidence": []
+        },
+        {
+          "id": "NOC-09",
+          "title": "分享範圍與撤銷",
+          "status": "partial",
+          "acceptance": "不能用可重用管理員 token 建公開看板。",
+          "evidence": [
+            "opt/netconfig/netconfig/web_mc9.py",
+            "opt/netconfig/netconfig/web_ui.py",
+            "opt/netconfig/netconfig/web_traffic.py",
+            "opt/netconfig/netconfig/operations_correlation.py"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "NTF",
+      "original_item": 9,
+      "title": "通知、升級與送達政策",
+      "priority": "P1",
+      "activation": "optional_notification_policies",
+      "items": [
+        {
+          "id": "NTF-01",
+          "title": "Down、Recovery 與確認",
+          "status": "partial",
+          "acceptance": "同故障持續存在不能每輪建立新告警。",
+          "evidence": [
+            "opt/netconfig/netconfig/operational_alerts.py",
+            "opt/netconfig/netconfig/mailer.py",
+            "opt/netconfig/netconfig/oauth.py",
+            "opt/netconfig/netconfig/workspaces.py"
+          ]
+        },
+        {
+          "id": "NTF-02",
+          "title": "延遲 Down 與持續門檻",
+          "status": "planned",
+          "acceptance": "持續達時限才通知，恢復條件另設。",
+          "evidence": []
+        },
+        {
+          "id": "NTF-03",
+          "title": "重複提醒與未確認升級",
+          "status": "planned",
+          "acceptance": "重複間隔、升級及停止條件可設定。",
+          "evidence": []
+        },
+        {
+          "id": "NTF-04",
+          "title": "分層通知繼承",
+          "status": "planned",
+          "acceptance": "能查每群組、設備、Sensor 的有效收件政策。",
+          "evidence": []
+        },
+        {
+          "id": "NTF-05",
+          "title": "值班、時段及假日路由",
+          "status": "planned",
+          "acceptance": "按時區選人，沒有匹配值班時有可見處置。",
+          "evidence": []
+        },
+        {
+          "id": "NTF-06",
+          "title": "去重、摘要、維護抑制",
+          "status": "partial",
+          "acceptance": "不洗信，原始事件仍可追查。",
+          "evidence": [
+            "opt/netconfig/netconfig/operational_alerts.py",
+            "opt/netconfig/netconfig/mailer.py",
+            "opt/netconfig/netconfig/oauth.py",
+            "opt/netconfig/netconfig/workspaces.py"
+          ]
+        },
+        {
+          "id": "NTF-07",
+          "title": "SMTP／Microsoft 365 Email",
+          "status": "source_present",
+          "acceptance": "已有 SMTP/OAuth 與憑證參照、有限重試及紀錄。",
+          "evidence": [
+            "opt/netconfig/netconfig/operational_alerts.py",
+            "opt/netconfig/netconfig/mailer.py",
+            "opt/netconfig/netconfig/oauth.py",
+            "opt/netconfig/netconfig/workspaces.py"
+          ]
+        },
+        {
+          "id": "NTF-08",
+          "title": "Webhook／Teams／Slack",
+          "status": "planned",
+          "acceptance": "vault 憑證、連線與重試有界，Off 停止送出。",
+          "evidence": []
+        },
+        {
+          "id": "NTF-09",
+          "title": "預覽、測試與送達歷程",
+          "status": "partial",
+          "acceptance": "區分排隊、送出、拒收及重試耗盡。",
+          "evidence": [
+            "opt/netconfig/netconfig/operational_alerts.py",
+            "opt/netconfig/netconfig/mailer.py",
+            "opt/netconfig/netconfig/oauth.py",
+            "opt/netconfig/netconfig/workspaces.py"
+          ]
+        },
+        {
+          "id": "NTF-10",
+          "title": "精簡通知與 Web 處理連結",
+          "status": "partial",
+          "acceptance": "原因、值、時間及連結優先，不強制寄 2/30 天大圖。",
+          "evidence": [
+            "opt/netconfig/netconfig/operational_alerts.py",
+            "opt/netconfig/netconfig/mailer.py",
+            "opt/netconfig/netconfig/oauth.py",
+            "opt/netconfig/netconfig/workspaces.py"
+          ]
+        },
+        {
+          "id": "NTF-11",
+          "title": "短效可撤銷 Email 操作",
+          "status": "planned",
+          "acceptance": "確認或暫停連結要有角色、期限、重放保護和稽核。",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "ADP",
+      "original_item": 10,
+      "title": "監控類型完整擴充目錄",
+      "priority": "P1",
+      "activation": "per_adapter_opt_in",
+      "items": [
+        {
+          "id": "ADP-01",
+          "title": "ICMP Ping 多值檢查",
+          "status": "planned",
+          "acceptance": "IPv4/IPv6，封包數、超時、平均/最小/最大/丟包；權限錯誤不能當 Down。",
+          "evidence": []
+        },
+        {
+          "id": "ADP-02",
+          "title": "Ping jitter 與多站觀測",
+          "status": "planned",
+          "acceptance": "抖動定義、樣本數及觀測來源可查。",
+          "evidence": []
+        },
+        {
+          "id": "ADP-03",
+          "title": "DNS 與期望答案",
+          "status": "planned",
+          "acceptance": "選 DNS server、類型、期望答案及延遲。",
+          "evidence": []
+        },
+        {
+          "id": "ADP-04",
+          "title": "NTP／SNTP offset",
+          "status": "planned",
+          "acceptance": "顯示偏差、延遲和同步品質，不只測 UDP/123。",
+          "evidence": []
+        },
+        {
+          "id": "ADP-05",
+          "title": "TCP 連線與延遲",
+          "status": "source_present",
+          "acceptance": "既有 open/closed、保存、告警及顯示。",
+          "evidence": [
+            "opt/netconfig/netconfig/appmon.py",
+            "opt/netconfig/netconfig/portmon.py",
+            "opt/netconfig/netconfig/snmp.py",
+            "opt/netconfig/netconfig/vendor_profiles.py",
+            "opt/netconfig/netconfig/structured_protocols.py"
+          ]
+        },
+        {
+          "id": "ADP-06",
+          "title": "UDP 協定層測試",
+          "status": "partial",
+          "acceptance": "無回覆只能未知，要有 DNS/NTP 等協定回應才能確認。",
+          "evidence": [
+            "opt/netconfig/netconfig/appmon.py",
+            "opt/netconfig/netconfig/portmon.py",
+            "opt/netconfig/netconfig/snmp.py",
+            "opt/netconfig/netconfig/vendor_profiles.py",
+            "opt/netconfig/netconfig/structured_protocols.py"
+          ]
+        },
+        {
+          "id": "ADP-07",
+          "title": "HTTP／HTTPS 狀態及延遲",
+          "status": "source_present",
+          "acceptance": "URL、期望狀態、診斷及 TLS 資料可保存。",
+          "evidence": [
+            "opt/netconfig/netconfig/appmon.py",
+            "opt/netconfig/netconfig/portmon.py",
+            "opt/netconfig/netconfig/snmp.py",
+            "opt/netconfig/netconfig/vendor_profiles.py",
+            "opt/netconfig/netconfig/structured_protocols.py"
+          ]
+        },
+        {
+          "id": "ADP-08",
+          "title": "HTTP 內容、JSON 與登入流程",
+          "status": "partial",
+          "acceptance": "有界擷取指定數值，認證不進日誌。",
+          "evidence": [
+            "opt/netconfig/netconfig/appmon.py",
+            "opt/netconfig/netconfig/portmon.py",
+            "opt/netconfig/netconfig/snmp.py",
+            "opt/netconfig/netconfig/vendor_profiles.py",
+            "opt/netconfig/netconfig/structured_protocols.py"
+          ]
+        },
+        {
+          "id": "ADP-09",
+          "title": "TLS chain／主機名／期限／OCSP",
+          "status": "partial",
+          "acceptance": "已有部分驗證，鏈缺漏、信任與撤銷狀態需分開。",
+          "evidence": [
+            "opt/netconfig/netconfig/appmon.py",
+            "opt/netconfig/netconfig/portmon.py",
+            "opt/netconfig/netconfig/snmp.py",
+            "opt/netconfig/netconfig/vendor_profiles.py",
+            "opt/netconfig/netconfig/structured_protocols.py"
+          ]
+        },
+        {
+          "id": "ADP-10",
+          "title": "SQL Server 只讀查詢與同步判定",
+          "status": "planned",
+          "acceptance": "低權限、限時限列，is_abnormal 等欄位轉 Channel，不自動猜同步語義。",
+          "evidence": []
+        },
+        {
+          "id": "ADP-11",
+          "title": "PostgreSQL／MySQL／Oracle 查詢",
+          "status": "planned",
+          "acceptance": "各驅動有只讀限制和驗證，不開放任意管理 SQL。",
+          "evidence": []
+        },
+        {
+          "id": "ADP-12",
+          "title": "Linux CPU／Memory／Filesystem／I/O",
+          "status": "partial",
+          "acceptance": "SNMP/Vendor 基礎已有，核心、掛載點及缺值須正確分組。",
+          "evidence": [
+            "opt/netconfig/netconfig/appmon.py",
+            "opt/netconfig/netconfig/portmon.py",
+            "opt/netconfig/netconfig/snmp.py",
+            "opt/netconfig/netconfig/vendor_profiles.py",
+            "opt/netconfig/netconfig/structured_protocols.py"
+          ]
+        },
+        {
+          "id": "ADP-13",
+          "title": "Linux systemd／process／load",
+          "status": "partial",
+          "acceptance": "要有獨立服務與程序 Sensor，不用備份設定代替監控。",
+          "evidence": [
+            "opt/netconfig/netconfig/appmon.py",
+            "opt/netconfig/netconfig/portmon.py",
+            "opt/netconfig/netconfig/snmp.py",
+            "opt/netconfig/netconfig/vendor_profiles.py",
+            "opt/netconfig/netconfig/structured_protocols.py"
+          ]
+        },
+        {
+          "id": "ADP-14",
+          "title": "Windows service／process／disk／performance",
+          "status": "partial",
+          "acceptance": "現有系統基礎不等於完整 WMI/WinRM/PerfCounter Adapter。",
+          "evidence": [
+            "opt/netconfig/netconfig/appmon.py",
+            "opt/netconfig/netconfig/portmon.py",
+            "opt/netconfig/netconfig/snmp.py",
+            "opt/netconfig/netconfig/vendor_profiles.py",
+            "opt/netconfig/netconfig/structured_protocols.py"
+          ]
+        },
+        {
+          "id": "ADP-15",
+          "title": "VMware vCenter／ESXi／VM／Datastore",
+          "status": "planned",
+          "acceptance": "低權限 API，資源、主機/VM 關係可分組。",
+          "evidence": []
+        },
+        {
+          "id": "ADP-16",
+          "title": "Hyper-V／Cluster／VM",
+          "status": "planned",
+          "acceptance": "固定只讀查詢與權限、超時，不假裝 VMware Adapter 兼容。",
+          "evidence": []
+        },
+        {
+          "id": "ADP-17",
+          "title": "DHCP／LDAP／RADIUS",
+          "status": "planned",
+          "acceptance": "測協定與驗證語義，不只看 port open。",
+          "evidence": []
+        },
+        {
+          "id": "ADP-18",
+          "title": "SMTP／IMAP／POP／郵件往返",
+          "status": "planned",
+          "acceptance": "服務檢查和可選測試寄信分開，只有明確啟用才送測試信。",
+          "evidence": []
+        },
+        {
+          "id": "ADP-19",
+          "title": "UPS／Storage／RAID／PSU／Fan／Temp",
+          "status": "partial",
+          "acceptance": "Vendor MIB 基礎已有，硬體狀態、單位與限值仍須對應。",
+          "evidence": [
+            "opt/netconfig/netconfig/appmon.py",
+            "opt/netconfig/netconfig/portmon.py",
+            "opt/netconfig/netconfig/snmp.py",
+            "opt/netconfig/netconfig/vendor_profiles.py",
+            "opt/netconfig/netconfig/structured_protocols.py"
+          ]
+        },
+        {
+          "id": "ADP-20",
+          "title": "FortiGate VPN／HA／Session／資源",
+          "status": "partial",
+          "acceptance": "轉為分組 Sensor 和心跳圖，不只堆原始 OID 列。",
+          "evidence": [
+            "opt/netconfig/netconfig/appmon.py",
+            "opt/netconfig/netconfig/portmon.py",
+            "opt/netconfig/netconfig/snmp.py",
+            "opt/netconfig/netconfig/vendor_profiles.py",
+            "opt/netconfig/netconfig/structured_protocols.py"
+          ]
+        },
+        {
+          "id": "ADP-21",
+          "title": "AWS／Azure／Microsoft 365",
+          "status": "planned",
+          "acceptance": "最小權限 API、請求預算、受控範本及 vault 憑證。",
+          "evidence": []
+        },
+        {
+          "id": "ADP-22",
+          "title": "Container／Kubernetes",
+          "status": "planned",
+          "acceptance": "節點、容器、工作負載及資源，限制高基數標籤。",
+          "evidence": []
+        },
+        {
+          "id": "ADP-23",
+          "title": "自訂 SNMP／REST／JSON Sensor",
+          "status": "partial",
+          "acceptance": "統一 Channel 對應、縮放、門檻和預覽。",
+          "evidence": [
+            "opt/netconfig/netconfig/appmon.py",
+            "opt/netconfig/netconfig/portmon.py",
+            "opt/netconfig/netconfig/snmp.py",
+            "opt/netconfig/netconfig/vendor_profiles.py",
+            "opt/netconfig/netconfig/structured_protocols.py"
+          ]
+        },
+        {
+          "id": "ADP-24",
+          "title": "受控自訂程式 Sensor",
+          "status": "planned",
+          "acceptance": "只允許管理員登記程式，限輸出、時間、資源與權限。",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "NET",
+      "original_item": null,
+      "title": "網路拓撲、路徑與品質",
+      "priority": "P0",
+      "activation": "existing_and_opt_in",
+      "items": [
+        {
+          "id": "NET-01",
+          "title": "LLDP／CDP 實體鄰居",
+          "status": "partial",
+          "acceptance": "學到 MAC 不足以證明實體直連。",
+          "evidence": [
+            "opt/netconfig/netconfig/topology.py",
+            "opt/netconfig/netconfig/l3topology.py",
+            "opt/netconfig/netconfig/analytics/l3.py",
+            "opt/netconfig/netconfig/endpoint_ports.py",
+            "opt/netconfig/netconfig/web_ui.py"
+          ]
+        },
+        {
+          "id": "NET-02",
+          "title": "L2／L3／Combined 分層",
+          "status": "partial",
+          "acceptance": "實體、路由和推論分開模型與圖例。",
+          "evidence": [
+            "opt/netconfig/netconfig/topology.py",
+            "opt/netconfig/netconfig/l3topology.py",
+            "opt/netconfig/netconfig/analytics/l3.py",
+            "opt/netconfig/netconfig/endpoint_ports.py",
+            "opt/netconfig/netconfig/web_ui.py"
+          ]
+        },
+        {
+          "id": "NET-03",
+          "title": "Static／VRF／next-hop",
+          "status": "partial",
+          "acceptance": "同網段 next-hop 不消失，不同 VRF 不混用。",
+          "evidence": [
+            "opt/netconfig/netconfig/topology.py",
+            "opt/netconfig/netconfig/l3topology.py",
+            "opt/netconfig/netconfig/analytics/l3.py",
+            "opt/netconfig/netconfig/endpoint_ports.py",
+            "opt/netconfig/netconfig/web_ui.py"
+          ]
+        },
+        {
+          "id": "NET-04",
+          "title": "過期路由可見及更新",
+          "status": "partial",
+          "acceptance": "最後已知路徑標過期並可更新，一小時後不能無聲消失。",
+          "evidence": [
+            "opt/netconfig/netconfig/topology.py",
+            "opt/netconfig/netconfig/l3topology.py",
+            "opt/netconfig/netconfig/analytics/l3.py",
+            "opt/netconfig/netconfig/endpoint_ports.py",
+            "opt/netconfig/netconfig/web_ui.py"
+          ]
+        },
+        {
+          "id": "NET-05",
+          "title": "ARP／FDB／Trunk 端點關聯",
+          "status": "partial",
+          "acceptance": "保留原始證據，可過濾與例外，不把未知 Access 當必然端點。",
+          "evidence": [
+            "opt/netconfig/netconfig/topology.py",
+            "opt/netconfig/netconfig/l3topology.py",
+            "opt/netconfig/netconfig/analytics/l3.py",
+            "opt/netconfig/netconfig/endpoint_ports.py",
+            "opt/netconfig/netconfig/web_ui.py"
+          ]
+        },
+        {
+          "id": "NET-06",
+          "title": "IP→MAC→switch/port 查找匯出",
+          "status": "source_present",
+          "acceptance": "已有線索與匯出；不充分證據標 likely/歧義。",
+          "evidence": [
+            "opt/netconfig/netconfig/topology.py",
+            "opt/netconfig/netconfig/l3topology.py",
+            "opt/netconfig/netconfig/analytics/l3.py",
+            "opt/netconfig/netconfig/endpoint_ports.py",
+            "opt/netconfig/netconfig/web_ui.py"
+          ]
+        },
+        {
+          "id": "NET-07",
+          "title": "主動逐跳探測與歷史",
+          "status": "planned",
+          "acceptance": "區分保存路由模擬與實測路徑，探測有範圍和負載限制。",
+          "evidence": []
+        },
+        {
+          "id": "NET-08",
+          "title": "WAN loss／latency／jitter／QoS",
+          "status": "planned",
+          "acceptance": "量測或 IPSLA 指標有來源，未知不能猜。",
+          "evidence": []
+        },
+        {
+          "id": "NET-09",
+          "title": "Wireless AP／client／radio",
+          "status": "planned",
+          "acceptance": "控制器、AP 及漫遊訊號有正確來源。",
+          "evidence": []
+        },
+        {
+          "id": "NET-10",
+          "title": "BGP／OSPF／路由鄰居",
+          "status": "planned",
+          "acceptance": "監控 session 和路由變化，不用靜態表代替協定健康。",
+          "evidence": []
+        },
+        {
+          "id": "NET-11",
+          "title": "版面、圖例、標籤及 diagram 匯出",
+          "status": "partial",
+          "acceptance": "保存位置與網路證據分開，匯出能實際用作網路圖。",
+          "evidence": [
+            "opt/netconfig/netconfig/topology.py",
+            "opt/netconfig/netconfig/l3topology.py",
+            "opt/netconfig/netconfig/analytics/l3.py",
+            "opt/netconfig/netconfig/endpoint_ports.py",
+            "opt/netconfig/netconfig/web_ui.py"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "FLW",
+      "original_item": null,
+      "title": "流量分析與接收品質",
+      "priority": "P1",
+      "activation": "existing_and_opt_in",
+      "items": [
+        {
+          "id": "FLW-01",
+          "title": "NetFlow v5／v9",
+          "status": "source_present",
+          "acceptance": "既有 parser/collector，v9 options/缺模板限制需宣告。",
+          "evidence": [
+            "opt/netconfig/netconfig/netflow.py",
+            "opt/netconfig/netconfig/netflow_history.py",
+            "opt/netconfig/netconfig/web_traffic.py"
+          ]
+        },
+        {
+          "id": "FLW-02",
+          "title": "IPFIX／sFlow／其他方言",
+          "status": "planned",
+          "acceptance": "各協定有封包驗證，不因 UDP listener 存在就算支援。",
+          "evidence": []
+        },
+        {
+          "id": "FLW-03",
+          "title": "exporter 身份與別名",
+          "status": "partial",
+          "acceptance": "來源 IP、Host/IP 和 observation domain 可查與設定。",
+          "evidence": [
+            "opt/netconfig/netconfig/netflow.py",
+            "opt/netconfig/netconfig/netflow_history.py",
+            "opt/netconfig/netconfig/web_traffic.py"
+          ]
+        },
+        {
+          "id": "FLW-04",
+          "title": "來源／目的／服務／Connection 排名",
+          "status": "source_present",
+          "acceptance": "已有時段、篩選、圖與匯出。",
+          "evidence": [
+            "opt/netconfig/netconfig/netflow.py",
+            "opt/netconfig/netconfig/netflow_history.py",
+            "opt/netconfig/netconfig/web_traffic.py"
+          ]
+        },
+        {
+          "id": "FLW-05",
+          "title": "DB 聚合、索引與查詢上限",
+          "status": "partial",
+          "acceptance": "只讀最新 200,000 筆不能冒充完整長時間結果。",
+          "evidence": [
+            "opt/netconfig/netconfig/netflow.py",
+            "opt/netconfig/netconfig/netflow_history.py",
+            "opt/netconfig/netconfig/web_traffic.py"
+          ]
+        },
+        {
+          "id": "FLW-06",
+          "title": "採樣比例與 exporter 時間",
+          "status": "planned",
+          "acceptance": "吞吐率與總量要有正確採樣和時間語義。",
+          "evidence": []
+        },
+        {
+          "id": "FLW-07",
+          "title": "sequence gap／UDP drop／模板期限",
+          "status": "partial",
+          "acceptance": "區分沒收到、解不了、排隊滿及 DB 寫失敗。",
+          "evidence": [
+            "opt/netconfig/netconfig/netflow.py",
+            "opt/netconfig/netconfig/netflow_history.py",
+            "opt/netconfig/netconfig/web_traffic.py"
+          ]
+        },
+        {
+          "id": "FLW-08",
+          "title": "背壓與有界磁碟暫存",
+          "status": "partial",
+          "acceptance": "不靠無上限 RAM 或資料庫掩飾寫入速度不足。",
+          "evidence": [
+            "opt/netconfig/netconfig/netflow.py",
+            "opt/netconfig/netconfig/netflow_history.py",
+            "opt/netconfig/netconfig/web_traffic.py"
+          ]
+        },
+        {
+          "id": "FLW-09",
+          "title": "方向、AS、QoS 與應用識別",
+          "status": "partial",
+          "acceptance": "port 猜服務不能冒充 DPI/NBAR，資料來源要宣告。",
+          "evidence": [
+            "opt/netconfig/netconfig/netflow.py",
+            "opt/netconfig/netconfig/netflow_history.py",
+            "opt/netconfig/netconfig/web_traffic.py"
+          ]
+        },
+        {
+          "id": "FLW-10",
+          "title": "7 天明細／30 天每日總量",
+          "status": "source_present",
+          "acceptance": "保留目前政策，缺口和彙總範圍可查。",
+          "evidence": [
+            "opt/netconfig/netconfig/netflow.py",
+            "opt/netconfig/netconfig/netflow_history.py",
+            "opt/netconfig/netconfig/web_traffic.py"
+          ]
+        },
+        {
+          "id": "FLW-11",
+          "title": "流量、健康、SLA 與拓撲聯動",
+          "status": "partial",
+          "acceptance": "由繁忙介面下鑽來源目的，對照同時間健康。",
+          "evidence": [
+            "opt/netconfig/netconfig/netflow.py",
+            "opt/netconfig/netconfig/netflow_history.py",
+            "opt/netconfig/netconfig/web_traffic.py"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "CFG",
+      "original_item": null,
+      "title": "設定、合規與變更管理",
+      "priority": "P1",
+      "activation": "existing_and_opt_in",
+      "items": [
+        {
+          "id": "CFG-01",
+          "title": "備份、版本、Diff 及保留",
+          "status": "source_present",
+          "acceptance": "已有收集和 baseline，命令失敗不能存成正常設定。",
+          "evidence": [
+            "opt/netconfig/netconfig/store.py",
+            "opt/netconfig/netconfig/compliance.py",
+            "opt/netconfig/netconfig/workflow.py",
+            "opt/netconfig/netconfig/structured_changes.py",
+            "opt/netconfig/netconfig/campaigns.py"
+          ]
+        },
+        {
+          "id": "CFG-02",
+          "title": "Config Archive 全文搜尋",
+          "status": "planned",
+          "acceptance": "按內容、設備和日期找，結果受權限及脫敏限制。",
+          "evidence": []
+        },
+        {
+          "id": "CFG-03",
+          "title": "合規卡片、規則及修復說明",
+          "status": "partial",
+          "acceptance": "三種設備用適當證據，沒資料不能 Pass。",
+          "evidence": [
+            "opt/netconfig/netconfig/store.py",
+            "opt/netconfig/netconfig/compliance.py",
+            "opt/netconfig/netconfig/workflow.py",
+            "opt/netconfig/netconfig/structured_changes.py",
+            "opt/netconfig/netconfig/campaigns.py"
+          ]
+        },
+        {
+          "id": "CFG-04",
+          "title": "標準設定、範本與 Drift",
+          "status": "partial",
+          "acceptance": "例外、基準來源、差異和影響可查。",
+          "evidence": [
+            "opt/netconfig/netconfig/store.py",
+            "opt/netconfig/netconfig/compliance.py",
+            "opt/netconfig/netconfig/workflow.py",
+            "opt/netconfig/netconfig/structured_changes.py",
+            "opt/netconfig/netconfig/campaigns.py"
+          ]
+        },
+        {
+          "id": "CFG-05",
+          "title": "審批、RBAC、分批套用及驗證",
+          "status": "partial",
+          "acceptance": "沿用既有核准，不因分站繞過權限。",
+          "evidence": [
+            "opt/netconfig/netconfig/store.py",
+            "opt/netconfig/netconfig/compliance.py",
+            "opt/netconfig/netconfig/workflow.py",
+            "opt/netconfig/netconfig/structured_changes.py",
+            "opt/netconfig/netconfig/campaigns.py"
+          ]
+        },
+        {
+          "id": "CFG-06",
+          "title": "Rollback 與不確定結果恢復",
+          "status": "partial",
+          "acceptance": "安全重試與待人工恢復分開。",
+          "evidence": [
+            "opt/netconfig/netconfig/store.py",
+            "opt/netconfig/netconfig/compliance.py",
+            "opt/netconfig/netconfig/workflow.py",
+            "opt/netconfig/netconfig/structured_changes.py",
+            "opt/netconfig/netconfig/campaigns.py"
+          ]
+        },
+        {
+          "id": "CFG-07",
+          "title": "韌體／EOS／CVE 對照",
+          "status": "review_required",
+          "acceptance": "先核對來源與型號對應，資料過期及適用性可查。",
+          "evidence": [
+            "opt/netconfig/netconfig/store.py",
+            "opt/netconfig/netconfig/compliance.py",
+            "opt/netconfig/netconfig/workflow.py",
+            "opt/netconfig/netconfig/structured_changes.py",
+            "opt/netconfig/netconfig/campaigns.py"
+          ]
+        },
+        {
+          "id": "CFG-08",
+          "title": "受控韌體更新工作流程",
+          "status": "planned",
+          "acceptance": "映像校驗、備份、審批、維護、重啟及復原整體驗收。",
+          "evidence": []
+        }
+      ]
+    },
+    {
+      "id": "INV",
+      "original_item": null,
+      "title": "資產、IPAM 與端點",
+      "priority": "P2",
+      "activation": "optional_ipam",
+      "items": [
+        {
+          "id": "INV-01",
+          "title": "設備分類、群組、標籤及匯入",
+          "status": "source_present",
+          "acceptance": "既有清單及驗證，三類設備行為一致。",
+          "evidence": [
+            "opt/netconfig/netconfig/inventory.py",
+            "opt/netconfig/netconfig/network_intelligence.py",
+            "opt/netconfig/netconfig/web_evidence.py"
+          ]
+        },
+        {
+          "id": "INV-02",
+          "title": "序號、型號、OS、模組",
+          "status": "partial",
+          "acceptance": "欄位有來源和時間，缺資料不猜型號。",
+          "evidence": [
+            "opt/netconfig/netconfig/inventory.py",
+            "opt/netconfig/netconfig/network_intelligence.py",
+            "opt/netconfig/netconfig/web_evidence.py"
+          ]
+        },
+        {
+          "id": "INV-03",
+          "title": "端點首次／末次及移動",
+          "status": "partial",
+          "acceptance": "有界保留，學習路徑和真正移動分開。",
+          "evidence": [
+            "opt/netconfig/netconfig/inventory.py",
+            "opt/netconfig/netconfig/network_intelligence.py",
+            "opt/netconfig/netconfig/web_evidence.py"
+          ]
+        },
+        {
+          "id": "INV-04",
+          "title": "Subnet／IP 使用與保留",
+          "status": "planned",
+          "acceptance": "使用、保留、未知、到期分開，一次 Ping 沒回不等於空閒。",
+          "evidence": []
+        },
+        {
+          "id": "INV-05",
+          "title": "IP 衝突及重複位址",
+          "status": "planned",
+          "acceptance": "多個一致觀測支持，可追到 MAC、介面和時間。",
+          "evidence": []
+        },
+        {
+          "id": "INV-06",
+          "title": "DHCP／DNS 對照與更新",
+          "status": "planned",
+          "acceptance": "唯讀同步和寫入管理分開；寫入另走權限及稽核。",
+          "evidence": []
+        },
+        {
+          "id": "INV-07",
+          "title": "CMDB 介接與欄位匯出",
+          "status": "partial",
+          "acceptance": "可選欄位和範圍，不匯出明文憑證。",
+          "evidence": [
+            "opt/netconfig/netconfig/inventory.py",
+            "opt/netconfig/netconfig/network_intelligence.py",
+            "opt/netconfig/netconfig/web_evidence.py"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "OPS",
+      "original_item": null,
+      "title": "可靠性、安全、API 與操作完成度",
+      "priority": "P0",
+      "activation": "core",
+      "items": [
+        {
+          "id": "OPS-01",
+          "title": "保留期限、容量與清理進度",
+          "status": "partial",
+          "acceptance": "7/30 天政策有界，清楚區分 SQLite 可重用頁面與 OS 空間。",
+          "evidence": [
+            "opt/netconfig/netconfig/web_security_runtime.py",
+            "opt/netconfig/netconfig/workspaces.py",
+            "opt/netconfig/netconfig/history_maintenance.py",
+            "opt/netconfig/netconfig/supportability.py",
+            "opt/netconfig/netconfig/optional_features.py"
+          ]
+        },
+        {
+          "id": "OPS-02",
+          "title": "自己的延遲、佇列與失敗原因",
+          "status": "partial",
+          "acceptance": "區分收集、排程、寫入及過期問題，提供可操作判定。",
+          "evidence": [
+            "opt/netconfig/netconfig/web_security_runtime.py",
+            "opt/netconfig/netconfig/workspaces.py",
+            "opt/netconfig/netconfig/history_maintenance.py",
+            "opt/netconfig/netconfig/supportability.py",
+            "opt/netconfig/netconfig/optional_features.py"
+          ]
+        },
+        {
+          "id": "OPS-03",
+          "title": "所有 Adapter 排程與期限",
+          "status": "partial",
+          "acceptance": "Port/HTTP 已改，SNMP 及新增 Adapter 仍須逐項接通。",
+          "evidence": [
+            "opt/netconfig/netconfig/web_security_runtime.py",
+            "opt/netconfig/netconfig/workspaces.py",
+            "opt/netconfig/netconfig/history_maintenance.py",
+            "opt/netconfig/netconfig/supportability.py",
+            "opt/netconfig/netconfig/optional_features.py"
+          ]
+        },
+        {
+          "id": "OPS-04",
+          "title": "Off 真正停止工作及通知",
+          "status": "partial",
+          "acceptance": "新模組要測 Web/API/CLI/排程，不僅藏選單。",
+          "evidence": [
+            "opt/netconfig/netconfig/web_security_runtime.py",
+            "opt/netconfig/netconfig/workspaces.py",
+            "opt/netconfig/netconfig/history_maintenance.py",
+            "opt/netconfig/netconfig/supportability.py",
+            "opt/netconfig/netconfig/optional_features.py"
+          ]
+        },
+        {
+          "id": "OPS-05",
+          "title": "RBAC、登入期限、Vault 及稽核",
+          "status": "partial",
+          "acceptance": "保留既有安全修正，新入口不能延長閒置登入或全域解鎖。",
+          "evidence": [
+            "opt/netconfig/netconfig/web_security_runtime.py",
+            "opt/netconfig/netconfig/workspaces.py",
+            "opt/netconfig/netconfig/history_maintenance.py",
+            "opt/netconfig/netconfig/supportability.py",
+            "opt/netconfig/netconfig/optional_features.py"
+          ]
+        },
+        {
+          "id": "OPS-06",
+          "title": "設定、測試連線及操作回饋",
+          "status": "partial",
+          "acceptance": "不用使用者手寫 SQL 才能操作功能，錯誤能指向處理方法。",
+          "evidence": [
+            "opt/netconfig/netconfig/web_security_runtime.py",
+            "opt/netconfig/netconfig/workspaces.py",
+            "opt/netconfig/netconfig/history_maintenance.py",
+            "opt/netconfig/netconfig/supportability.py",
+            "opt/netconfig/netconfig/optional_features.py"
+          ]
+        },
+        {
+          "id": "OPS-07",
+          "title": "選單分類、命名、手機及鍵盤",
+          "status": "partial",
+          "acceptance": "分類辨識、深淺色與長名稱可用，文案不塞內部工程代號。",
+          "evidence": [
+            "opt/netconfig/netconfig/web_security_runtime.py",
+            "opt/netconfig/netconfig/workspaces.py",
+            "opt/netconfig/netconfig/history_maintenance.py",
+            "opt/netconfig/netconfig/supportability.py",
+            "opt/netconfig/netconfig/optional_features.py"
+          ]
+        },
+        {
+          "id": "OPS-08",
+          "title": "REST API／SIEM／ITSM 整合",
+          "status": "partial",
+          "acceptance": "新入口有穩定契約與權限，沿用現有 SIEM 介接而非重造 SIEM。",
+          "evidence": [
+            "opt/netconfig/netconfig/web_security_runtime.py",
+            "opt/netconfig/netconfig/workspaces.py",
+            "opt/netconfig/netconfig/history_maintenance.py",
+            "opt/netconfig/netconfig/supportability.py",
+            "opt/netconfig/netconfig/optional_features.py"
+          ]
+        },
+        {
+          "id": "OPS-09",
+          "title": "升級、回復、備份與版本顯示",
+          "status": "partial",
+          "acceptance": "核對完整性、保留既有資料與設定，不覆寫已交付 RPM。",
+          "evidence": [
+            "opt/netconfig/netconfig/web_security_runtime.py",
+            "opt/netconfig/netconfig/workspaces.py",
+            "opt/netconfig/netconfig/history_maintenance.py",
+            "opt/netconfig/netconfig/supportability.py",
+            "opt/netconfig/netconfig/optional_features.py"
+          ]
+        },
+        {
+          "id": "OPS-10",
+          "title": "真實環境及規模驗證",
+          "status": "partial",
+          "acceptance": "Linux、PostgreSQL、廠牌和規模證據分開，不用模擬冒充實機 PASS。",
+          "evidence": [
+            "opt/netconfig/netconfig/web_security_runtime.py",
+            "opt/netconfig/netconfig/workspaces.py",
+            "opt/netconfig/netconfig/history_maintenance.py",
+            "opt/netconfig/netconfig/supportability.py",
+            "opt/netconfig/netconfig/optional_features.py"
+          ]
+        }
+      ]
+    }
+  ],
+  "delivery_phases": [
+    {
+      "id": "PARITY-01",
+      "title": "Sensor／Channel 與 ICMP Ping",
+      "groups": [
+        "SEN",
+        "ADP"
+      ],
+      "focus": [
+        "ADP-01",
+        "ADP-02"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "PARITY-02",
+      "title": "依賴、低噪介面告警與現有拓撲缺陷",
+      "groups": [
+        "DEP",
+        "NET"
+      ],
+      "focus": [
+        "NET-04",
+        "DEP-07",
+        "DEP-09",
+        "DEP-11"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "PARITY-03",
+      "title": "繼承、發現與完整範本",
+      "groups": [
+        "HIE",
+        "DSC"
+      ],
+      "focus": [],
+      "status": "planned"
+    },
+    {
+      "id": "PARITY-04",
+      "title": "可用率、SLA、暫停與維護",
+      "groups": [
+        "SLA",
+        "PAU"
+      ],
+      "focus": [],
+      "status": "planned"
+    },
+    {
+      "id": "PARITY-05",
+      "title": "通知政策、升級、值班與送達",
+      "groups": [
+        "NTF"
+      ],
+      "focus": [],
+      "status": "planned"
+    },
+    {
+      "id": "PARITY-06",
+      "title": "DNS／NTP／SQL／HTTP／Windows／Linux",
+      "groups": [
+        "ADP"
+      ],
+      "focus": [
+        "ADP-03",
+        "ADP-04",
+        "ADP-08",
+        "ADP-10",
+        "ADP-11",
+        "ADP-13",
+        "ADP-14"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "PARITY-07",
+      "title": "完整分站與 HA 實機驗證",
+      "groups": [
+        "SITE"
+      ],
+      "focus": [],
+      "status": "planned"
+    },
+    {
+      "id": "PARITY-08",
+      "title": "NOC、地圖與實測路徑",
+      "groups": [
+        "NOC",
+        "NET"
+      ],
+      "focus": [
+        "NET-07",
+        "NET-11"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "PARITY-09",
+      "title": "流量品質、IPAM 與設定生命週期",
+      "groups": [
+        "FLW",
+        "INV",
+        "CFG"
+      ],
+      "focus": [],
+      "status": "planned"
+    },
+    {
+      "id": "PARITY-10",
+      "title": "虛擬化、雲端、硬體與監控目錄",
+      "groups": [
+        "ADP"
+      ],
+      "focus": [
+        "ADP-15",
+        "ADP-16",
+        "ADP-17",
+        "ADP-18",
+        "ADP-19",
+        "ADP-20",
+        "ADP-21",
+        "ADP-22",
+        "ADP-23",
+        "ADP-24"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "PARITY-GATE",
+      "title": "每批平台可靠性與整體功能覆蓋驗收",
+      "groups": [
+        "SEN",
+        "DEP",
+        "HIE",
+        "DSC",
+        "SLA",
+        "SITE",
+        "PAU",
+        "NOC",
+        "NTF",
+        "ADP",
+        "NET",
+        "FLW",
+        "CFG",
+        "INV",
+        "OPS"
+      ],
+      "focus": [],
+      "status": "planned"
+    }
+  ],
+  "sources": [
+    {
+      "title": "PRTG Channel",
+      "url": "https://manuals.paessler.com/sensor_channels_settings.htm"
+    },
+    {
+      "title": "PRTG Dependencies",
+      "url": "https://manuals.paessler.com/dependencies.htm"
+    },
+    {
+      "title": "PRTG Inheritance",
+      "url": "https://manuals.paessler.com/device_settings.htm"
+    },
+    {
+      "title": "PRTG Probes",
+      "url": "https://manuals.paessler.com/remote_probes_and_multiple_probes.htm"
+    },
+    {
+      "title": "PRTG Notifications",
+      "url": "https://manuals.paessler.com/notifications.htm"
+    },
+    {
+      "title": "PRTG Reports",
+      "url": "https://manuals.paessler.com/reports.htm"
+    },
+    {
+      "title": "PRTG Sensor catalogue",
+      "url": "https://www.paessler.com/manuals/prtg/list_of_available_sensor_types"
+    },
+    {
+      "title": "SolarWinds NPM",
+      "url": "https://www.solarwinds.com/network-performance-monitor"
+    },
+    {
+      "title": "SolarWinds NetPath",
+      "url": "https://documentation.solarwinds.com/en/success_center/npm/content/npm-discover-your-network-paths.htm"
+    },
+    {
+      "title": "SolarWinds NTA",
+      "url": "https://www.solarwinds.com/netflow-traffic-analyzer"
+    },
+    {
+      "title": "SolarWinds NCM",
+      "url": "https://www.solarwinds.com/network-configuration-manager"
+    },
+    {
+      "title": "SolarWinds SAM",
+      "url": "https://www.solarwinds.com/server-application-monitor"
+    },
+    {
+      "title": "SolarWinds UDT",
+      "url": "https://www.solarwinds.com/user-device-tracker"
+    },
+    {
+      "title": "SolarWinds IPAM",
+      "url": "https://www.solarwinds.com/ip-address-manager"
+    }
+  ],
+  "completion_rules": [
+    "設定、收集、正規化、狀態、持久化、查詢、Web/API、權限、關閉及回歸測試均要接通。",
+    "高基數資料先定量、速率、空間與清理預算，保留七天明細及三十天每日彙總。",
+    "按鈕、JSON 入口或假資料展示不足以標完成；計畫開關不能冒充已有功能。",
+    "實際執行必需的廠牌與環境測試後才登記 live PASS，使用經驗與資格標籤分開。",
+    "外部 DB 容錯、負載平衡及 SIEM 必須有整合／部署驗收，不能列成已內建。",
+    "修改不能只修表面，底層與 API、Web、通知結果必須同步。"
+  ],
+  "source_status_note": "已有來源功能不否認使用者多年現場使用；來源能力、實機測試及完整產品驗收是不同事實。",
+  "planned_switch_note": "尚未實作的開關只是開發規劃，不新增空殼 checkbox；目前三個新增選配開關保持原狀。"
+}

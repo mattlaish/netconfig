@@ -32,3 +32,9 @@ NETCONFIG_HOME=/var/lib/netconfig
 #NETCONFIG_DB_PASSWORD_FILE=/etc/netconfig/postgres-core-password
 # Legacy environment fallback only; avoid plaintext DB passwords here:
 #NETCONFIG_DB_PASSWORD=change-me
+
+# Optional HA node-local identity (keep these different on each node).
+# The feature stays off until enabled in Settings -> Features.
+#NETCONFIG_NODE_ID=netconfig-node-a
+#NETCONFIG_FAILURE_DOMAIN=site-a
+#NETCONFIG_HA_STANDBY=1

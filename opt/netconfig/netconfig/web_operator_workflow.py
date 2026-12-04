@@ -10,6 +10,7 @@ from .users import can
 from .web_ux import safe_next_path
 
 RESTART_SETTINGS = {
+    "optional_high_availability": "High availability participation",
     "web_bind": "Web bind address", "web_port": "Web port",
     "netflow_enabled": "NetFlow receiver", "netflow_port": "NetFlow port",
     "netflow_max_flows": "Recent flow memory", "netflow_history_enabled": "Flow history",

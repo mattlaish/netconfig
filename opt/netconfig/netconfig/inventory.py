@@ -30,6 +30,8 @@ class Inventory:
         name = kw["name"]
         now = time.time()
         existing = self.get(name)
+        if existing and kw.get("create_only"):
+            raise ValueError("A device with this name already exists.")
         data = {k: kw.get(k) for k in _FIELDS}
         if isinstance(data.get("tags"), (list, tuple)):
             data["tags"] = json.dumps(list(data["tags"]))

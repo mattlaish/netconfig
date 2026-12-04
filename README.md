@@ -1,5 +1,122 @@
 # NetConfig
 
+## 完整功能範圍與進度
+
+[完整功能清單](PRODUCT_CAPABILITIES.md) 收錄原始全部 1–10，以及網路、
+流量、設定管理、資產及可靠性：共 15 組、160 個可驗收項目。
+每項明確區分已有、部分及待開發；新增選配模組預設關閉。
+這是開發與驗收範圍，不代表這些功能已全部交付。
+
+## Optional setup, site checks and scheduler HA — 2026-12-04 source
+
+Settings → Features now offers default-off setup templates, site service checks
+and high-availability participation. Templates preview new devices before adding
+them. Site agents check TCP/UDP and HTTP/TLS with bounded offline storage.
+HA uses PostgreSQL scheduler ownership and verified shared storage; database
+failover and HTTPS load balancing remain external.
+See [OPTIONAL_FEATURES.md](OPTIONAL_FEATURES.md) for setup and limits.
+
+Existing service monitoring uses per-target due times, bounded workers and
+Unknown for expired checks. Settings → Monitoring shows limits and schedule lag.
+SNMP scheduling is separate. This source is newer than the unchanged delivered
+67.16 RPM. Live multi-site/multi-node/AlmaLinux qualification has not been run.
+
+## Trunk MAC filtering — 2026-12-03 source update
+
+Endpoints and each device's ARP / MAC view hide MAC observations on filtered
+trunk / switch-uplink ports by default. Select Show trunk MACs to review them;
+the original MAC and ARP records remain saved. A MAC filtered on Core can
+still have a candidate location on Edge. Other ports remain possible
+locations, never proven direct physical connections.
+
+In Endpoints, choose an evidence device and open Port filtering. Explicit
+trunk settings in the last saved Cisco IOS/NX-OS, Arista or Aruba CX config
+are recognized automatically, including configured trunk LAG members.
+If no usable saved config exists, collect configuration or specify ports
+manually. No additional SSH/SNMP request is made when opening these pages.
+
+Administrators can add ports to exclude, including Access-mode switch
+uplinks, or keep AP/server ports as exceptions. Use interface names as shown
+in the MAC table, or ifindex:48 for an SNMP interface index. Exceptions
+override trunk rules; known neighbor-facing observations remain transit.
+Clear both lists to remove manual overrides. Rules take effect immediately
+and persist across restart. These controls do not change device configuration.
+
+CSV exports respect the selected result view while retaining the evidence
+chain for included results. The API/CLI keep all observations and report the
+same candidate/transit classification; this is not global MAC deletion.
+
+This source update is newer than the delivered 67.16 RPM. No new RPM or
+release-number change was requested or made for this task.
+
+## Release 67.16 upgrade RPM — 2026-12-02
+
+Requested package: netconfig-2.0.0-67.16.el10.noarch.rpm, newer than 67.15.
+This package includes both preceding December 2 source updates: compact
+Devices cards and Combined network details / FortiGate route fixes. The
+source-only statements in those dated sections describe their earlier
+checkpoint and are superseded by this packaging section.
+
+Use dnf upgrade with the new RPM, then restart netconfig-web. Both sign-in
+and the authenticated footer read package version 2.0.0-67.16.el10.
+After upgrading, use Collect config + routes for renewed static-route proof.
+Combined shows connected networks on hover/focus/tap and retains next-hop
+lines across shared subnets. Layer 3 retains its subnet view and option.
+
+Seven-day detailed monitoring / thirty-day daily-summary retention is
+preserved. Installation does not rebuild, truncate or shrink inventory.db;
+maintenance reuses freed pages, while an offline rebuild remains separate.
+Configuration, Vault, users, inventory and state are preserved on upgrade.
+
+Build uses the existing unsigned stdlib offline helper on Windows. Required
+delivery checks: repeat builds must be byte-identical, independent payload
+verification must match current source, packaged modules must compile and
+a payload-based HTTP probe must show the new version and topology/card UI.
+Exact SHA-256, probe results and source fingerprints belong in
+dist/netconfig-2.0.0-67.16.el10.artifact.json and the matching SHA256SUMS.
+Live AlmaLinux DNF/systemd/SELinux and real-device qualification are not
+claimed. No Git operations or production data changes are performed.
+
+## Combined topology — 2026-12-02 source update
+
+In Topology > Combined, connected networks appear in a device detail window
+instead of separate circles on the diagram. Point to a device, focus it with
+the keyboard, or tap it on a touch screen to see its connected networks,
+interface addresses, interface names and routing table. Escape or pointing
+away closes the details. Dragging still arranges devices.
+
+Combined keeps next-hop lines even when two devices share a subnet. Physical
+links keep their own style; MAC learning remains an optional overlay. Layer 3
+keeps its subnet circles and the existing shared-subnet next-hop option.
+Pointing to a route line also shows its destination networks.
+
+FortiGate collection now recognizes VRF 0 as the default routing table and
+reads the outgoing interface correctly before route age/priority fields.
+Configured static routes are confirmed when they match collected active
+routes. Disabled, blackhole and dynamic-gateway entries do not prove fixed
+forwarding routes. An unknown gateway does not become an invented device.
+
+After installing a future package containing this source update, use
+Collect config + routes to refresh static-route proof. Opening the graph or
+polling SNMP does not run that CLI collection. This source update is newer
+than the delivered 67.15 RPM; no new package has been built.
+
+## Compact device view — 2026-12-02 source update
+
+Devices uses smaller cards showing the device name, saved availability and
+address. An alert badge remains visible when an area is enabled and has open
+alerts. Point to a card for its full details, or select the ellipsis button
+to keep them open on a phone or with the keyboard.
+
+The detail window includes the full name, last check/collection times, device
+type, platform/config and SNMP status where applicable, and your permitted
+Collect/Credentials actions. Hovering does not collect data or reveal passwords.
+Press Escape, select Close, or click outside to dismiss. Tab moves into and
+out of the detail controls. Live replacement pauses while you use the detail
+window or a focused card control; selected devices remain selected on refresh.
+
+This source update is newer than the delivered 67.15 RPM.
+
 ## Release 67.15 monitoring-history upgrade RPM — 2026-12-01
 
 The user requested a new upgrade RPM. Selected identity: 2.0.0-67.15.el10,
@@ -25,6 +142,23 @@ delivery. External build evidence belongs under dist, outside the source-SBOM
 hash cycle. Live AlmaLinux DNF/systemd/SELinux, actual PostgreSQL and large-DB
 migration remain unqualified; there is no production release promotion.
 No Git operation or live DB action is authorized/performed.
+
+
+Delivery verified: dist/netconfig-2.0.0-67.15.el10.noarch.rpm.
+SHA-256: 8530d18f43c1b9922b8f586bc32e3e32a073e92f49fdbfabd43c974adf7278b1.
+Two deterministic builds are byte-identical; the independent offline verifier
+passes both. The payload has 130 entries, and all 111 packaged Python files
+compile in memory. The rebuilt helper is present in the payload with the
+required retention modules and /usr/bin/netconfig has mode 0755 and LF shebang.
+The verified payload served sign-in, Devices, daily Device history and Traffic
+daily over localhost, including the exact installed version 2.0.0-67.15.el10
+on sign-in and footer. A fixture compaction preserved an eight-day-old sample
+as a daily summary. Packaging/retention/version/hygiene tests passed 45 cases.
+
+See dist/netconfig-2.0.0-67.15.el10.artifact.json and
+dist/netconfig-2.0.0-67.15.el10.SHA256SUMS for external artifact evidence.
+This is an unsigned offline-helper build, not live AlmaLinux qualification.
+No live production data or Git was touched.
 
 ## Monitoring history — 2026-12-01 source update
 
@@ -356,7 +490,7 @@ Generated manifests, SBOM and artifact hashes remain pending regeneration for th
 Additional completed local checks: legacy selftest **ALL PASS** (including Application-only isolation and System-only regression), six changed runtime modules compile, and the existing canonical-state, compound-statement and PH-1 structure checks **3/3 PASS**. Selftest uses the same fail-closed Windows PTY import harness; this is not live SSH evidence.
 
 <!-- documentation-sync: 2026-11-05 -->
-> **Canonical project state — 2026-11-12:** **CURRENT IMPLEMENTATION BASELINE** = **Release 67.14 / Devices and Traffic Console Corrective RPM** (`2.0.0-67.14`, `IMPLEMENTED_TESTING_DEFERRED`). Release 67.14 adds Devices monitoring cards, Traffic auto-refresh and destination lookup, and consistent sign-in and footer package versions. Release 67.13 distinguishes configured static route intent from dynamic and route-table-only observations while preserving Release 67.12 shared-subnet next-hop display, Release 67.11 layered topology and operator UI corrections, Release 67.10 evidence-first topology, Release 67.9 grouped SNMP trends, Release 67.8 Enable credential precedence and Release 67.7 isolated legacy `ssh-rsa`/SHA-1 verification. Existing state is preserved across upgrade. **MC-11 Topology-Aware Change Planning** remains the final feature slice; **NI-7 L3/VRF Path & Route Dependency Intelligence** and schema `mc11-topology-change-planning-1` remain. **Do not create MC-12.** Offline verification does not replace live Cisco/AlmaLinux qualification. All twelve LIVE_RC gates and an explicit R68 decision remain required. Git stays user-managed.
+> **Canonical project state — 2026-12-02:** **CURRENT IMPLEMENTATION BASELINE** = **Release 67.16 / Compact Devices and Combined Topology Corrective RPM** (`2.0.0-67.16`, `IMPLEMENTED_TESTING_DEFERRED`). Release 67.16 packages compact device cards, connected networks in Combined device details, always-visible resolved Combined next-hop lines and FortiGate VRF/static-route parser repairs. It preserves Release 67.15 seven-day detail / thirty UTC+8-calendar-day daily monitoring history and prior security, Traffic and workflow repairs. **MC-11 Topology-Aware Change Planning** remains the final feature slice; **NI-7 L3/VRF Path & Route Dependency Intelligence** and schema `mc11-topology-change-planning-1` remain. **Do not create MC-12.** Offline artifact checks do not replace live AlmaLinux/device qualification or promote production status. Git stays user-managed.
 
 > **Document applicability:** this document is maintained against [ROADMAP.md](ROADMAP.md) and [AI_HANDOFF.md](AI_HANDOFF.md). Older release-numbered sections, test counts, fingerprints and Current/Next pointers below are historical unless explicitly restated in this 2026-10-13 update.
 

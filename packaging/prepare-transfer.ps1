@@ -38,7 +38,7 @@ try {
     New-Item -ItemType Directory -Path $bundleRoot | Out-Null
 
     foreach ($directory in @("opt", "usr", "etc", "packaging", "tests",
-    "qualification", ".github")) {
+    "qualification", "tools", ".github")) {
         $source = Join-Path $projectRoot $directory
         if (-not (Test-Path -LiteralPath $source -PathType Container)) {
             throw "Required directory is missing: $source"
@@ -51,6 +51,9 @@ try {
         ".gitignore",
         "README.md",
         "API.md",
+        "OPTIONAL_FEATURES.md",
+        "PRODUCT_CAPABILITIES.md",
+        "PRODUCT_CAPABILITIES.json",
         "TESTING.md",
         "TESTING_RESULT_2026-09-12.md",
         "AGENTS.md",

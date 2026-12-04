@@ -8,8 +8,8 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASE = "67.15"
-VERSION = "2.0.0-67.15"
+RELEASE = "67.16"
+VERSION = "2.0.0-67.16"
 SCHEMA = "mc11-topology-change-planning-1"
 EXCLUDE_NAMES = {
     "SBOM.spdx.json", "RELEASE_MANIFEST.json", "RELEASE_MANIFEST_SHA256.txt",
@@ -106,20 +106,36 @@ def build_release_manifest(sbom):
         "version": "2.0.0",
         "current_release": RELEASE,
         "current_package": VERSION,
-        "current_slice": "R67.15 Monitoring History Retention Corrective RPM",
-        "base_track": "Corrective packaging on R67.14; frozen MC-11 feature lineage",
+        "current_slice": "R67.16 Compact Devices and Combined Topology Corrective RPM",
+        "base_track": "Corrective packaging on R67.15; frozen MC-11 feature lineage",
         "status": "IMPLEMENTED_TESTING_DEFERRED",
         "schema_revision": SCHEMA,
         "feature_freeze": True,
         "mc12_defined": False,
         "monitoring_correlation_lineage": "CLOSED at R59/MC-11; do not create MC-12",
-        "authority_boundary": "Feature lineage remains frozen. R67.15 adds seven-day monitoring detail, daily summaries through thirty UTC+8 calendar days, bounded transactional compaction and offline rebuild tooling. It preserves prior topology, security, Devices/Traffic and operator workflow repairs. No live deployment or release promotion is claimed.",
+        "authority_boundary": "Feature lineage remains frozen. R67.16 packages compact device cards and Combined topology/FortiGate route corrections, preserving R67.15 seven-day detail, thirty UTC+8-calendar-day daily summaries, bounded compaction and offline rebuild tooling. It preserves prior topology, security, Devices/Traffic and operator workflow repairs. No live deployment or release promotion is claimed.",
         "source_update": {
-            "date": "2026-12-01",
+            "date": "2026-12-04",
             "monitoring_history": {"detail_days": 7, "daily_calendar_days": 30, "timezone": "UTC+8"},
-            "validation": "267 related source tests passed; final overlapping compatibility run 55 passed; legacy selftest ALL PASS",
+            "validation": "119 existing workflow regressions and 4 new compact-card HTTP cases passed; 10 headless Edge workflow cases passed with zero page-script errors; legacy selftest ALL PASS; final hygiene and metadata checks PASS",
+            "product_capability_catalogue": {
+                "source": "PRODUCT_CAPABILITIES.json",
+                "review": "PRODUCT_CAPABILITIES.md",
+                "approved_scope": "All original 1-10, plus network, flow, configuration, IPAM and reliability coverage",
+                "status": "CATALOGUED_NOT_ALL_IMPLEMENTED",
+                "runtime_changed_by_catalogue": False,
+                "next": "PARITY-01 Sensor/Channel and ICMP Ping",
+            },
+            "optional_features": "Source-only after 67.16: default-off device templates, service-check site collectors and PostgreSQL scheduler HA; service-check cadence repair; real multi-node/site qualification NOT_RUN",
+            "optional_feature_live_qualification": "NOT_RUN: AlmaLinux site service, actual PostgreSQL/node failover and cross-host shared storage; DB failover/load balancer external",
+            "optional_features_validation": "144 final focused feature/SSH/Web/HA/retention/hygiene tests PASS; full Windows attempt 999 PASS, 24 SKIP, 31 FAIL before three repairs; 26 POSIX limitations and two stale baseline expectations remain separately documented",
+            "console": "Compact Devices cards; Combined device network details and persistent next-hop lines; packaged in 67.16",
+            "endpoint_port_filter": "Source-only after 67.16: explicit saved trunk recognition, per-device exclude/include rules, shared API/CLI candidate classification and reversible Web/CSV visibility",
+            "endpoint_port_filter_validation": "154 related regressions; final 22 trunk cases and 6 Edge workflows PASS (overlapping checks); legacy selftest ALL PASS",
+            "topology_validation": "107 targeted regressions and 7 headless Edge interaction cases PASS; no live device qualification",
+            "fortigate_routes": "Normalize default VRF 0, preserve nonzero VRFs, parse outgoing interface and selected-route markers; only enabled fixed forwarding config can prove active static routes",
             "real_postgresql": "SKIPPED without isolated NETCONFIG_TEST_FLOW_PG_DSN",
-            "rpm_rebuilt": True,
+            "rpm_rebuilt": False,
             "live_database_modified": False,
         },
         "release_candidate_policy": {

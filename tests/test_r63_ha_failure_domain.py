@@ -239,7 +239,7 @@ def test_r63_scheduler_loops_revalidate_leadership_each_iteration():
     expectations = {
         "opt/netconfig/netconfig/web.py": 'manager.scheduler_leader("snmp-poller")',
         "opt/netconfig/netconfig/digest.py": 'manager.scheduler_leader("compliance-digest")',
-        "opt/netconfig/netconfig/monitor.py": 'manager.scheduler_leader("monitor-poller")',
+        "opt/netconfig/netconfig/monitor_schedule.py": 'manager.scheduler_leader("monitor-poller")',
         "opt/netconfig/netconfig/operational_alerts.py": 'manager.scheduler_leader("operational-lifecycle")',
         "opt/netconfig/netconfig/telemetry.py": 'manager.scheduler_leader("telemetry-lifecycle")',
         "opt/netconfig/netconfig/diagnostic_maintenance.py": 'manager.scheduler_leader("diagnostic-maintenance")',

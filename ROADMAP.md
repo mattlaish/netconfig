@@ -1,5 +1,62 @@
 # Roadmap
 
+## 完整功能開發範圍 — 2026-12-04
+
+使用者已明確指定整份原始 1–10 功能清單，目標先補齊 PRTG 與相關
+SolarWinds 監控／管理能力；不再將範圍限於先前完成的三項新增功能。
+
+正式清單：[PRODUCT_CAPABILITIES.md](PRODUCT_CAPABILITIES.md)。
+機器可讀主檔：[PRODUCT_CAPABILITIES.json](PRODUCT_CAPABILITIES.json)。
+包含 15 個能力組、160 個具體驗收項目；每項記錄現況、缺口、來源入口、
+優先序與驗收條件。來源能力、現場使用經驗及正式實機資格驗證分開記錄，
+不以缺少 TESTED 標籤否認使用者已長期使用，也不宣稱全部項目已完成。
+
+原始範圍全部涵蓋：Sensor／Channel、依賴與降噪、設定繼承、發現與範本、
+可用率與 SLA、完整多站點／HA、暫停與維護、NOC／看板、通知政策、
+監控 Adapter 目錄。另納入拓撲、流量品質、設定與合規、IPAM／資產、
+平台可靠性，保留既有路由過期及選單辨識缺陷。
+
+新增選配模組預設 Off，必須在服務、排程、API、CLI 與通知端實際停止
+工作。既有設定不因新增開關被悄悄關閉；核心正確性修正不設「保留錯誤」
+開關。計畫中的開關只在清單記錄，不能先加空殼 checkbox 冒充功能可用。
+
+交付順序是 PARITY-01 至 PARITY-10，並有每批 PARITY-GATE。這是使用者
+已選定的完整產品能力追趕工作，不建立 MC-12、不變更現有 RPM 身份。
+**下一執行段：PARITY-01，共用多 Channel 模型與真正的 ICMP Ping。**
+先接通結果契約、狀態、保存、圖表、權限、開關與回歸，不能只做按鈕。
+
+本次階段完成的是完整清單、驗收分段及文件同步；沒有新增監控執行功能，
+沒有資料庫 migration、RPM、Git 或生產資料操作。先前 144 項測試屬於
+上一批來源實作，不能挪用為這 160 項的實作證據。清單驗證、來源衛生
+及 metadata 檢查紀錄如下。
+
+本次清單驗證：15 組／160 項／原始 1–10 完整覆蓋；有效清單通過，
+另以五種缺項、重複 ID、不安全來源路徑、錯誤分段及空群組確認會拒絕。
+Ruff 檢查通過。文件與主檔漂移、來源換行／格式／版本一致性及 metadata
+使用既有驗證檢查，結果 5 PASS；清單工具與 metadata 工具 Ruff PASS，
+metadata 完整性 PASS（525 個來源檔）。已核對既有 67.16 RPM SHA-256 不變。
+未重新跑監控執行測試，也未宣稱 160 項功能通過測試。
+
+上一次寫檔曾因自動核准審查的用量限制未執行；本次經正常工具審查後
+已實際存入正式來源樹，沒有繞過核准或另開替代工作目錄。
+
+## Approved optional extensions — 2026-12-04 source
+
+The current user request approves these extensions beyond the earlier freeze,
+without creating MC-12 or advancing release/production qualification.
+
+| Area | Local implementation | Remaining boundary |
+| --- | --- | --- |
+| Setup templates | Snapshot, preview, create-only batch apply, vault references | Real operator rollout |
+| Site service checks | HTTPS pairing, scoped ownership, bounded spool, idempotent replay | Remote SNMP/SSH/config absent; actual site qualification NOT_RUN |
+| Scheduler HA | PostgreSQL fences, opt-in supervisor, shared storage proof, standby control | Actual multi-node failure tests NOT_RUN; DB failover/load balancer external |
+| Service-check cadence | Per-target deadlines, bounded processes, duplicate claims, lag verdict | Separate SNMP loop unchanged; real capacity qualification NOT_RUN |
+
+Switches default Off and are enforced below the Web UI. Existing workspaces
+retain their choices. The entire earlier PRTG/SolarWinds comparison is not
+declared complete. Route ageing and sidebar contrast remain open.
+See [OPTIONAL_FEATURES.md](OPTIONAL_FEATURES.md).
+
 ## Current source correction — layered topology diagrams — 2026-11-09
 
 The post-67.10 source completes the presentation work that the 67.10 evidence
@@ -34,9 +91,11 @@ promotion remain unclaimed.
 
 ## Practical PRTG-replacement capability backlog — 2026-11-05
 
-This is the canonical product-direction record for the user's practical PRTG
-replacement gaps.  It is an unassigned, evidence-driven v2.x backlog, not a new
-MC slice, release commitment or permission to create MC-12.  The user has run
+This is the original ten-part product-direction record. On 2026-12-04 the user
+explicitly assigned the complete list, with optional additions off by default.
+PRODUCT_CAPABILITIES.json / PRODUCT_CAPABILITIES.md are the current detailed
+scope and acceptance catalogue. This is not a new MC slice or a claim that
+all product capabilities are already implemented.  The user has run
 NetConfig in a real environment for a long time; absence of a formal `TESTED`
 label must not be rewritten as absence of operational use.  Qualification state,
 recorded test evidence and actual product capability remain separate facts.
@@ -95,10 +154,10 @@ recorded test evidence and actual product capability remain separate facts.
 10. **High-value Sensor breadth (P1/P2).** Prioritize ICMP Ping/Ping jitter, DNS,
     NTP offset, read-only SQL query, Windows/Linux service and resource health,
     VMware/Hyper-V, DHCP, mail protocols, HTTP content, certificate-chain/OCSP,
-    UPS/storage and a constrained custom-script Sensor.  Do not chase PRTG's
-    entire catalogue; select types from the user's environment and make every new
-    collector reuse the generic Channel, history, dependency and notification
-    contracts above.
+    UPS/storage and a constrained custom-script Sensor. The user's 2026-12-04
+    instruction expands this to the full adapter-family catalogue, including
+    virtualisation/cloud/container coverage. Every collector must reuse the
+    generic Channel, history, dependency and notification contracts above.
 
 Suggested delivery order is 1 → Ping → 5 → 2 → 9 → 3 → SQL/DNS/NTP → 4 → 6/8.
 This documentation entry changes no runtime, database schema, RPM identity or
@@ -158,7 +217,7 @@ Generated manifests, SBOM and artifact hashes remain pending regeneration for th
 Additional completed local checks: legacy selftest **ALL PASS** (including Application-only isolation and System-only regression), six changed runtime modules compile, and the existing canonical-state, compound-statement and PH-1 structure checks **3/3 PASS**. Selftest uses the same fail-closed Windows PTY import harness; this is not live SSH evidence.
 
 <!-- documentation-sync: 2026-11-05 -->
-> **Canonical project state — 2026-11-12:** **CURRENT IMPLEMENTATION BASELINE** = **Release 67.14 / Devices and Traffic Console Corrective RPM** (`2.0.0-67.14`, `IMPLEMENTED_TESTING_DEFERRED`). Release 67.14 adds Devices monitoring cards, Traffic auto-refresh and destination lookup, and consistent sign-in and footer package versions. Release 67.13 distinguishes configured static route intent from dynamic and route-table-only observations while preserving Release 67.12 shared-subnet next-hop display, Release 67.11 layered topology and operator UI corrections, Release 67.10 evidence-first topology, Release 67.9 grouped SNMP trends, Release 67.8 Enable credential precedence and Release 67.7 isolated legacy `ssh-rsa`/SHA-1 verification. Existing state is preserved across upgrade. **MC-11 Topology-Aware Change Planning** remains the final feature slice; **NI-7 L3/VRF Path & Route Dependency Intelligence** and schema `mc11-topology-change-planning-1` remain. **Do not create MC-12.** Offline verification does not replace live Cisco/AlmaLinux qualification. All twelve LIVE_RC gates and an explicit R68 decision remain required. Git stays user-managed.
+> **Canonical project state — 2026-12-02:** **CURRENT IMPLEMENTATION BASELINE** = **Release 67.16 / Compact Devices and Combined Topology Corrective RPM** (`2.0.0-67.16`, `IMPLEMENTED_TESTING_DEFERRED`). Release 67.16 packages compact device cards, connected networks in Combined device details, always-visible resolved Combined next-hop lines and FortiGate VRF/static-route parser repairs. It preserves Release 67.15 seven-day detail / thirty UTC+8-calendar-day daily monitoring history and prior security, Traffic and workflow repairs. **MC-11 Topology-Aware Change Planning** remains the final feature slice; **NI-7 L3/VRF Path & Route Dependency Intelligence** and schema `mc11-topology-change-planning-1` remain. **Do not create MC-12.** Offline artifact checks do not replace live AlmaLinux/device qualification or promote production status. Git stays user-managed.
 
 > **Document applicability:** this document is maintained against [ROADMAP.md](ROADMAP.md) and [AI_HANDOFF.md](AI_HANDOFF.md). Older release-numbered sections, test counts, fingerprints and Current/Next pointers below are historical unless explicitly restated in this 2026-10-13 update.
 

@@ -1,5 +1,33 @@
 # NetConfig Offline RPM Builder
 
+## Release 67.16 upgrade RPM — 2026-12-02
+
+Requested package: netconfig-2.0.0-67.16.el10.noarch.rpm, newer than 67.15.
+This package includes both preceding December 2 source updates: compact
+Devices cards and Combined network details / FortiGate route fixes. The
+source-only statements in those dated sections describe their earlier
+checkpoint and are superseded by this packaging section.
+
+Use dnf upgrade with the new RPM, then restart netconfig-web. Both sign-in
+and the authenticated footer read package version 2.0.0-67.16.el10.
+After upgrading, use Collect config + routes for renewed static-route proof.
+Combined shows connected networks on hover/focus/tap and retains next-hop
+lines across shared subnets. Layer 3 retains its subnet view and option.
+
+Seven-day detailed monitoring / thirty-day daily-summary retention is
+preserved. Installation does not rebuild, truncate or shrink inventory.db;
+maintenance reuses freed pages, while an offline rebuild remains separate.
+Configuration, Vault, users, inventory and state are preserved on upgrade.
+
+Build uses the existing unsigned stdlib offline helper on Windows. Required
+delivery checks: repeat builds must be byte-identical, independent payload
+verification must match current source, packaged modules must compile and
+a payload-based HTTP probe must show the new version and topology/card UI.
+Exact SHA-256, probe results and source fingerprints belong in
+dist/netconfig-2.0.0-67.16.el10.artifact.json and the matching SHA256SUMS.
+Live AlmaLinux DNF/systemd/SELinux and real-device qualification are not
+claimed. No Git operations or production data changes are performed.
+
 ## Confirmed static route topology corrective RPM — 2026-11-11
 
 Version `2.0.0-67.13.el10` packages configured-static route proof from normal
@@ -47,7 +75,7 @@ AlmaLinux installation/runtime qualification.
 Windows delivery folder: `C:\Users\mattlai\Downloads\netconfig-20261103-67.4`.
 
 <!-- documentation-sync: 2026-11-05 -->
-> **Canonical project state — 2026-11-12:** **CURRENT IMPLEMENTATION BASELINE** = **Release 67.14 / Devices and Traffic Console Corrective RPM** (`2.0.0-67.14`, `IMPLEMENTED_TESTING_DEFERRED`). Release 67.14 adds Devices monitoring cards, Traffic auto-refresh and destination lookup, and consistent sign-in and footer package versions. Release 67.13 distinguishes configured static route intent from dynamic and route-table-only observations while preserving Release 67.12 shared-subnet next-hop display, Release 67.11 layered topology and operator UI corrections, Release 67.10 evidence-first topology, Release 67.9 grouped SNMP trends, Release 67.8 Enable credential precedence and Release 67.7 isolated legacy `ssh-rsa`/SHA-1 verification. Existing state is preserved across upgrade. **MC-11 Topology-Aware Change Planning** remains the final feature slice; **NI-7 L3/VRF Path & Route Dependency Intelligence** and schema `mc11-topology-change-planning-1` remain. **Do not create MC-12.** Offline verification does not replace live Cisco/AlmaLinux qualification. All twelve LIVE_RC gates and an explicit R68 decision remain required. Git stays user-managed.
+> **Canonical project state — 2026-12-02:** **CURRENT IMPLEMENTATION BASELINE** = **Release 67.16 / Compact Devices and Combined Topology Corrective RPM** (`2.0.0-67.16`, `IMPLEMENTED_TESTING_DEFERRED`). Release 67.16 packages compact device cards, connected networks in Combined device details, always-visible resolved Combined next-hop lines and FortiGate VRF/static-route parser repairs. It preserves Release 67.15 seven-day detail / thirty UTC+8-calendar-day daily monitoring history and prior security, Traffic and workflow repairs. **MC-11 Topology-Aware Change Planning** remains the final feature slice; **NI-7 L3/VRF Path & Route Dependency Intelligence** and schema `mc11-topology-change-planning-1` remain. **Do not create MC-12.** Offline artifact checks do not replace live AlmaLinux/device qualification or promote production status. Git stays user-managed.
 
 > **Document applicability:** this document is maintained against [ROADMAP.md](../../ROADMAP.md) and [AI_HANDOFF.md](../../AI_HANDOFF.md). Older release-numbered sections, test counts, fingerprints and Current/Next pointers below are historical unless explicitly restated in this 2026-10-13 update.
 

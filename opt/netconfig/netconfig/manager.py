@@ -117,10 +117,12 @@ class Manager:
         self.storage = StorageBackend(self.db)
         import socket as _socket
         import uuid as _uuid
-        self.cluster_node_id = (str(self.settings.get("cluster_node_id") or "").strip() or
+        self.cluster_node_id = (str(os.environ.get("NETCONFIG_NODE_ID") or self.settings.get("cluster_node_id") or "").strip() or
                                 f"{_socket.gethostname()}:{os.getpid()}")
+        self.cluster_owner_id=(str(os.environ.get("NETCONFIG_NODE_ID") or self.settings.get("cluster_node_id") or "").strip()
+                               or _socket.gethostname())
         self.cluster_instance_id = _uuid.uuid4().hex
-        self.cluster_failure_domain = str(self.settings.get("cluster_failure_domain") or "").strip()[:256]
+        self.cluster_failure_domain = str(os.environ.get("NETCONFIG_FAILURE_DOMAIN") or self.settings.get("cluster_failure_domain") or "").strip()[:256]
         self.cluster_identity_lock = f"netconfig:cluster-node:{self.cluster_node_id}"
         try:
             if getattr(self.db, "dialect", "sqlite") == "postgres":
@@ -143,6 +145,8 @@ class Manager:
         self.vault = Vault(self.paths.vault_file)
         self.store = ConfigStore(self.paths.configs_dir,
                                  keep_versions=self.settings["keep_versions"])
+        from .endpoint_ports import EndpointPortFilters
+        self.endpoint_port_filters = EndpointPortFilters(self)
         self.incidents = Incidents(
             self.db, os.path.join(str(self.paths.home), "debug-bundles"), self.store)
         self.case_exports = SupportCaseExporter(self)
@@ -360,7 +364,8 @@ class Manager:
     def endpoint_inventory(self, device=None, query=None):
         rows = _network_intelligence.correlate(
             self.db, device, inventory=self.inv.all(),
-            max_age=self.settings.get("network_intelligence_max_age_seconds", 1800))
+            max_age=self.settings.get("network_intelligence_max_age_seconds", 1800),
+            port_filters=self.endpoint_port_filters.rules())
         needle = str(query or "").strip().lower()
         if not needle:
             return rows
@@ -967,6 +972,13 @@ class Manager:
         advisory lock, released automatically if the DB connection dies. A node
         in DRAINING/DRAINED state never acquires new scheduler leadership.
         """
+        from .ha_runtime import scheduler_allowed
+        if not scheduler_allowed(self):
+            try:
+                self.db.advisory_unlock(f"netconfig:scheduler:{name}")
+            except Exception:
+                pass
+            return False
         if hasattr(self, "ha") and not self.ha.accepts_automation_work():
             return False
         return bool(self.db.try_advisory_lock(f"netconfig:scheduler:{name}"))

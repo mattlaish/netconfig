@@ -151,6 +151,19 @@ def endpoint_detail(result, tls=False):
 
 
 def run_device_checks(manager, dev):
+    from .site_collectors import assigned_devices
+    if dev["name"] in assigned_devices(manager):
+        raise ValueError("This device is checked by its site collector. Review the site's connection or release its assignment before checking from this server.")
+    from .monitor_schedule import claim_check, release_check
+    if not claim_check(manager, dev["name"], "*"):
+        raise ValueError("A check is already running for this device. Wait for its result before checking again.")
+    try:
+        return _run_device_checks(manager, dev)
+    finally:
+        release_check(manager, dev["name"], "*")
+
+
+def _run_device_checks(manager, dev):
     """Run the checks appropriate to the device's type(s) and record history.
     Returns a list of result dicts: {kind, target, status, value}."""
     out = []
@@ -234,6 +247,8 @@ def _sensor_status_for_metric(manager, dev, metric, result):
     Existing alert rules remain threshold inputs during MC-4 migration, but
     the authoritative alert lifecycle is operational_events -> operational_alerts.
     """
+    if str(result.get("status") or "").lower() == "unknown":
+        return "UNKNOWN", []
     rules = [r for r in manager.db.rules(enabled_only=True)
              if r["metric"] == metric
              and (not r["device"] or r["device"] == dev["name"])
@@ -417,14 +432,6 @@ def poll_once(manager):
 
 
 def poller(manager, interval, stop):
-    """Background loop. Prunes history beyond the retention window each pass."""
-    while not stop.is_set():
-        try:
-            if not manager.scheduler_leader("monitor-poller"):
-                stop.wait(interval)
-                continue
-            poll_once(manager)
-            # Independent history maintenance owns bounded cleanup.
-        except Exception:
-            pass
-        stop.wait(interval)
+    """Run target deadlines without making slow checks block the fleet."""
+    from .monitor_schedule import poller as scheduled_poller
+    return scheduled_poller(manager, interval, stop)

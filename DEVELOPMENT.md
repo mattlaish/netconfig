@@ -1,5 +1,278 @@
 # NetConfig development
 
+## 完整功能開發範圍 — 2026-12-04
+
+使用者已明確指定整份原始 1–10 功能清單，目標先補齊 PRTG 與相關
+SolarWinds 監控／管理能力；不再將範圍限於先前完成的三項新增功能。
+
+正式清單：[PRODUCT_CAPABILITIES.md](PRODUCT_CAPABILITIES.md)。
+機器可讀主檔：[PRODUCT_CAPABILITIES.json](PRODUCT_CAPABILITIES.json)。
+包含 15 個能力組、160 個具體驗收項目；每項記錄現況、缺口、來源入口、
+優先序與驗收條件。來源能力、現場使用經驗及正式實機資格驗證分開記錄，
+不以缺少 TESTED 標籤否認使用者已長期使用，也不宣稱全部項目已完成。
+
+原始範圍全部涵蓋：Sensor／Channel、依賴與降噪、設定繼承、發現與範本、
+可用率與 SLA、完整多站點／HA、暫停與維護、NOC／看板、通知政策、
+監控 Adapter 目錄。另納入拓撲、流量品質、設定與合規、IPAM／資產、
+平台可靠性，保留既有路由過期及選單辨識缺陷。
+
+新增選配模組預設 Off，必須在服務、排程、API、CLI 與通知端實際停止
+工作。既有設定不因新增開關被悄悄關閉；核心正確性修正不設「保留錯誤」
+開關。計畫中的開關只在清單記錄，不能先加空殼 checkbox 冒充功能可用。
+
+交付順序是 PARITY-01 至 PARITY-10，並有每批 PARITY-GATE。這是使用者
+已選定的完整產品能力追趕工作，不建立 MC-12、不變更現有 RPM 身份。
+**下一執行段：PARITY-01，共用多 Channel 模型與真正的 ICMP Ping。**
+先接通結果契約、狀態、保存、圖表、權限、開關與回歸，不能只做按鈕。
+
+本次階段完成的是完整清單、驗收分段及文件同步；沒有新增監控執行功能，
+沒有資料庫 migration、RPM、Git 或生產資料操作。先前 144 項測試屬於
+上一批來源實作，不能挪用為這 160 項的實作證據。清單驗證、來源衛生
+及 metadata 檢查紀錄如下。
+
+本次清單驗證：15 組／160 項／原始 1–10 完整覆蓋；有效清單通過，
+另以五種缺項、重複 ID、不安全來源路徑、錯誤分段及空群組確認會拒絕。
+Ruff 檢查通過。文件與主檔漂移、來源換行／格式／版本一致性及 metadata
+使用既有驗證檢查，結果 5 PASS；清單工具與 metadata 工具 Ruff PASS，
+metadata 完整性 PASS（525 個來源檔）。已核對既有 67.16 RPM SHA-256 不變。
+未重新跑監控執行測試，也未宣稱 160 項功能通過測試。
+
+上一次寫檔曾因自動核准審查的用量限制未執行；本次經正常工具審查後
+已實際存入正式來源樹，沒有繞過核准或另開替代工作目錄。
+
+## Optional features and monitor cadence — 2026-12-04 source after 67.16
+
+User approved additions with switches because they do not plan to use them.
+This batch covers the three recent areas: setup templates, site service checks,
+and HA scheduler participation, plus the existing TCP/UDP/HTTP/TLS cadence repair.
+It does not complete the whole earlier PRTG/SolarWinds comparison or create MC-12.
+
+Settings → Features has default-off optional_device_templates,
+optional_site_collectors and optional_high_availability. Existing workspaces
+retain their choices. Enforcement is in services, assignment/intake and scheduler
+eligibility. PostgreSQL publishes shared feature policy with a one-second cache;
+missing/unreachable policy fails closed. SQLite uses local settings.
+
+monitor_schedule.py runs bounded isolated network checks against monotonic due
+times; work duration no longer adds an extra interval. Missed intervals skip
+rather than replay. Default eight workers, limit 32; execution deadline 5–120
+seconds (default 20) uses independent process timers. Children never open the DB.
+Parent saves/normalizes results. Worker failure or expiry becomes Unknown before
+threshold evaluation. Manual/background checks share device/target claims.
+Settings → Monitoring shows backlog, timeout and schedule-delay verdict.
+This does not guarantee arbitrary intervals under overload. SNMP loop unchanged.
+
+DeviceTemplates: at most 100 versioned data-only setup snapshots, 100 new devices
+per preview/apply. Admin/CSRF and session-bound one-use confirmation; revision,
+age, credentials and inventory rechecked. Create-only, no silent overwrite or
+future inheritance. Store vault references; reject original URL credentials
+before retargeting. Matching-host URLs follow the new device; others stay fixed.
+Uncertain insert outcomes require review instead of automatic retries.
+
+Sites: one site owner per service-check device, one installation per pairing,
+scoped HTTPS bearer, token hashes only, generation rotation, bounded validated
+results and ordered acknowledgements. Result insert + sequence high-water are
+transactional; retries do not duplicate history. Original observation times
+survive replay. Stale data never becomes current Up. Central/manual checks
+do not duplicate assigned work. Off/paused sites retain assignments; explicitly
+release ownership to return checks to the server.
+
+site_agent.py supports TCP/UDP/HTTP/TLS only. Remote SNMP/SSH/config collection
+is not implemented by this agent. Spool limit: 10,000 pending checks / 100 MiB DB,
+with separate SQLite journal headroom. Full spool pauses checks and counts
+missed intervals. Backlog sends promptly in bounded batches. HTTPS/DNS and check
+processes have deadlines, redirects are refused, TLS verified. A 120-second
+central authorization lease bounds offline collection. The server rejects Off
+within the shared policy cache period (up to one second); an offline agent stops
+by lease expiry. netconfig-site.service is
+shipped but never automatically enabled/preset.
+
+HASupervisor reuses existing PostgreSQL identity/scheduler session fences.
+Nodes in separate failure domains must prove a shared NetConfig data directory
+using current instance heartbeat files. Loss of DB ownership, storage identity
+or heartbeat freshness blocks scheduling. An already-verified survivor may take
+a released scheduler lock. Node-local NETCONFIG_NODE_ID / NETCONFIG_FAILURE_DOMAIN
+override shared settings. NETCONFIG_HA_STANDBY=1 prevents standby work while Off.
+The first shared Features save records a designated primary; management can
+select the current node. Off prevents other nodes from scheduling, even if the
+standby environment flag was omitted. Restart Web services after enabling. DB replication/failover and
+HTTPS load balancing remain external; browser sessions remain node-local.
+This is scheduler HA, not automatic DB failover or seamless session migration.
+
+Lazy tables: device_setup_templates; site_collectors; site_device_assignments;
+PostgreSQL optional_feature_controls and optional_ha_owner. No per-result receipt table, new NetFlow
+fields, device-writing authority or live history operation. Existing seven-day
+detail / thirty-day daily history remains. State IMPLEMENTED_TESTING_DEFERRED.
+AlmaLinux systemd, actual remote sites, real PostgreSQL/node failover and
+cross-host shared-storage qualification: NOT_RUN.
+
+Source root C:/Users/mattlai/Projects/netconfig. No Git, RPM build/version bump
+or production data changes. Existing delivered 67.16 RPM remains unchanged.
+Route-ageing line loss (Finding 1) and sidebar contrast (Finding 2) remain open.
+Setup/limits: [OPTIONAL_FEATURES.md](OPTIONAL_FEATURES.md).
+Validation: final focused feature, SSH, Web workflow, HA, retention and source
+hygiene run: 144 PASS. Earlier full Windows attempt: 999 PASS, 24 SKIP,
+31 FAIL, one Git-index test deselected, two collection modules excluded.
+Three failures in that attempt (new URL validation, test formatting, metadata
+drift) were repaired/rechecked. The remaining 26 POSIX/permission/shell
+incompatibilities are not Linux PASS; two unchanged baseline expectations
+still refer to 24-hour flow history and a hardcoded installer sample release.
+Those are not declared fixed or silently skipped as product success.
+Missing SSH dependencies were installed only in a temporary directory; final
+legacy RSA tests passed with Paramiko 4.0.0 / cryptography 51.0.0.
+Ruff PASS; legacy selftest ALL PASS. Final shared-policy fail-closed check:
+7 PASS (overlaps the 144-case run). Source compilation and future payload-input
+inspection PASS; 142 prospective payload entries include the disabled optional
+site unit and operator guide. No RPM was emitted. Delivered 67.16 SHA-256 remains
+5cc2d4dfa67dadbd73f2bd756b209ce77233fb5cab3d24ef2253f4ef637a3871.
+Source metadata regenerated and checked after the documentation update.
+No full Linux/multi-node/live qualification is claimed.
+
+## Endpoint trunk filtering — 2026-12-03 source after 67.16
+
+Approved scope: add the discussed per-device/port trunk-MAC candidate filter,
+retain collected evidence, support all-data view and AP/server exceptions.
+Finding 1 (one-hour route ageing hides lines) and Finding 2 (sidebar category
+contrast) remain open; this task did not authorize/implement those repairs.
+
+endpoint_ports.py recognizes explicit saved-config trunk mode for Cisco
+IOS/NX-OS, Arista and Aruba CX, including configured port-channel/LAG members.
+It does not infer trunk from Access mode, absence of LLDP, MAC counts, Cisco
+allowed-VLAN lines alone, or classic ProCurve LAG terminology. Unknown or
+unsupported formats retain observations and permit manual excluded ports.
+Parsing reads current.cfg, never contacts devices and caches only normalized
+port rules by platform/file identity; raw config/secrets are not cached.
+Config changes invalidate cached rules.
+
+EndpointPortFilters settings persist per-device exclude/include lists under
+endpoint_port_filters. Interface aliases are normalized. Explicit ifindex:
+keys remain separate from bridge-port numbers. Include exceptions win across
+name/index aliases, but never override existing neighbor-facing transit
+evidence. Save is protected by manage_devices permission and common CSRF
+validation, audits the action and uses the existing atomic settings writer.
+No new database schema or device-write operation is introduced.
+
+Correlation removes matched trunk/uplink observations from candidate sets,
+retains them as transit with trunk_filtered/filter_reason provenance, and
+does not alter the source MAC/ARP tables. API/CLI retain all observations.
+Web visibility is separate: /endpoints and the device MAC view hide trunk-only
+observations by default, expose Show trunk MACs, and retain per-device/global
+behavior. Matching CSV results obey the selected visibility and preserve
+transit provenance. Device toggle keeps #tab-addresses after reload.
+An empty filtered result explains how to reveal saved records, not a false
+instruction to poll again. No unknown port is promoted to proven direct.
+
+Validation: 154 related endpoint/evidence/topology/Web regressions passed
+(including the initial 20 trunk cases). The final 22 trunk/API/settings cases
+passed; these overlap that earlier run. A final 25-case trunk/hygiene run
+passed, plus the subsequent empty-result HTTP case. Six headless Edge
+mouse/form/CSV/exception/device-tab/phone-viewer workflows passed with zero
+page errors. Ruff and legacy selftest passed. Browser QA caught an ARP/MAC
+tab-reset issue; the toggle now preserves the fragment. Browser fixtures,
+screenshots and results:
+C:/Users/mattlai/AppData/Local/Temp/netconfig-trunk-browser-l4orj51c.
+No live switch, AlmaLinux or PostgreSQL qualification is claimed.
+
+Source root remains C:/Users/mattlai/Projects/netconfig. No Git operations,
+new RPM/version bump, production data changes or automatic deletion. The
+delivered 67.16 artifact remains unchanged and does not contain this source
+update. Regenerate/verify a newer RPM only when requested.
+
+Syntax references:
+https://www.arubanetworks.com/techdocs/AOS-CX/10.07/PDF/5200-7850.pdf
+https://www.cisco.com/c/en/us/support/docs/smb/switches/cisco-small-business-300-series-managed-switches/smb5653-configure-port-to-vlan-interface-settings-on-a-switch-throug.html
+
+## Combined topology / FortiGate corrective — 2026-12-02 source after 67.15
+
+User approved removing directly connected subnet nodes from the Combined
+canvas and investigating the supplied FortiGate static-route configuration.
+Underlying collection, persistence, resolution, API and presentation were
+traced together; this is not a display-only workaround.
+
+- Normalize FortiOS VRF 0 to default in interface/active/config parsers and
+  when building graphs from older persisted observations. Keep nonzero VRFs
+  isolated. Existing stored route proof is not upgraded without recollection.
+- Read FortiOS outgoing interface before optional age/[priority] fields;
+  accept selected-route *> markers. Enabled fixed forwarding routes alone
+  can establish configured intent. Reject malformed subnet masks rather
+  than silently converting them to /0.
+- The supplied full-option config parses default -> 118.143.135.81 via wan1
+  and 192.168.16.0/21 -> 192.168.0.171 via EH, including EOF without final
+  next/end. Matching collected active routes persist CONFIGURED_STATIC /
+  CONFIRMED with hashed evidence references. Config alone creates no active
+  route, and unknown gateways create no invented managed/physical adjacency.
+- Combined filters SUBNET/DIRECTLY_CONNECTED from its canvas only, retaining
+  raw API/evidence. All resolved next-hop chords remain visible by default,
+  including shared-subnet routes. Layer 3 and Physical behavior are preserved.
+- Connected network details (prefix/interface/address/VRF/freshness) use
+  escaped data attributes, a single fixed textContent tooltip, native-title
+  fallback, keyboard/Escape and touch tap. Drag/pan/zoom remain supported;
+  suppress post-drag hover reopening until the pointer leaves.
+- Combined layout key is v3-combined; existing Physical/Layer 3 v2 positions
+  are preserved. This prevents prior subnet-node arrangements masking the
+  diagram change. Route-line titles now include destination prefixes.
+
+Validation: 107 targeted topology, collection/persistence/API/HTTP, route
+intelligence/planning, endpoint evidence and compact-card regressions PASS.
+Seven headless Edge mouse/keyboard/touch/drag/theme/view cases PASS with zero
+page errors or external requests. Browser evidence uses simulated interface
+addresses, not assertions about the user's actual WAN address; fixture,
+screenshots and result are at:
+C:/Users/mattlai/AppData/Local/Temp/netconfig-combined-browser-7pvqeqm6.
+
+An early browser run caught and led to correction of post-drag tooltip
+reopening; a later harness theme-locator timeout was corrected. Selected-route
+test fixture newlines were corrected and negative parser cases now require
+a valid enabled control case, so empty parsing cannot give a false PASS.
+
+No new RPM/release bump, Git operation or live device/database action. The
+delivered 67.15 RPM does not contain this update or the preceding compact
+Devices source update. Preserve both and the 7-day detail / 30-calendar-day
+daily-summary history policy. Next packaging must use a newer Release and
+verify the actual new payload; no live AlmaLinux qualification is claimed.
+
+Reference for default VRF identity:
+https://docs.fortinet.com/document/fortigate/7.6.3/administration-guide/752950
+
+## Compact Devices cards — 2026-12-02 source update after 67.15
+
+The user approved smaller PRTG-style Devices cards with details on hover.
+Devices now uses 94 px desktop / 98 px phone cards, a responsive denser grid,
+two-line names, state, address and a compact open-alert indicator. Existing
+bulk checkboxes remain independent. Complete names, device types, saved check
+time, management/config status, SNMP name/state, alert links, Collect and
+permission-gated Credentials are stored in inert per-card templates.
+
+One modeless floating dialog, appended outside the clipped device groups,
+shows details on mouse hover. The ellipsis button pins it for keyboard/touch;
+Escape/close/outside click dismiss it. Tab enters/exits the dialog without a
+focus trap. Position is bounded to the viewport and responds to scroll/resize.
+The details never reveal saved secrets and never initiate device collection.
+Explicit Collect continues through the existing CSRF-protected task workflow.
+
+Opening details or using a focused grid control defers live-grid replacement;
+a second check after an in-flight response prevents replacement mid-action.
+Deferred refresh uses an outer-scope function binding, verified in a real
+browser after an initial scope error was corrected. Search/status filters,
+group collapse, role checks, mixed device types and selected-device state
+retain their existing behavior. Source status/freshness logic is unchanged.
+
+Validation: 119 existing HTTP/workflow regressions passed. The four new compact
+card HTTP tests passed after correcting a test that mistakenly counted a CSS
+selector as a real checkbox. Headless Edge passed ten mouse/keyboard/touch,
+dark-theme, viewport, permission, refresh and explicit-collection checks with
+zero page-script errors or external requests. Screenshots and fixture/result
+scripts are at the isolated temporary path
+C:/Users/mattlai/AppData/Local/Temp/netconfig-compact-browser-bu4qa0h2.
+Changed-file Ruff and final script syntax checks passed. Legacy selftest is
+ALL PASS; 11 final new-card/hygiene/metadata checks passed (overlapping prior
+coverage). Source metadata was regenerated after these notes.
+
+This is source-only after the delivered 2.0.0-67.15.el10 artifact. No new RPM,
+package-version change, Git operation or production DB action was performed.
+The existing 67.15 artifact/checksums are preserved and do not contain these
+compact cards. Preserve seven-day detail / thirty-day daily retention.
+
 ## Seven-day detail and thirty-day daily summaries — 2026-12-01
 
 The earlier seven-day-only draft is superseded. Monitoring keeps seven rolling
@@ -182,7 +455,7 @@ All new console POST routes use session authentication, existing role checks and
 Console routes added: `POST /user-access`, `/protocol-delete`, `/protocol-inspect`, `/debug-verify`, `/debug-cleanup`, `/trace-start`, `/trace-stop`; `GET /traces` lists/details existing trace sessions. Existing `POST /debug-create` now accepts `mode=full|device`, `device` and optional `require_signature=1`. Existing `POST /settings-save` accepts `section=evidence`. These remain browser-session routes, not new bearer-token API endpoints.
 
 <!-- documentation-sync: 2026-11-05 -->
-> **Canonical project state — 2026-11-12:** **CURRENT IMPLEMENTATION BASELINE** = **Release 67.14 / Devices and Traffic Console Corrective RPM** (`2.0.0-67.14`, `IMPLEMENTED_TESTING_DEFERRED`). Release 67.14 adds Devices monitoring cards, Traffic auto-refresh and destination lookup, and consistent sign-in and footer package versions. Release 67.13 distinguishes configured static route intent from dynamic and route-table-only observations while preserving Release 67.12 shared-subnet next-hop display, Release 67.11 layered topology and operator UI corrections, Release 67.10 evidence-first topology, Release 67.9 grouped SNMP trends, Release 67.8 Enable credential precedence and Release 67.7 isolated legacy `ssh-rsa`/SHA-1 verification. Existing state is preserved across upgrade. **MC-11 Topology-Aware Change Planning** remains the final feature slice; **NI-7 L3/VRF Path & Route Dependency Intelligence** and schema `mc11-topology-change-planning-1` remain. **Do not create MC-12.** Offline verification does not replace live Cisco/AlmaLinux qualification. All twelve LIVE_RC gates and an explicit R68 decision remain required. Git stays user-managed.
+> **Canonical project state — 2026-12-02:** **CURRENT IMPLEMENTATION BASELINE** = **Release 67.16 / Compact Devices and Combined Topology Corrective RPM** (`2.0.0-67.16`, `IMPLEMENTED_TESTING_DEFERRED`). Release 67.16 packages compact device cards, connected networks in Combined device details, always-visible resolved Combined next-hop lines and FortiGate VRF/static-route parser repairs. It preserves Release 67.15 seven-day detail / thirty UTC+8-calendar-day daily monitoring history and prior security, Traffic and workflow repairs. **MC-11 Topology-Aware Change Planning** remains the final feature slice; **NI-7 L3/VRF Path & Route Dependency Intelligence** and schema `mc11-topology-change-planning-1` remain. **Do not create MC-12.** Offline artifact checks do not replace live AlmaLinux/device qualification or promote production status. Git stays user-managed.
 
 > **Document applicability:** this document is maintained against [ROADMAP.md](ROADMAP.md) and [AI_HANDOFF.md](AI_HANDOFF.md). Older release-numbered sections, test counts, fingerprints and Current/Next pointers below are historical unless explicitly restated in this 2026-10-13 update.
 

@@ -193,6 +193,11 @@ details[open]>summary{margin-bottom:8px}
 .telemetry-stroke-12{stroke:#3a9b82}.telemetry-fill-12{fill:#3a9b82}.telemetry-stroke-13{stroke:#b45d6b}.telemetry-fill-13{fill:#b45d6b}
 
 /* interactive topology */
+
+.topology-device-details{position:fixed;z-index:120;box-sizing:border-box;max-width:min(560px,calc(100vw - 16px));max-height:60vh;overflow:auto;padding:12px 14px;border:1px solid var(--accent);border-radius:8px;background:var(--surface);color:var(--text);box-shadow:0 6px 24px rgba(0,0,0,.25)}
+.topology-device-details[hidden]{display:none}
+.topology-device-details pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.65 system-ui,sans-serif}
+
 .topology-shell{position:relative;min-height:560px;border:1px solid var(--border);border-radius:12px;background:var(--surface);overflow:hidden;touch-action:none}
 .topology-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 .topology-toolbar .topology-actions{display:flex;gap:8px;flex-wrap:wrap}.topology-toolbar .topology-actions button{width:auto;margin:0}
@@ -269,6 +274,28 @@ _TOPOLOGY_JS = r"""<script>
   var edgeEls=[].slice.call(svg.querySelectorAll('.topology-edge'));
   var edgeLabelEls=[].slice.call(svg.querySelectorAll('.topology-edge-label'));
   var key=svg.dataset.layoutKey||'netconfig-topology-layout-v2';
+  var tip=document.createElement('div'),tipText=document.createElement('pre'),tipNode=null,tipTimer=null,dismissedHover=null;
+  tip.id='topology-device-details';tip.className='topology-device-details';tip.hidden=true;
+  tip.setAttribute('role','tooltip');tip.appendChild(tipText);document.body.appendChild(tip);
+  function hideDetails(){clearTimeout(tipTimer);tip.hidden=true;if(tipNode)tipNode.removeAttribute('aria-describedby');tipNode=null;}
+  function positionDetails(n){
+    var r=n.getBoundingClientRect(),w=tip.offsetWidth,h=tip.offsetHeight;
+    tip.style.left=Math.max(8,Math.min(window.innerWidth-w-8,r.right+12))+'px';
+    tip.style.top=Math.max(8,Math.min(window.innerHeight-h-8,r.top))+'px';
+  }
+  function showDetails(n){
+    if(!n.dataset.topologyDetails||drag||pan)return;
+    hideDetails();tipNode=n;tipText.textContent=n.dataset.topologyDetails;
+    tip.hidden=false;n.setAttribute('aria-describedby',tip.id);positionDetails(n);
+  }
+  function delayHide(){clearTimeout(tipTimer);tipTimer=setTimeout(hideDetails,180);}
+  tip.addEventListener('pointerenter',function(){clearTimeout(tipTimer);});
+  tip.addEventListener('pointerleave',delayHide);
+  document.addEventListener('keydown',function(ev){if(ev.key==='Escape')hideDetails();});
+  document.addEventListener('pointerdown',function(ev){if(!tip.contains(ev.target)&&!ev.target.closest('[data-topology-details]'))hideDetails();});
+  window.addEventListener('resize',hideDetails);
+  window.addEventListener('scroll',function(ev){if(!tip.contains(ev.target))hideDetails();},true);
+
   var panX=0, panY=0, zoom=1, drag=null, pan=null;
   function saved(){try{return JSON.parse(localStorage.getItem(key)||'{}')||{};}catch(e){return {};}}
   var layout=saved();
@@ -286,29 +313,34 @@ _TOPOLOGY_JS = r"""<script>
   function setViewport(){viewport.setAttribute('transform','translate('+panX+' '+panY+') scale('+zoom+')');}
   function worldPoint(ev){var pt=svg.createSVGPoint();pt.x=ev.clientX;pt.y=ev.clientY;var ctm=viewport.getScreenCTM();return ctm?pt.matrixTransform(ctm.inverse()):pt;}
   nodeEls.forEach(function(n){
+    if(n.dataset.topologyDetails){var title=n.querySelector('title');if(title)title.remove();}
     var st=layout[n.dataset.node];
     var x=st&&isFinite(st.x)?st.x:parseFloat(n.dataset.defaultX||'0');
     var y=st&&isFinite(st.y)?st.y:parseFloat(n.dataset.defaultY||'0');
     setPos(n,x,y,false);
-    n.addEventListener('pointerdown',function(ev){ev.preventDefault();ev.stopPropagation();var p=worldPoint(ev),q=pos(n);drag={el:n,dx:q.x-p.x,dy:q.y-p.y,id:ev.pointerId};n.classList.add('dragging');svg.setPointerCapture(ev.pointerId);});
+    n.addEventListener('pointerenter',function(ev){if(ev.pointerType==='mouse'&&dismissedHover!==n)showDetails(n);});
+    n.addEventListener('pointerleave',function(){if(dismissedHover===n)dismissedHover=null;delayHide();});
+    n.addEventListener('focus',function(){dismissedHover=null;showDetails(n);});
+    n.addEventListener('blur',hideDetails);
+    n.addEventListener('pointerdown',function(ev){hideDetails();ev.preventDefault();ev.stopPropagation();var p=worldPoint(ev),q=pos(n);drag={el:n,dx:q.x-p.x,dy:q.y-p.y,id:ev.pointerId,startX:ev.clientX,startY:ev.clientY,moved:false,touch:ev.pointerType==='touch'};n.classList.add('dragging');svg.setPointerCapture(ev.pointerId);});
   });
   svg.addEventListener('pointerdown',function(ev){
     if(ev.target.closest&&ev.target.closest('.topology-node')) return;
-    ev.preventDefault();pan={id:ev.pointerId,x:ev.clientX,y:ev.clientY,px:panX,py:panY};svg.classList.add('is-panning');svg.setPointerCapture(ev.pointerId);
+    hideDetails();ev.preventDefault();pan={id:ev.pointerId,x:ev.clientX,y:ev.clientY,px:panX,py:panY};svg.classList.add('is-panning');svg.setPointerCapture(ev.pointerId);
   });
   svg.addEventListener('pointermove',function(ev){
-    if(drag&&drag.id===ev.pointerId){var p=worldPoint(ev);setPos(drag.el,p.x+drag.dx,p.y+drag.dy,false);updateEdges();return;}
+    if(drag&&drag.id===ev.pointerId){if(Math.hypot(ev.clientX-drag.startX,ev.clientY-drag.startY)>5)drag.moved=true;var p=worldPoint(ev);setPos(drag.el,p.x+drag.dx,p.y+drag.dy,false);updateEdges();return;}
     if(pan&&pan.id===ev.pointerId){panX=pan.px+(ev.clientX-pan.x);panY=pan.py+(ev.clientY-pan.y);setViewport();}
   });
   function finish(ev){
-    if(drag&&drag.id===ev.pointerId){var q=pos(drag.el);setPos(drag.el,q.x,q.y,true);drag.el.classList.remove('dragging');drag=null;updateEdges();}
+    if(drag&&drag.id===ev.pointerId){var d=drag,q=pos(d.el);setPos(d.el,q.x,q.y,true);d.el.classList.remove('dragging');drag=null;if(d.moved)dismissedHover=d.el;updateEdges();if(d.touch&&!d.moved&&ev.type==='pointerup')showDetails(d.el);}
     if(pan&&pan.id===ev.pointerId){pan=null;svg.classList.remove('is-panning');}
     try{svg.releasePointerCapture(ev.pointerId);}catch(e){}
   }
   svg.addEventListener('pointerup',finish);svg.addEventListener('pointercancel',finish);
-  svg.addEventListener('wheel',function(ev){ev.preventDefault();var next=Math.max(.45,Math.min(2.5,zoom*(ev.deltaY<0?1.12:.89)));zoom=next;setViewport();},{passive:false});
-  var reset=document.getElementById('topology-reset');if(reset)reset.addEventListener('click',function(){layout={};try{localStorage.removeItem(key);}catch(e){}nodeEls.forEach(function(n){setPos(n,parseFloat(n.dataset.defaultX||'0'),parseFloat(n.dataset.defaultY||'0'),false);});panX=0;panY=0;zoom=1;setViewport();updateEdges();});
-  var fit=document.getElementById('topology-fit');if(fit)fit.addEventListener('click',function(){panX=0;panY=0;zoom=1;setViewport();});
+  svg.addEventListener('wheel',function(ev){hideDetails();ev.preventDefault();var next=Math.max(.45,Math.min(2.5,zoom*(ev.deltaY<0?1.12:.89)));zoom=next;setViewport();},{passive:false});
+  var reset=document.getElementById('topology-reset');if(reset)reset.addEventListener('click',function(){hideDetails();layout={};try{localStorage.removeItem(key);}catch(e){}nodeEls.forEach(function(n){setPos(n,parseFloat(n.dataset.defaultX||'0'),parseFloat(n.dataset.defaultY||'0'),false);});panX=0;panY=0;zoom=1;setViewport();updateEdges();});
+  var fit=document.getElementById('topology-fit');if(fit)fit.addEventListener('click',function(){hideDetails();panX=0;panY=0;zoom=1;setViewport();});
   setViewport();updateEdges();
 })();
 </script>"""
@@ -324,14 +356,30 @@ _DASH_JS = """<style>
 .devgroup>summary::before{content:'\\25B8';display:inline-block;width:1em;
   color:var(--grey);transition:transform .15s}
 .devgroup[open]>summary::before{transform:rotate(90deg)}
-.device-grid{padding:0 12px 12px;margin-top:0}
-.device-card{position:relative}
+.device-grid{grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:8px;padding:0 10px 10px;margin-top:0}
+.device-card{position:relative;box-sizing:border-box;height:94px;min-height:0;padding:8px 10px;border-radius:7px;border-left-width:3px;cursor:pointer}
 .device-card[hidden]{display:none}
 .device-card:hover,.device-card:focus-within{border-color:var(--solid)}
-.device-card-link::after{content:'';position:absolute;inset:0;border-radius:inherit}
-.device-card a:not(.device-card-link),.device-card button{position:relative;z-index:1}
-.device-card .sensor-head,.device-card .sensor-detail{overflow-wrap:anywhere}
-.device-card-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
+.device-card .sensor-head{height:32px;margin:0 0 4px;gap:6px;align-items:flex-start;min-width:0}
+.device-card .sensor-dot{width:8px;height:8px;margin-top:4px}
+.device-card input[data-select-device]{margin:2px 0 0;flex:0 0 auto}
+.device-card-link{flex:1;min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:12px;line-height:16px;overflow-wrap:anywhere}
+.device-card .sensor-value{font-size:13px;line-height:18px;margin:0}
+.device-card-summary{display:flex;align-items:center;justify-content:space-between;gap:5px;height:20px;min-width:0}
+.device-card .device-card-address{font-size:11.5px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.device-details-trigger{flex:0 0 auto;position:relative;z-index:2;width:24px;min-height:24px;height:24px;padding:0!important;border:0;box-shadow:none;font-size:19px;line-height:20px;color:var(--grey)}
+.device-details-trigger:hover,.device-details-trigger[aria-expanded=true]{color:var(--text);background:var(--navy10)}
+.device-alert-count .badge{padding:1px 5px;font-size:10px}
+.device-card a:focus-visible,.device-details-trigger:focus-visible{outline:2px solid var(--solid);outline-offset:2px}
+.device-card-popover{position:fixed;z-index:120;width:min(340px,calc(100vw - 24px));box-sizing:border-box;border:1px solid var(--solid);border-radius:10px;background:var(--surface);color:var(--text);box-shadow:0 8px 28px rgba(0,0,0,.2);padding:14px;overflow:auto;max-height:calc(100vh - 24px);cursor:auto}
+.device-card-popover[hidden]{display:none}
+.device-card-popover .device-detail-name{padding-right:26px;margin:0 0 8px;font-size:14px;overflow-wrap:anywhere}
+.device-card-popover .device-detail-state{font-weight:700;margin:0 0 8px}
+.device-card-popover .sensor-detail{margin:4px 0;overflow-wrap:anywhere}
+.device-card-popover-close{position:absolute;top:5px;right:6px;padding:0!important;min-width:30px;height:30px;font-size:20px;border:0;box-shadow:none}
+.device-card-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px}
+@media(max-width:640px){.device-grid{grid-template-columns:repeat(auto-fill,minmax(145px,1fr))}.device-card{height:98px;padding:8px}.device-details-trigger{width:28px;min-height:28px}}
+
 </style><script>
 (function(){
   var box=document.getElementById('devsearch');
@@ -1200,8 +1248,30 @@ def _render_l3_topology_page(handler, q, sess, view):
     hidden_inferred = sum(1 for edge in all_edges if edge.get("kind") == "FDB_PATH")
     edges = [edge for edge in all_edges
              if show_inferred or edge.get("kind") != "FDB_PATH"]
+    combined = view == "combined"
+    # Connected networks remain evidence, not extra Combined diagram nodes.
+    # Never suppress a next-hop chord when its subnet is no longer drawn.
+    diagram_edges = ([edge for edge in edges if edge.get("kind") != "DIRECTLY_CONNECTED"]
+                     if combined else edges)
     canvas_edges = _topology_canvas_edges(
-        edges, show_shared_nexthops=show_shared_nexthops)
+        diagram_edges, show_shared_nexthops=combined or show_shared_nexthops)
+    diagram_nodes = ([node for node in all_nodes if node.get("kind") == "DEVICE"]
+                     if combined else all_nodes)
+    subnet_nodes = {node["id"]: node for node in all_nodes if node.get("kind") == "SUBNET"}
+    connected_details = {}
+    for edge in edges:
+        if edge.get("kind") != "DIRECTLY_CONNECTED":
+            continue
+        subnet = subnet_nodes.get(edge.get("to"), {})
+        prefix = str(subnet.get("label") or ", ".join(edge.get("destination_prefixes") or []))
+        interface = str(edge.get("outgoing_interface") or "-")
+        addresses = ", ".join(str(value) for value in edge.get("interface_addresses") or [])
+        detail = f'{prefix} · {interface} · VRF {edge.get("vrf") or "default"}'
+        if addresses:
+            detail += " · " + addresses
+        if edge.get("fresh") is False:
+            detail += " · out of date"
+        connected_details.setdefault(edge.get("from"), []).append(detail)
     evidence_node_ids = {
         str(value) for edge in edges for value in (edge.get("from"), edge.get("to"))
         if value
@@ -1212,14 +1282,14 @@ def _render_l3_topology_page(handler, q, sess, view):
     for row in graph.get("collection_status", []):
         if (int(row.get("route_count") or 0) or int(row.get("interface_count") or 0)) and row.get("device"):
             evidence_node_ids.add("device:" + str(row["device"]))
-    nodes = all_nodes if show_unconnected else [
-        node for node in all_nodes if str(node.get("id") or "") in evidence_node_ids]
-    hidden_nodes = len(all_nodes) - len(nodes)
+    nodes = diagram_nodes if show_unconnected else [
+        node for node in diagram_nodes if str(node.get("id") or "") in evidence_node_ids]
+    hidden_nodes = len(diagram_nodes) - len(nodes)
     summary = graph.get("summary", {})
     positions, canvas_width, canvas_height = _topology_layered_positions(
         nodes, canvas_edges, "id"
     )
-    layout_key = f"netconfig-topology-layout-v2-{view}"
+    layout_key = f"netconfig-topology-layout-{'v3' if combined else 'v2'}-{view}"
     svg = [
         f'<div class="topology-shell"><svg id="topology-canvas" '
         f'data-layout-key="{layout_key}" viewBox="0 0 {canvas_width} {canvas_height}" '
@@ -1239,7 +1309,8 @@ def _render_l3_topology_page(handler, q, sess, view):
         }.get(kind, "routing")
         title = (f'{kind} · VRF {edge.get("vrf") or "-"} · next-hop {edge.get("next_hop") or "-"} · '
                  f'{edge.get("route_origin") or "-"} · {edge.get("route_confidence") or "-"} · '
-                 f'{edge.get("resolution_state") or "-"} · {edge.get("evidence_ref") or ""}')
+                 f'{edge.get("resolution_state") or "-"} · {edge.get("evidence_ref") or ""} · '
+                 f'Destinations: {", ".join(edge.get("destination_prefixes") or []) or "-"}')
         edge_label = _topology_edge_label(edge)
         svg.append(
             f'<line class="topology-edge {css}" data-from="{html.escape(src, quote=True)}" '
@@ -1258,10 +1329,18 @@ def _render_l3_topology_page(handler, q, sess, view):
         node_kind = str(node.get("kind") or "UNKNOWN").lower()
         state = "observed" if node_kind == "device" else "unknown"
         radius = 40 if node_kind == "subnet" else 48
+        details = label + " · " + sub
+        if combined and node_kind == "device":
+            networks = connected_details.get(node_id, [])
+            details += "\n\nConnected networks\n" + ("\n".join(sorted(set(networks)))
+                                                        if networks else "No collected connected networks")
+        detail_attrs = (f' data-topology-details="{html.escape(details, quote=True)}"'
+                        f' aria-label="{html.escape(details, quote=True)}"'
+                        if combined and node_kind == "device" else "")
         svg.append(
             f'<g class="topology-node kind-{html.escape(node_kind)} state-{state}" tabindex="0" data-node="{html.escape(node_id, quote=True)}" '
-            f'data-default-x="{x:.1f}" data-default-y="{y:.1f}" data-x="{x:.1f}" data-y="{y:.1f}" '
-            f'transform="translate({x:.1f} {y:.1f})"><title>{html.escape(label)} · {html.escape(sub)}</title>'
+            f'data-default-x="{x:.1f}" data-default-y="{y:.1f}" data-x="{x:.1f}" data-y="{y:.1f}"{detail_attrs} '
+            f'transform="translate({x:.1f} {y:.1f})"><title>{html.escape(details)}</title>'
             f'<circle r="{radius}"></circle><text class="topology-node-name" text-anchor="middle" y="-3">{html.escape(label[:28])}</text>'
             f'<text class="topology-node-sub" text-anchor="middle" y="16">{html.escape(sub[:28])}</text></g>')
     svg.append('</g></svg></div>')
@@ -1322,23 +1401,26 @@ def _render_l3_topology_page(handler, q, sess, view):
         f'<div class="topology-actions"><a class="badge b-dim" href="{html.escape(stale_link, quote=True)}">{"Hide" if include_stale else "Show"} stale evidence</a> '
         + (f'<a class="badge {"b-chg" if show_inferred else "b-dim"}" href="{html.escape(inferred_link, quote=True)}">'
            f'{"Hide" if show_inferred else "Show"} inferred FDB paths ({hidden_inferred})</a> ' if view == "combined" else '')
-        + f'<a class="badge {"b-chg" if show_shared_nexthops else "b-dim"}" href="{html.escape(shared_nexthop_link, quote=True)}">'
-        f'{"Hide" if show_shared_nexthops else "Show"} next-hop lines on shared subnets</a> '
+        + (f'<a class="badge {"b-chg" if show_shared_nexthops else "b-dim"}" href="{html.escape(shared_nexthop_link, quote=True)}">'
+           f'{"Hide" if show_shared_nexthops else "Show"} next-hop lines on shared subnets</a> ' if not combined else '')
         + f'<a class="badge {"b-chg" if show_unconnected else "b-dim"}" href="{html.escape(unconnected_link, quote=True)}">'
         f'{"Hide" if show_unconnected else "Show"} unconnected inventory ({hidden_nodes})</a> '
         f'<button type="button" class="ghost" id="topology-fit">Reset view</button><button type="button" class="ghost" id="topology-reset">Reset layout</button></div></div>')
     note = ('<div class="topology-legend"><span><i class="topology-swatch"></i>PHYSICAL LLDP/CDP</span>'
-            '<span><i class="topology-swatch connected"></i>DIRECTLY CONNECTED SUBNET</span>'
-            '<span><i class="topology-swatch routing"></i>RESOLVED NEXT-HOP ROUTE</span>'
+            + ('' if combined else '<span><i class="topology-swatch connected"></i>DIRECTLY CONNECTED SUBNET</span>')
+            + '<span><i class="topology-swatch routing"></i>RESOLVED NEXT-HOP ROUTE</span>'
             + ('<span><i class="topology-swatch inferred"></i>FDB REACHABILITY</span>' if show_inferred else '')
-            + '<span><i class="topology-swatch unknown"></i>Subnet / unknown evidence</span></div>'
+            + ('' if combined else '<span><i class="topology-swatch unknown"></i>Subnet / unknown evidence</span>')
+            + '</div>'
             '<p class="topology-note">This view uses previously collected network data. Opening it does not poll devices. '
             'A next-hop IP becomes a managed-device edge only when it uniquely matches fresh interface evidence in the same VRF. '
             'A static route is CONFIRMED only when the saved running configuration and the active route table agree on its VRF, destination and next hop. '
             'Dynamically learned routes remain current observations rather than configured intent. '
-            'Interface addresses also create directly-connected subnet edges, so two routers on the same transit network remain visibly connected even when their route tables contain only static routes. '
-             'Use Show next-hop lines on shared subnets when directional routing evidence must remain visible alongside the subnet. '
-            'FDB/MAC learning is an optional reachability overlay, never a physical or routing link.</p>')
+            + ('Hover or focus a device to see its connected networks; tap a device on a touch screen. '
+               'Next-hop routes stay visible even when devices share a subnet. '
+               if combined else
+               'Interface addresses create connected subnet nodes. Use Show next-hop lines on shared subnets to keep directional routing visible alongside the subnet. ')
+            + 'FDB/MAC learning is an optional reachability overlay, never a physical or routing link.</p>')
     learning = route_learning_panel(handler, sess, summary=summary, include_stale=include_stale)
     return (_topology_view_tabs(
                 view, show_inferred=show_inferred,

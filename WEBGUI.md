@@ -1,5 +1,73 @@
 # NetConfig Web Console — Operations and UI
 
+## Trunk MAC filtering — 2026-12-03 source update
+
+Endpoints and each device's ARP / MAC view hide MAC observations on filtered
+trunk / switch-uplink ports by default. Select Show trunk MACs to review them;
+the original MAC and ARP records remain saved. A MAC filtered on Core can
+still have a candidate location on Edge. Other ports remain possible
+locations, never proven direct physical connections.
+
+In Endpoints, choose an evidence device and open Port filtering. Explicit
+trunk settings in the last saved Cisco IOS/NX-OS, Arista or Aruba CX config
+are recognized automatically, including configured trunk LAG members.
+If no usable saved config exists, collect configuration or specify ports
+manually. No additional SSH/SNMP request is made when opening these pages.
+
+Administrators can add ports to exclude, including Access-mode switch
+uplinks, or keep AP/server ports as exceptions. Use interface names as shown
+in the MAC table, or ifindex:48 for an SNMP interface index. Exceptions
+override trunk rules; known neighbor-facing observations remain transit.
+Clear both lists to remove manual overrides. Rules take effect immediately
+and persist across restart. These controls do not change device configuration.
+
+CSV exports respect the selected result view while retaining the evidence
+chain for included results. The API/CLI keep all observations and report the
+same candidate/transit classification; this is not global MAC deletion.
+
+This source update is newer than the delivered 67.16 RPM. No new RPM or
+release-number change was requested or made for this task.
+
+## Combined topology — 2026-12-02 source update
+
+In Topology > Combined, connected networks appear in a device detail window
+instead of separate circles on the diagram. Point to a device, focus it with
+the keyboard, or tap it on a touch screen to see its connected networks,
+interface addresses, interface names and routing table. Escape or pointing
+away closes the details. Dragging still arranges devices.
+
+Combined keeps next-hop lines even when two devices share a subnet. Physical
+links keep their own style; MAC learning remains an optional overlay. Layer 3
+keeps its subnet circles and the existing shared-subnet next-hop option.
+Pointing to a route line also shows its destination networks.
+
+FortiGate collection now recognizes VRF 0 as the default routing table and
+reads the outgoing interface correctly before route age/priority fields.
+Configured static routes are confirmed when they match collected active
+routes. Disabled, blackhole and dynamic-gateway entries do not prove fixed
+forwarding routes. An unknown gateway does not become an invented device.
+
+After installing a future package containing this source update, use
+Collect config + routes to refresh static-route proof. Opening the graph or
+polling SNMP does not run that CLI collection. This source update is newer
+than the delivered 67.15 RPM; no new package has been built.
+
+## Compact device view — 2026-12-02 source update
+
+Devices uses smaller cards showing the device name, saved availability and
+address. An alert badge remains visible when an area is enabled and has open
+alerts. Point to a card for its full details, or select the ellipsis button
+to keep them open on a phone or with the keyboard.
+
+The detail window includes the full name, last check/collection times, device
+type, platform/config and SNMP status where applicable, and your permitted
+Collect/Credentials actions. Hovering does not collect data or reveal passwords.
+Press Escape, select Close, or click outside to dismiss. Tab moves into and
+out of the detail controls. Live replacement pauses while you use the detail
+window or a focused card control; selected devices remain selected on refresh.
+
+This source update is newer than the delivered 67.15 RPM.
+
 ## Monitoring history — 2026-12-01
 
 - Detailed monitoring samples last seven days; default graphs may show a
@@ -286,7 +354,7 @@ The R67.2-based working tree now closes five console coverage gaps. Status remai
 All new console POST routes use session authentication, existing role checks and CSRF protection. Network configuration writes remain behind the existing approval chain; no schema or public bearer-REST contract changes are introduced. `web_feature_controls.py` holds the additional controls and preserves the PH-1 `web.py` structural limits.
 
 <!-- documentation-sync: 2026-11-05 -->
-> **Canonical project state — 2026-11-12:** **CURRENT IMPLEMENTATION BASELINE** = **Release 67.14 / Devices and Traffic Console Corrective RPM** (`2.0.0-67.14`, `IMPLEMENTED_TESTING_DEFERRED`). Release 67.14 adds Devices monitoring cards, Traffic auto-refresh and destination lookup, and consistent sign-in and footer package versions. Release 67.13 distinguishes configured static route intent from dynamic and route-table-only observations while preserving Release 67.12 shared-subnet next-hop display, Release 67.11 layered topology and operator UI corrections, Release 67.10 evidence-first topology, Release 67.9 grouped SNMP trends, Release 67.8 Enable credential precedence and Release 67.7 isolated legacy `ssh-rsa`/SHA-1 verification. Existing state is preserved across upgrade. **MC-11 Topology-Aware Change Planning** remains the final feature slice; **NI-7 L3/VRF Path & Route Dependency Intelligence** and schema `mc11-topology-change-planning-1` remain. **Do not create MC-12.** Offline verification does not replace live Cisco/AlmaLinux qualification. All twelve LIVE_RC gates and an explicit R68 decision remain required. Git stays user-managed.
+> **Canonical project state — 2026-12-02:** **CURRENT IMPLEMENTATION BASELINE** = **Release 67.16 / Compact Devices and Combined Topology Corrective RPM** (`2.0.0-67.16`, `IMPLEMENTED_TESTING_DEFERRED`). Release 67.16 packages compact device cards, connected networks in Combined device details, always-visible resolved Combined next-hop lines and FortiGate VRF/static-route parser repairs. It preserves Release 67.15 seven-day detail / thirty UTC+8-calendar-day daily monitoring history and prior security, Traffic and workflow repairs. **MC-11 Topology-Aware Change Planning** remains the final feature slice; **NI-7 L3/VRF Path & Route Dependency Intelligence** and schema `mc11-topology-change-planning-1` remain. **Do not create MC-12.** Offline artifact checks do not replace live AlmaLinux/device qualification or promote production status. Git stays user-managed.
 
 > **Document applicability:** this document is maintained against [ROADMAP.md](ROADMAP.md) and [AI_HANDOFF.md](AI_HANDOFF.md). Older release-numbered sections, test counts, fingerprints and Current/Next pointers below are historical unless explicitly restated in this 2026-10-13 update.
 

@@ -835,15 +835,27 @@ class WebUxMixin:
             alert_detail = f'<div class="sensor-detail">Alerts {alert_cell}</div>' if show_alerts and n_alerts else ""
             card_state = {"Up": "up", "Down": "down", "Needs attention": "attention",
                           "Out of date": "outdated", "Disabled": "disabled"}.get(label, "unknown")
+            details_id = "device-details-" + hashlib.sha256(d["name"].encode("utf-8")).hexdigest()[:24]
+            details = (
+                f'<h3 class="device-detail-name">{_e(d["name"])}</h3>'
+                f'<p class="device-detail-state">{_e(label)}'
+                + (f' · {_e(summary)}' if summary else "") + '</p>'
+                f'<div class="sensor-detail">{address}</div><div>{typ}</div>'
+                + checked_text + management + snmp_detail + alert_detail
+                + (f'<div class="device-card-actions">{collect_btn}</div>' if collect_btn else "")
+            )
             return (f'<article class="sensor-card device-card {state}" data-search="{_e(blob)}" '
                     f'data-state="{card_state}" data-status-target="{_e(status_target)}">'
                     f'<div class="sensor-head">{select}<span class="sensor-dot"></span>'
-                    f'<a class="device-card-link" href="/device?name={_q(d["name"])}">{_e(d["name"])}</a></div>'
-                    f'<div class="sensor-value">{label}</div>'
-                    + (f'<div class="sensor-detail">{_e(summary)}</div>' if summary else "")
-                    + f'<div class="sensor-detail">{address}</div><div>{typ}</div>'
-                    + checked_text + management + snmp_detail + alert_detail
-                    + (f'<div class="device-card-actions">{collect_btn}</div>' if collect_btn else "")
+                    f'<a class="device-card-link" href="/device?name={_q(d["name"])}">{_e(d["name"])}</a>'
+                    f'<button type=button class="device-details-trigger ghost" data-device-details-trigger '
+                    f'data-details-id="{details_id}" aria-haspopup="dialog" aria-expanded="false" '
+                    f'aria-controls="device-card-popover" aria-label="Show details for {_e(d["name"])}">'
+                    '<span aria-hidden="true">⋯</span></button></div>'
+                    f'<div class="device-card-summary"><div class="sensor-value">{label}</div>'
+                    + (f'<span class="device-alert-count">{alert_cell}</span>' if show_alerts and n_alerts else "")
+                    + f'</div><div class="sensor-detail device-card-address">{address}</div>'
+                    + f'<template id="{details_id}" data-device-details>{details}</template>'
                     + '</article>')
 
         by_type = {"network": [], "system": [], "application": []}
@@ -1481,7 +1493,10 @@ class WebUxMixin:
         dev = self.manager.inv.get(name)
         if not dev:
             return feedback(self, sess, "/", "Device not found.")
-        results = monitor.run_device_checks(self.manager, dev)
+        try:
+            results = monitor.run_device_checks(self.manager, dev)
+        except ValueError as exc:
+            return feedback(self, sess, target, str(exc))
         monitor.normalize_results(self.manager, dev, results)
         self.manager.db.audit(sess["username"], "device_monitor_check", name, f"{len(results)} result(s)")
         return feedback(self, sess, target, f"{name}: {len(results)} check result(s) saved.")

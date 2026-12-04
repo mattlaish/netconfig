@@ -10,6 +10,7 @@ import math
 import time
 
 from . import topology as _topology
+from .endpoint_ports import row_port_keys
 
 _MAC = re.compile(r"^[0-9a-f]{2}(?::[0-9a-f]{2}){5}$")
 
@@ -54,7 +55,7 @@ def _neighbor_port_keys(row):
     return keys
 
 
-def correlate(db, device=None, *, inventory=None, max_age=1800, now=None):
+def correlate(db, device=None, *, inventory=None, max_age=1800, now=None, port_filters=None):
     """Return endpoint attachment records with explicit confidence/provenance.
 
     Fresh FDB observations on ports with LLDP/CDP neighbours are treated as
@@ -128,6 +129,13 @@ def correlate(db, device=None, *, inventory=None, max_age=1800, now=None):
         match = sorted(keys & nkeys)
         item["fresh"] = _fresh(row.get("ts"), now, max_age)
         item["neighbor_facing"] = bool(match)
+        filters = (port_filters or {}).get(item.get("device"), {})
+        matching_keys = row_port_keys(item) & set(filters)
+        # An exception identified by either name or index wins over trunk rules.
+        allowed = any(filters[key] == "" for key in matching_keys)
+        filtered_keys = [] if allowed else sorted(key for key in matching_keys if filters[key])
+        item["trunk_filtered"] = bool(filtered_keys)
+        item["filter_reason"] = "; ".join(sorted({filters[key] for key in filtered_keys}))
         item["downstream"] = []
         for key in match:
             item["downstream"].extend(downstream.get((item.get("device", ""), key), []))
@@ -138,7 +146,7 @@ def correlate(db, device=None, *, inventory=None, max_age=1800, now=None):
         ips = sorted(by_mac_ip.get(mac, []), key=lambda r: (r.get("ip", ""), r.get("device", "")))
         fdb = by_mac_fdb.get(mac, [])
         fresh = [r for r in fdb if r.get("fresh")]
-        direct = [r for r in fresh if not r.get("neighbor_facing")]
+        direct = [r for r in fresh if not r.get("neighbor_facing") and not r.get("trunk_filtered")]
         fresh_ip = [r for r in ips if r.get("fresh")]
         status = "UNRESOLVED"
         confidence = "NONE"
@@ -157,7 +165,7 @@ def correlate(db, device=None, *, inventory=None, max_age=1800, now=None):
 
         ipv4 = sorted({r.get("ip", "") for r in ips if r.get("address_family") == "ipv4" and r.get("ip")})
         ipv6 = sorted({r.get("ip", "") for r in ips if r.get("address_family") == "ipv6" and r.get("ip")})
-        transit = [r for r in fresh if r.get("neighbor_facing")]
+        transit = [r for r in fresh if r.get("neighbor_facing") or r.get("trunk_filtered")]
         record = {
             "mac": mac,
             "ipv4": ipv4,
@@ -183,7 +191,10 @@ def correlate(db, device=None, *, inventory=None, max_age=1800, now=None):
                     "device": r.get("device", ""), "ifdescr": r.get("ifdescr", ""),
                     "ifindex": r.get("ifindex", ""), "bridge_port": r.get("bridge_port", ""),
                     "vlan_id": r.get("vlan_id", ""), "source": r.get("source", ""),
-                    "fresh": bool(r.get("fresh")), "transit": bool(r.get("neighbor_facing")),
+                    "fresh": bool(r.get("fresh")),
+                    "transit": bool(r.get("neighbor_facing") or r.get("trunk_filtered")),
+                    "trunk_filtered": bool(r.get("trunk_filtered")),
+                    "filter_reason": r.get("filter_reason") or "",
                 } for r in fdb],
             },
         }

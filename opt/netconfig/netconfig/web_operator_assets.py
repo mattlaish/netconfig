@@ -59,6 +59,7 @@ WORKFLOW_JS = r"""
     });
     var empty=document.getElementById('devnoresults');if(empty)empty.hidden=visible>0;
     write('devices',deviceState());
+    if(detailsOwner && (detailsOwner.hidden || detailsOwner.closest('.devgroup').hidden))closeDeviceDetails(false);
     updateSelected();
   }
   function updateSelected(){
@@ -80,11 +81,122 @@ WORKFLOW_JS = r"""
     }
   }
   var grid=document.getElementById('devices-grid');
+  var detailsOwner=null, detailsTrigger=null, detailsPinned=false, detailsPopup=null;
+  var detailsOpenTimer=null, detailsCloseTimer=null, deferredDeviceRefresh=false, refreshDevices=null;
+  function positionDeviceDetails(){
+    if(!detailsOwner||!detailsPopup||detailsPopup.hidden)return;
+    var rect=detailsOwner.getBoundingClientRect(), pad=12, gap=8;
+    if(rect.bottom<0||rect.top>innerHeight){closeDeviceDetails(false);return;}
+    var size=detailsPopup.getBoundingClientRect();
+    var left=rect.left, top=rect.bottom+gap;
+    if(top+size.height>innerHeight-pad)top=rect.top-size.height-gap;
+    left=Math.max(pad,Math.min(left,innerWidth-size.width-pad));
+    top=Math.max(pad,Math.min(top,innerHeight-size.height-pad));
+    detailsPopup.style.left=left+'px';detailsPopup.style.top=top+'px';
+  }
+  function closeDeviceDetails(restoreFocus){
+    clearTimeout(detailsOpenTimer);clearTimeout(detailsCloseTimer);
+    var trigger=detailsTrigger;
+    if(trigger)trigger.setAttribute('aria-expanded','false');
+    detailsOwner=null;detailsTrigger=null;detailsPinned=false;
+    if(detailsPopup){detailsPopup.hidden=true;detailsPopup.querySelector('[data-device-popover-content]').replaceChildren();}
+    if(restoreFocus&&trigger&&trigger.isConnected)trigger.focus();
+    if(deferredDeviceRefresh){deferredDeviceRefresh=false;setTimeout(function(){if(refreshDevices)refreshDevices();},0);}
+  }
+  function ensureDeviceDetailsPopup(){
+    if(!detailsPopup){
+      detailsPopup=document.createElement('section');
+      detailsPopup.hidden=true;
+      detailsPopup.id='device-card-popover';detailsPopup.className='device-card-popover';
+      detailsPopup.setAttribute('role','dialog');detailsPopup.setAttribute('aria-label','Device details');
+      var close=document.createElement('button');
+      close.type='button';close.className='device-card-popover-close ghost';
+      close.setAttribute('aria-label','Close device details');close.textContent='×';
+      var content=document.createElement('div');content.dataset.devicePopoverContent='';
+      detailsPopup.append(close,content);document.body.append(detailsPopup);
+      close.addEventListener('click',function(){closeDeviceDetails(true);});
+      detailsPopup.addEventListener('pointerenter',function(){clearTimeout(detailsCloseTimer);});
+      detailsPopup.addEventListener('pointerleave',function(e){
+        if(detailsOwner&&e.relatedTarget&&detailsOwner.contains(e.relatedTarget))return;
+        queueDetailsClose();
+      });
+      detailsPopup.addEventListener('focusout',queueDetailsClose);
+    }
+  }
+  function openDeviceDetails(card,pinned){
+    var trigger=card.querySelector('[data-device-details-trigger]');
+    var template=card.querySelector('template[data-device-details]');
+    if(!trigger||!template)return;
+    clearTimeout(detailsOpenTimer);clearTimeout(detailsCloseTimer);
+    if(detailsOwner===card){detailsPinned=detailsPinned||pinned;return;}
+    if(detailsTrigger)detailsTrigger.setAttribute('aria-expanded','false');
+    ensureDeviceDetailsPopup();
+    detailsOwner=card;detailsTrigger=trigger;detailsPinned=!!pinned;
+    detailsPopup.querySelector('[data-device-popover-content]').replaceChildren(template.content.cloneNode(true));
+    detailsPopup.hidden=false;trigger.setAttribute('aria-expanded','true');
+    positionDeviceDetails();
+  }
+  function queueDetailsClose(){
+    clearTimeout(detailsCloseTimer);
+    detailsCloseTimer=setTimeout(function(){
+      if(detailsPinned)return;
+      if(detailsPopup&&detailsPopup.contains(document.activeElement))return;
+      if(detailsOwner&&detailsOwner.contains(document.activeElement))return;
+      closeDeviceDetails(false);
+    },220);
+  }
   if(grid){
+    ensureDeviceDetailsPopup();
     var state=read('devices',{}), box=document.getElementById('devsearch'), status=document.getElementById('devstatus');
     if(box){box.value=state.query||'';box.addEventListener('input',filterDevices);}
     if(status){status.value=state.status||'all';status.addEventListener('change',filterDevices);}
     grid.querySelectorAll('.devgroup').forEach(function(g,i){if(state.groups && state.groups[i]!==undefined)g.open=state.groups[i];});
+    grid.addEventListener('pointerover',function(e){
+      if(e.pointerType==='touch')return;
+      var card=e.target.closest('.device-card');
+      if(!card||!grid.contains(card))return;
+      if(e.relatedTarget&&card.contains(e.relatedTarget))return;
+      clearTimeout(detailsCloseTimer);clearTimeout(detailsOpenTimer);
+      if(detailsPinned)return;
+      detailsOpenTimer=setTimeout(function(){if(card.isConnected&&!card.hidden)openDeviceDetails(card,false);},160);
+    });
+    grid.addEventListener('pointerout',function(e){
+      var card=e.target.closest('.device-card');if(!card)return;
+      if(e.relatedTarget&&(card.contains(e.relatedTarget)||(detailsPopup&&detailsPopup.contains(e.relatedTarget))))return;
+      clearTimeout(detailsOpenTimer);queueDetailsClose();
+    });
+    grid.addEventListener('click',function(e){
+      var trigger=e.target.closest('[data-device-details-trigger]');
+      if(!trigger)return;
+      e.preventDefault();e.stopPropagation();
+      var card=trigger.closest('.device-card');
+      if(detailsOwner===card&&detailsPinned)closeDeviceDetails(false);else openDeviceDetails(card,true);
+    });
+    grid.addEventListener('toggle',function(e){
+      if(e.target.matches('.devgroup')&&!e.target.open&&detailsOwner&&e.target.contains(detailsOwner))closeDeviceDetails(false);
+    },true);
+    document.addEventListener('pointerdown',function(e){
+      if(detailsPopup&&!detailsPopup.hidden&&!detailsPopup.contains(e.target)&&!detailsOwner.contains(e.target))closeDeviceDetails(false);
+    });
+    document.addEventListener('keydown',function(e){
+      if(e.key==='Escape'&&detailsPopup&&!detailsPopup.hidden){
+        e.preventDefault();closeDeviceDetails(detailsPopup.contains(document.activeElement));
+      }
+      if(e.key==='Tab'&&!e.shiftKey&&e.target===detailsTrigger&&detailsPopup&&!detailsPopup.hidden){
+        var first=detailsPopup.querySelector('button,a,input,select,textarea');
+        if(first){e.preventDefault();first.focus();}
+      }else if(e.key==='Tab'&&e.shiftKey&&detailsPopup&&!detailsPopup.hidden&&e.target===detailsPopup.querySelector('button,a,input,select,textarea')){
+        e.preventDefault();if(detailsTrigger)detailsTrigger.focus();
+      }else if(e.key==='Tab'&&!e.shiftKey&&detailsPopup&&!detailsPopup.hidden){
+        var controls=detailsPopup.querySelectorAll('button,a[href],input:not([type=hidden]),select,textarea');
+        if(controls.length&&e.target===controls[controls.length-1]){
+          var next=detailsOwner&&detailsOwner.querySelector('.sensor-value');
+          e.preventDefault();closeDeviceDetails(false);if(next)next.focus();
+        }
+      }
+    });
+    window.addEventListener('resize',positionDeviceDetails);
+    window.addEventListener('scroll',positionDeviceDetails,true);
     filterDevices();
     if(state.scroll)requestAnimationFrame(function(){window.scrollTo(0,state.scroll);});
     document.addEventListener('click',function(e){
@@ -93,6 +205,7 @@ WORKFLOW_JS = r"""
         var saved=deviceState();saved.scroll=window.scrollY;write('devices',saved);
         write('device-return',location.pathname+location.search);
         if(e.target.closest('.sensor-value'))location.href=card.dataset.statusTarget;
+        else if(!e.target.closest('a,button,input,label,form,select,textarea'))location.href=card.querySelector('.device-card-link').href;
       }
     });
     grid.addEventListener('keydown',function(e){
@@ -107,8 +220,14 @@ WORKFLOW_JS = r"""
       updateSelected();
     });
     var refreshing=false;
-    async function refreshDevices(){
+    refreshDevices=async function(){
       if(refreshing||document.hidden)return;
+      if((detailsPopup&&!detailsPopup.hidden)||grid.contains(document.activeElement)){
+        deferredDeviceRefresh=true;
+        var pausedHint=document.getElementById('devices-refresh-status');
+        if(pausedHint)pausedHint.textContent='Live updates paused while you use device details or controls';
+        return;
+      }
       refreshing=true;
       var hint=document.getElementById('devices-refresh-status');
       try{
@@ -117,14 +236,18 @@ WORKFLOW_JS = r"""
         if(!res.ok)throw Error('refresh failed');
         var checked=new Set(Array.from(grid.querySelectorAll('[data-select-device]:checked')).map(function(c){return c.value;}));
         var groups=Array.from(grid.querySelectorAll('.devgroup')).map(function(g){return g.open;});
-        grid.innerHTML=await res.text();
+        var markup=await res.text();
+        if((detailsPopup&&!detailsPopup.hidden)||grid.contains(document.activeElement)){
+          deferredDeviceRefresh=true;return;
+        }
+        grid.innerHTML=markup;
         grid.querySelectorAll('[data-select-device]').forEach(function(c){c.checked=checked.has(c.value);});
         grid.querySelectorAll('.devgroup').forEach(function(g,i){if(groups[i]!==undefined)g.open=groups[i];});
         filterDevices();
         if(hint)hint.textContent='Live · updated '+new Date().toLocaleTimeString();
       }catch(e){if(hint)hint.textContent='Update failed; retrying. Last displayed results remain visible.';}
       finally{refreshing=false;}
-    }
+    };
     setInterval(refreshDevices,30000);
     document.addEventListener('visibilitychange',function(){if(!document.hidden)refreshDevices();});
   }

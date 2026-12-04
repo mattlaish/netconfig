@@ -16,7 +16,8 @@ from . import compliance as _compliance
 from .users import can as _can
 from .monitor import snmp_availability
 from .history_policy import HISTORY_SECONDS, HISTORY_HOURS
-from . import workspaces
+from . import workspaces, optional_features
+from .web_optional import WebOptionalMixin
 from .workflow import Workflow, Scripts
 from .drivers import get_driver as _get_driver
 from . import config as _config
@@ -64,7 +65,7 @@ _VAULT_THROTTLE = LoginThrottle(max_failures=3, max_delay=60)
 _VAULT_ATTEMPT_LOCK = threading.Lock()
 
 
-class Console(WebWorkflowMixin, WebUxMixin, WebFeatureControlsMixin, WebDatabaseMixin, WebSupportabilityMixin, WebMC9Mixin, WebOpsMixin, WebApiMixin, WebDependenciesMixin, WebIntegrationsMixin, http.server.BaseHTTPRequestHandler):
+class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControlsMixin, WebDatabaseMixin, WebSupportabilityMixin, WebMC9Mixin, WebOpsMixin, WebApiMixin, WebDependenciesMixin, WebIntegrationsMixin, http.server.BaseHTTPRequestHandler):
     manager = None
     tls_enabled = False
     netflow = None
@@ -754,6 +755,9 @@ class Console(WebWorkflowMixin, WebUxMixin, WebFeatureControlsMixin, WebDatabase
             "/search": lambda s: self._search_page(q, s),
             "/account": lambda s: self._account_page(s),
             "/device-import": lambda s: self._device_import_page(q, s),
+            "/device-templates": lambda s: self._templates_page(s),
+            "/sites": lambda s: self._sites_page(s),
+            "/ha-management": lambda s: self._ha_management_page(s),
             "/help": lambda s: self._help_page(s),
             "/mib": lambda s: self._mib_page(q, s),
         }
@@ -767,6 +771,19 @@ class Console(WebWorkflowMixin, WebUxMixin, WebFeatureControlsMixin, WebDatabase
         if area := workspaces.disabled_web_area(self.manager.settings, u.path):
             return self._workspace_off(area, sess)
         return h(sess)
+
+    def _monitor_schedule_panel(self):
+        st = getattr(self.manager, "monitor_schedule_status", None)
+        if not st:
+            return '<p class="muted">Checks are off or will start after the console restarts.</p>'
+        lag = float(st.get("max_lag_seconds") or 0)
+        verdict = ("Checks are paused." if not st.get("running") else
+                   "Checks are behind schedule. Increase simultaneous checks or allow a longer interval."
+                   if lag >= int(self.manager.settings.get("monitor_poll_interval") or 60) else
+                   "Checks are running.")
+        return (f'<p>{html.escape(verdict)}</p><p class="muted">'
+                f'{int(st.get("inflight") or 0)} running · {int(st.get("due") or 0)} waiting · '
+                f'{int(st.get("expired") or 0)} timed out · longest wait {lag:.1f}s</p>')
 
     def _workspace_off(self, area, sess):
         from .features import off_message
@@ -810,6 +827,9 @@ class Console(WebWorkflowMixin, WebUxMixin, WebFeatureControlsMixin, WebDatabase
             return self._send("not found", 404, "text/plain")
         handlers = {
             "/logout": lambda: self._do_logout(),
+            "/device-template-action": lambda: self._template_action(form, sess),
+            "/site-action": lambda: self._site_action(form,sess),
+            "/ha-primary-action": lambda: self._ha_primary_action(sess),
             "/unlock-vault": lambda: self._do_unlock(form, sess),
             "/collect": lambda: self._do_collect(form, sess),
             "/snmp-poll": lambda: self._do_snmp(form, sess),
@@ -823,6 +843,7 @@ class Console(WebWorkflowMixin, WebUxMixin, WebFeatureControlsMixin, WebDatabase
             "/trace-start": lambda: self._do_trace_start(form, sess),
             "/trace-stop": lambda: self._do_trace_stop(form, sess),
             "/topology-discover": lambda: self._do_topology_discover(form, sess),
+            "/endpoint-port-filter": lambda: self._do_endpoint_port_filter(form, sess),
             "/dependency-entity-save": lambda: self._do_dependency_entity_save(form, sess),
             "/dependency-edge-save": lambda: self._do_dependency_edge_save(form, sess),
             "/integration-source-save": lambda: self._do_integration_source_save(form, sess),
@@ -1540,11 +1561,27 @@ class Console(WebWorkflowMixin, WebUxMixin, WebFeatureControlsMixin, WebDatabase
                                   f'{choice.title()}</option>' for choice in workspaces.MODES)
                 fields.append(f'<label for="workspace_{area}">{label}</label>'
                               f'<select id="workspace_{area}" name="workspace_{area}">{options}</select>')
+            options = []
+            links = {"device_templates": "/device-templates", "site_collectors": "/sites",
+                     "high_availability": "/ha-management"}
+            descriptions={
+                "device_templates":"Create new devices from reviewed setup snapshots; existing devices do not inherit changes.",
+                "site_collectors":"Read-only remote TCP/UDP and HTTP/TLS checks. Assigned checks pause when this feature is off.",
+                "high_availability":"Requires PostgreSQL Core and verified shared storage. Turning this on pauses scheduled work until ready; restart participating Web services."
+            }
+            for feature, label in optional_features.LABELS.items():
+                active = optional_features.enabled(self.manager, feature)
+                options.append(f'<label><input type=checkbox name="optional_{feature}" value=1 '
+                               f'{"checked" if active else ""}> {html.escape(label)}</label>'
+                               + f'<p class="muted">{html.escape(descriptions[feature])}</p>'
+                               + (f'<a href="{links[feature]}">Manage {html.escape(label.lower())}</a>' if active else ""))
             content = f"""<div class="panel"><h2>Optional workspaces</h2>
 <p class="muted">On shows the workspace. Hidden keeps it running and shows it in navigation when action is needed. Off stops workspace operations while keeping saved records.</p>
 {form}
 {"".join(fields)}
-<button>Save workspace settings</button></form></div>"""
+<h3>Additional features</h3><p class=muted>These features start off. Off prevents new work and keeps saved settings.</p>
+{"".join(options)}
+<button>Save feature settings</button></form></div>"""
         elif section == "snmp":
             content = f"""<div class="panel"><h2>SNMP polling</h2>
 <p class="muted">Defaults for device polling and live interface history.</p>
@@ -1578,6 +1615,9 @@ class Console(WebWorkflowMixin, WebUxMixin, WebFeatureControlsMixin, WebDatabase
 <p class="muted">Background port, HTTP and TLS monitoring schedule and retention.</p>
 {form}<div class="row">{field("monitor_poll_interval","Monitor poll interval (s)","0 = off; e.g. 60 enables background polling")}
 <div><label>Monitoring history retention</label><input name=monitor_history_days value=7 readonly></div></div>
+<div class="row">{field("monitor_workers","Simultaneous checks","1–32; slow targets cannot hold every other check")}
+{field("monitor_check_deadline","Maximum check duration (s)","5–120; an unfinished check becomes Unknown")}</div>
+{self._monitor_schedule_panel()}
 <h3>Event-driven collection &amp; digest</h3>
 <div class="row"><div><label>Syslog change receiver</label><label style="color:var(--text);font-weight:400"><input type=checkbox name=syslog_enabled value=1 style="width:auto" {"checked" if s.get("syslog_enabled") else ""}> enabled (restart required)</label></div>
 {field("syslog_port","Syslog UDP port","default 5514; forward udp/514 if required")}{field("syslog_queue_size","Maximum queued Syslog messages")}{field("syslog_debounce_seconds","Minimum time between change collections (s)")}</div>
@@ -1815,7 +1855,7 @@ The client secret is stored in the vault.</p>
                         "command_timeout", "bulk_workers"),
             "snmp": ("snmp_port", "snmp_poll_interval", "snmp_history_seconds", "network_intelligence_max_age_seconds"),
             "netflow": ("netflow_port", "netflow_max_flows"),
-            "monitoring": ("monitor_poll_interval", "monitor_history_days", "syslog_port", "syslog_queue_size", "syslog_debounce_seconds", "snmp_trap_port", "snmp_trap_queue_size", "snmp_trap_repoll_debounce_seconds", "operational_event_dedup_seconds", "operational_suppression_ttl_seconds", "operational_lifecycle_interval", "operational_notification_max_attempts", "operational_notification_backoff_base_seconds", "operational_notification_backoff_max_seconds", "digest_interval", "telemetry_scheduler_interval", "diagnostic_maintenance_interval", "debug_bundle_keep", "case_export_retention_days", "protocol_trace_retention_days"),
+            "monitoring": ("monitor_poll_interval", "monitor_workers", "monitor_check_deadline", "monitor_history_days", "syslog_port", "syslog_queue_size", "syslog_debounce_seconds", "snmp_trap_port", "snmp_trap_queue_size", "snmp_trap_repoll_debounce_seconds", "operational_event_dedup_seconds", "operational_suppression_ttl_seconds", "operational_lifecycle_interval", "operational_notification_max_attempts", "operational_notification_backoff_base_seconds", "operational_notification_backoff_max_seconds", "digest_interval", "telemetry_scheduler_interval", "diagnostic_maintenance_interval", "debug_bundle_keep", "case_export_retention_days", "protocol_trace_retention_days"),
             "email": ("smtp_port",),
         }.get(section, ())
         for key in int_keys:
@@ -1834,6 +1874,8 @@ The client secret is stored in the vault.</p>
             s["record_sessions"] = bool(form.get("record_sessions"))
             s["scrub_sessions"] = bool(form.get("scrub_sessions"))
         elif section == "features":
+            for feature in optional_features.LABELS:
+                s["optional_" + feature] = bool(form.get("optional_" + feature))
             selected = {area: g(f"workspace_{area}") for area in workspaces.LABELS}
             if any(value not in workspaces.MODES for value in selected.values()):
                 return invalid("Choose On, Hidden or Off for every workspace.")
@@ -1867,6 +1909,11 @@ The client secret is stored in the vault.</p>
                     secrets.append((name, {key: value}))
         try:
             commit_settings(self.manager, s, secrets)
+            if section=="features":
+                try:
+                    optional_features.publish(self.manager,s)
+                except Exception:
+                    return invalid("Local preferences were saved, but the shared feature switches could not be updated. Restore the Core database connection and save Features again.")
         except ValueError as exc:
             return invalid(str(exc))
         self.manager.db.audit(sess["username"], "settings_save", section, "")
@@ -3117,17 +3164,28 @@ The client secret is stored in the vault.</p>
     def _topology_page(self, q, sess):
         self._send(self._page("Topology", render_topology_page(self, q, sess), sess))
 
+    def _do_endpoint_port_filter(self, form, sess):
+        from .web_endpoint_ports import save_port_filters
+        return save_port_filters(self, form, sess)
+
     def _endpoints_page(self, q, sess):
         from . import network_intelligence as _ni
+        from .endpoint_ports import visible_endpoints
+        from .web_endpoint_ports import port_filter_panel
         device = (q.get("device") or [""])[0].strip() or None
         search = (q.get("q") or [""])[0].strip()
-        rows = self.manager.endpoint_inventory(device=device, query=search)
+        show_trunk = (q.get("show_trunk") or [""])[0] == "1"
+        all_rows = self.manager.endpoint_inventory(device=device, query=search)
+        rows = visible_endpoints(all_rows, device, show_trunk=show_trunk)
+        hidden_trunks = len(all_rows) - len(visible_endpoints(all_rows, device))
         if (q.get("format") or [""])[0] == "csv":
             from .web_evidence import endpoints_csv
             return self._send(endpoints_csv(rows), 200, "text/csv; charset=utf-8",
                               headers=[("Content-Disposition", 'attachment; filename="netconfig-endpoints.csv"'),
                                        ("Cache-Control", "no-store")])
         export_params = {"format": "csv"}
+        if show_trunk:
+            export_params["show_trunk"] = "1"
         if search:
             export_params["q"] = search
         if device:
@@ -3159,8 +3217,12 @@ The client secret is stored in the vault.</p>
             direct_ports = []
             transit_ports = []
             for x in fdb_obs:
+                if x.get("trunk_filtered") and not show_trunk:
+                    continue
                 port = x.get("ifdescr") or x.get("ifindex") or x.get("bridge_port") or "?"
                 label = f'{x.get("device") or "?"}:{port}'
+                if x.get("trunk_filtered"):
+                    label += " (filtered trunk / uplink)"
                 (transit_ports if x.get("transit") else direct_ports).append(label)
             chain = []
             if ips:
@@ -3181,11 +3243,17 @@ The client secret is stored in the vault.</p>
         summary = (f'<b>{stats["total"]}</b> observed · <b>{stats["candidate"]}</b> candidate location(s) · '
                    f'<b>{stats["ambiguous"]}</b> ambiguous · <b>{stats["transit_only"]}</b> transit-only · '
                    f'<b>{stats["stale"]}</b> stale · <b>{stats["with_ipv4"]}</b> with IPv4')
-        table = "".join(body_rows) or '<tr><td colspan="7" class="muted">No endpoint matches. Poll the L3 gateway/firewall for ARP/IP-neighbor evidence and switches for FDB/MAC evidence.</td></tr>'
+        empty_message = (
+            "Matching MACs are on filtered trunk / uplink ports. Enable Show trunk MACs to review them."
+            if hidden_trunks and not show_trunk else
+            "No endpoint matches. Poll the L3 gateway/firewall for ARP/IP-neighbor evidence and switches for FDB/MAC evidence.")
+        table = "".join(body_rows) or f'<tr><td colspan="7" class="muted">{empty_message}</td></tr>'
         inner = (f'<div class="panel"><h2>Endpoint lookup</h2><p><a class="btn ghost" href="{export_url}">Export CSV</a> <span class="muted">Export matching results; one row per IP address.</span></p><p class="muted">Search an IP or MAC. NetConfig joins ARP/IP-neighbor evidence from L3 devices to FDB/MAC evidence from switches before applying the device filter, so the gateway and access switch do not need to be the same device.</p>'
-                 f'<form method=get action="/endpoints"><div class="row"><div><label>IP / MAC / switch / port</label><input name=q value="{html.escape(search)}" placeholder="e.g. 192.168.1.25"></div><div><label>Evidence device</label><select name=device>{"".join(opts)}</select></div><div style="flex:0"><label>&nbsp;</label><button>Find endpoint</button></div></div></form><p>{summary}</p>'
+                 f'<p class="muted">{hidden_trunks} trunk-only result(s) hidden by default. Collected MAC/IP data is preserved.</p>'
+                 f'<form method=get action="/endpoints"><label><input type="checkbox" name="show_trunk" value="1" {"checked" if show_trunk else ""}> Show trunk MACs</label><div class="row"><div><label>IP / MAC / switch / port</label><input name=q value="{html.escape(search)}" placeholder="e.g. 192.168.1.25"></div><div><label>Evidence device</label><select name=device>{"".join(opts)}</select></div><div style="flex:0"><label>&nbsp;</label><button>Find endpoint</button></div></div></form><p>{summary}</p>'
                  '<p class="muted">A single FDB candidate is a possible observation location, not proof of direct attachment. Known neighbor-facing ports are transit observations. Multiple candidates, outdated data and unknown locations remain explicit; an unseen downstream switch may still exist.</p></div>'
-                 f'<div class="panel"><div class="table-wrap"><table><tr><th>IP</th><th>MAC</th><th>Likely switch / port</th><th>VLAN</th><th>Result</th><th>Evidence chain</th><th>Candidates</th></tr>{table}</table></div></div>')
+                 + port_filter_panel(self, device, sess)
+                 + f'<div class="panel"><div class="table-wrap"><table><tr><th>IP</th><th>MAC</th><th>Likely switch / port</th><th>VLAN</th><th>Result</th><th>Evidence chain</th><th>Candidates</th></tr>{table}</table></div></div>')
         self._send(self._page("Endpoints", inner, sess))
 
     def _do_topology_discover(self, form, sess):
@@ -3279,6 +3347,9 @@ def serve(manager, bind="127.0.0.1", port=8778):
         except ValueError:
             _obs_event("vault_service_unlock_failed", source=master_source)
     stop = threading.Event()
+    if optional_features.enabled(manager,"high_availability"):
+        from .ha_runtime import supervisor as _ha_supervisor
+        threading.Thread(target=_ha_supervisor,args=(manager,stop),daemon=True).start()
     interval = int(manager.settings.get("snmp_poll_interval", 0) or 0)
     if interval > 0:
         threading.Thread(target=_snmp_poller, args=(manager, interval, stop),

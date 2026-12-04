@@ -56,10 +56,14 @@ DEFAULT_SETTINGS = {
     "web_tls_key": "",                # optional PEM private key for built-in TLS
     "cookie_secure": False,            # add Secure to the session cookie; enable when
                                        # the console is fronted by the WAF for TLS
+    "optional_device_templates": False,
+    "optional_site_collectors": False,
+    "optional_high_availability": False,
     "workspace_alerts": None,
     "workspace_incidents": None,
     "workspace_changes": None,
     "workspace_security_intake": None,
+    "endpoint_port_filters": None,       # per-device excluded ports and AP/server exceptions
     "bulk_workers": 5,                 # concurrent SSH sessions for bulk jobs
     "snmp_workers": 8,                 # bounded concurrent SNMP polls
     "snmp_timeout": 2.0,
@@ -128,6 +132,8 @@ DEFAULT_SETTINGS = {
     "case_export_retention_days": 0,      # 0=retain archives; metadata always remains
     "protocol_trace_retention_days": 0,   # 0=retain; only unlinked inactive traces auto-prune
     "monitor_poll_interval": 0,        # seconds; 0 = off. Background port/http/tls polling
+    "monitor_workers": 8,              # bounded isolated target checks
+    "monitor_check_deadline": 20,      # hard process deadline, including DNS
     "monitor_history_days": 7,         # how long to keep monitor history
     "smtp_enabled": False,             # send alert emails
     "smtp_host": "",

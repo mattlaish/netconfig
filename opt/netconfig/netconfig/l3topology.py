@@ -34,6 +34,12 @@ def _platform(value):
     }.get(key, key)
 
 
+def _vrf(platform, value):
+    """FortiOS calls the default routing table VRF 0."""
+    value = str(value or "default").strip().strip('"') or "default"
+    return "default" if _platform(platform) == "fortigate_fortios" and value == "0" else value
+
+
 def _clean_output(text, command):
     text = str(text or "").replace("\x00", "")
     if not text.strip():
@@ -81,7 +87,7 @@ def parse_interfaces(platform, text):
     def add(interface, address, prefix=0, vrf="default"):
         interface = str(interface or "").strip().strip('"')
         address = str(address or "").strip()
-        vrf = str(vrf or "default").strip().strip('"') or "default"
+        vrf = _vrf(platform, vrf)
         try:
             ipaddress.ip_address(address)
         except Exception:
@@ -178,7 +184,7 @@ def parse_routes(platform, text):
             prefix = str(ipaddress.ip_network(str(prefix).strip(), strict=False))
         except Exception:
             return
-        vrf = str(vrf or "default").strip().strip('"') or "default"
+        vrf = _vrf(platform, vrf)
         protocol = _route_proto(protocol)
         next_hop = str(next_hop or "").lstrip(">").strip()
         if next_hop:
@@ -268,7 +274,7 @@ def parse_routes(platform, text):
         if mv:
             vrf = mv.group(1).strip('"') or "default"
             continue
-        m = re.match(rf"^\s*([A-Za-z][A-Za-z0-9* ]{{0,8}})\s+({_PREFIX})\s+(.+)$", line)
+        m = re.match(rf"^\s*([A-Za-z][A-Za-z0-9* ]{{0,8}})\s+(?:[*>]+\s*)?({_PREFIX})\s+(.+)$", line)
         if not m:
             continue
         code, prefix, rest = m.group(1).strip(), m.group(2), m.group(3).strip()
@@ -286,9 +292,15 @@ def parse_routes(platform, text):
             add(prefix, proto, interface=(mi.group(1) if mi else ""), metric=metric, terminal=True, vrf=vrf)
             continue
         mn = re.search(rf"\bvia\s+({_IPV4})", rest, re.I)
-        mi = re.search(rf"\bvia\s+{_IPV4}(?:,\s*[^,]+)?(?:,\s*([^,\s\[]+))", rest, re.I)
+        if platform == "fortigate_fortios":
+            # FortiOS prints the interface immediately after the gateway;
+            # the next field may be route age or [distance/priority].
+            mi = re.search(rf"\bvia\s+{_IPV4},\s*([^,\[]+)", rest, re.I)
+        else:
+            mi = re.search(rf"\bvia\s+{_IPV4}(?:,\s*[^,]+)?(?:,\s*([^,\s\[]+))", rest, re.I)
         if mn:
-            add(prefix, proto, next_hop=mn.group(1), interface=(mi.group(1) if mi else ""), metric=metric, vrf=vrf)
+            interface = mi.group(1).strip().strip('"') if mi else ""
+            add(prefix, proto, next_hop=mn.group(1), interface=interface, metric=metric, vrf=vrf)
     return rows
 
 
@@ -310,7 +322,7 @@ def parse_configured_static_routes(platform, text):
                 strict=False))
         except Exception:
             return
-        vrf = str(vrf or "default").strip().strip('"') or "default"
+        vrf = _vrf(platform, vrf)
         next_hop = str(next_hop or "").strip()
         if next_hop:
             try:
@@ -337,8 +349,14 @@ def parse_configured_static_routes(platform, text):
 
         def flush():
             if current:
-                add(current.get("dst", "0.0.0.0/0"), next_hop=current.get("gateway", ""),
-                    interface=current.get("device", ""), vrf=current.get("vrf", "default"))
+                # Only enabled, fixed, forwarding routes can prove a next hop.
+                if (current.get("status", "enable") != "disable"
+                        and current.get("blackhole", "disable") != "enable"
+                        and current.get("dynamic-gateway", "disable") != "enable"):
+                    gateway = current.get("gateway", "")
+                    add(current.get("dst", "0.0.0.0/0"),
+                        next_hop="" if gateway == "0.0.0.0" else gateway,
+                        interface=current.get("device", ""), vrf=current.get("vrf", "default"))
                 current.clear()
 
         for raw in text.splitlines():
@@ -357,12 +375,14 @@ def parse_configured_static_routes(platform, text):
                 flush()
                 in_static = False
             else:
-                match = re.match(r'^set\s+(dst|gateway|device|vrf)\s+(.+)$', line, re.I)
+                match = re.match(r'^set\s+(dst|gateway|device|vrf|status|blackhole|dynamic-gateway)\s+(.+)$', line, re.I)
                 if match:
                     value = match.group(2).strip().strip('"')
                     if match.group(1).lower() == "dst":
                         parts = value.split()
-                        value = (f"{parts[0]}/{_mask_prefix(parts[1])}"
+                        # Let ip_network reject invalid masks instead of
+                        # silently interpreting them as a default route.
+                        value = (f"{parts[0]}/{parts[1]}"
                                  if len(parts) >= 2 and "/" not in parts[0] else parts[0])
                     current[match.group(1).lower()] = value
         flush()
@@ -641,6 +661,10 @@ class L3TopologyService:
         node_ids = {n["id"] for n in nodes}
         interfaces = self.interfaces()
         routes = self.routes()
+        # Existing collections may predate FortiOS VRF-0 normalization.
+        # Normalize identity for resolution without upgrading stored proof.
+        for row in interfaces + routes:
+            row["vrf"] = _vrf(devices.get(row.get("device"), {}).get("platform"), row.get("vrf"))
         ip_map = {}
         current_interfaces = []
         for row in interfaces:

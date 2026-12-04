@@ -1,3 +1,33 @@
+## Endpoint port-filter provenance — 2026-12-03 source update
+
+## Site collector transport — 2026-12-04 source
+
+Default-off optional_site_collectors. Dedicated site token, not a general API
+token. Admin-only setup issues/rotates tokens; only hashes are retained.
+HTTPS required except loopback; Authorization: Bearer <site-token>.
+
+- GET /api/v1/site-collector/assignment?site=...&instance=... returns scoped
+  TCP/UDP/HTTP/TLS jobs, generation, interval, acknowledged sequence and a
+  120-second access lease.
+- POST /api/v1/site-collector/results with the same query/header accepts JSON:
+  generation, samples (maximum 200), dropped. A sample contains increasing seq,
+  assigned key, observed_at and one/two validated result rows.
+- The supplied agent sends maximum 50 samples / about 90 KB per request.
+  Sequence acknowledgements prevent duplicate saved history. Old generations,
+  foreign installation identities and unassigned jobs cannot alter other devices.
+  Stale replay is history only; expired detailed history is not reintroduced.
+- Off refuses setup/intake. Ownership remains paused until explicitly released.
+  This grants no arbitrary commands, SSH/SNMP credentials or general API scopes.
+
+GET /api/v1/endpoints retains all saved observations. Trunk/uplink observations
+are excluded from candidate locations and retained in transit_observations.
+evidence_chain.fdb_candidates adds trunk_filtered (boolean) and filter_reason
+(string). A MAC can therefore be transit on Core and candidate on Edge.
+direct_connection_proven remains false. Web Show trunk MACs is a visibility
+option, not an API data-deletion mode. Admin port rules are edited in
+Endpoints > select evidence device > Port filtering with normal session/CSRF
+protection. This source change is newer than the delivered 67.16 RPM.
+
 ## R60 lifecycle management surface
 
 ## Operator-facing wording refresh — 2026-10-17
@@ -33,7 +63,7 @@ All new console POST routes use session authentication, existing role checks and
 Console routes added: `POST /user-access`, `/protocol-delete`, `/protocol-inspect`, `/debug-verify`, `/debug-cleanup`, `/trace-start`, `/trace-stop`; `GET /traces` lists/details existing trace sessions. Existing `POST /debug-create` now accepts `mode=full|device`, `device` and optional `require_signature=1`. Existing `POST /settings-save` accepts `section=evidence`. These remain browser-session routes, not new bearer-token API endpoints.
 
 <!-- documentation-sync: 2026-11-05 -->
-> **Canonical project state — 2026-11-12:** **CURRENT IMPLEMENTATION BASELINE** = **Release 67.14 / Devices and Traffic Console Corrective RPM** (`2.0.0-67.14`, `IMPLEMENTED_TESTING_DEFERRED`). Release 67.14 adds Devices monitoring cards, Traffic auto-refresh and destination lookup, and consistent sign-in and footer package versions. Release 67.13 distinguishes configured static route intent from dynamic and route-table-only observations while preserving Release 67.12 shared-subnet next-hop display, Release 67.11 layered topology and operator UI corrections, Release 67.10 evidence-first topology, Release 67.9 grouped SNMP trends, Release 67.8 Enable credential precedence and Release 67.7 isolated legacy `ssh-rsa`/SHA-1 verification. Existing state is preserved across upgrade. **MC-11 Topology-Aware Change Planning** remains the final feature slice; **NI-7 L3/VRF Path & Route Dependency Intelligence** and schema `mc11-topology-change-planning-1` remain. **Do not create MC-12.** Offline verification does not replace live Cisco/AlmaLinux qualification. All twelve LIVE_RC gates and an explicit R68 decision remain required. Git stays user-managed.
+> **Canonical project state — 2026-12-02:** **CURRENT IMPLEMENTATION BASELINE** = **Release 67.16 / Compact Devices and Combined Topology Corrective RPM** (`2.0.0-67.16`, `IMPLEMENTED_TESTING_DEFERRED`). Release 67.16 packages compact device cards, connected networks in Combined device details, always-visible resolved Combined next-hop lines and FortiGate VRF/static-route parser repairs. It preserves Release 67.15 seven-day detail / thirty UTC+8-calendar-day daily monitoring history and prior security, Traffic and workflow repairs. **MC-11 Topology-Aware Change Planning** remains the final feature slice; **NI-7 L3/VRF Path & Route Dependency Intelligence** and schema `mc11-topology-change-planning-1` remain. **Do not create MC-12.** Offline artifact checks do not replace live AlmaLinux/device qualification or promote production status. Git stays user-managed.
 
 > **Document applicability:** this document is maintained against [ROADMAP.md](ROADMAP.md) and [AI_HANDOFF.md](AI_HANDOFF.md). Older release-numbered sections, test counts, fingerprints and Current/Next pointers below are historical unless explicitly restated in this 2026-10-13 update.
 

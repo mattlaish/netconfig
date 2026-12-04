@@ -270,7 +270,7 @@ def test_topology_web_defaults_to_observed_and_requires_opt_in_for_fdb_paths(tmp
         response = conn.getresponse(); combined = response.read().decode(); conn.close()
         combined_canvas = combined.split('<svg id="topology-canvas"', 1)[1].split('</svg>', 1)[0]
         assert response.status == 200 and 'topology-edge reachability' not in combined_canvas
-        assert "netconfig-topology-layout-v2-combined" in combined
+        assert "netconfig-topology-layout-v3-combined" in combined
         assert "Show inferred FDB paths" in combined
 
         conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)

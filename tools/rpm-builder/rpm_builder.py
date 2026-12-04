@@ -17,8 +17,7 @@ from pathlib import Path, PurePosixPath
 import re
 import stat
 import struct
-import sys
-from typing import Iterable, Sequence
+from collections.abc import Sequence
 
 RPM_HEADER_MAGIC = b"\x8e\xad\xe8\x01"
 TYPE_INT16 = 3
@@ -156,7 +155,7 @@ def _header_bytes(entries: dict[int, HeaderEntry], region_tag: int) -> bytes:
 
 
 def _lead(name: str, full_version: str) -> bytes:
-    nv = f"{name}-{full_version}".encode("utf-8")[:65]
+    nv = f"{name}-{full_version}".encode()[:65]
     nv += b"\0" * (66 - len(nv))
     # RPM lead: magic, v3.0, binary package, i386 archnum placeholder,
     # 66-byte name, Linux osnum, header-style signature type, reserved.
@@ -172,7 +171,7 @@ def _pad4(data: bytearray) -> None:
     data.extend(b"\0" * ((4 - len(data) % 4) % 4))
 
 
-def _cpio_newc(entries: Sequence["PackageFile"], build_time: int) -> bytes:
+def _cpio_newc(entries: Sequence[PackageFile], build_time: int) -> bytes:
     out = bytearray()
     ino = 1
     for item in list(entries) + [PackageFile("TRAILER!!!", b"", 0, "root", "root", 0, False)]:
@@ -259,7 +258,7 @@ def collect_netconfig_payload(repo_root: Path, package_version: str) -> list[Pac
     add_file("/etc/default/netconfig", repo_root / "etc/default/netconfig", 0o640, "root", "netconfig", RPMFILE_CONFIG | RPMFILE_NOREPLACE)
     add_file("/etc/profile.d/netconfig.sh", repo_root / "etc/profile.d/netconfig.sh", 0o644)
     add_dir("/opt/netconfig", 0o755)
-    for name in ("CREDENTIALS.md", "INSTALL.md", "README.md", "WEBGUI.md"):
+    for name in ("CREDENTIALS.md", "INSTALL.md", "README.md", "WEBGUI.md", "OPTIONAL_FEATURES.md"):
         add_file(f"/opt/netconfig/{name}", repo_root / "opt/netconfig" / name, 0o644)
 
     pkg_root = repo_root / "opt/netconfig/netconfig"
@@ -287,7 +286,7 @@ def collect_netconfig_payload(repo_root: Path, package_version: str) -> list[Pac
     add_dir("/usr/libexec/netconfig", 0o755)
     add_file("/usr/libexec/netconfig/bootstrap-postgres-core",
              repo_root / "packaging/bootstrap-postgres-core.sh", 0o755, normalize_lf=True)
-    for name in ("netconfig-backup.service", "netconfig-backup.timer", "netconfig-web.service"):
+    for name in ("netconfig-backup.service", "netconfig-backup.timer", "netconfig-web.service", "netconfig-site.service"):
         add_file(f"/usr/lib/systemd/system/{name}", repo_root / "usr/lib/systemd/system" / name, 0o644, normalize_lf=True)
     add_dir("/var/lib/netconfig", 0o700, "netconfig", "netconfig")
     items.sort(key=lambda x: x.path)
@@ -319,13 +318,13 @@ POSTIN = '''if [ "$1" -eq 1 ] && [ -x /usr/bin/systemctl ]; then
 fi
 exit 0'''
 PREUN = '''if [ "$1" -eq 0 ] && [ -x /usr/bin/systemctl ]; then
-  /usr/bin/systemctl --no-reload disable --now netconfig-web.service netconfig-backup.timer >/dev/null 2>&1 || :
+  /usr/bin/systemctl --no-reload disable --now netconfig-web.service netconfig-backup.timer netconfig-site.service >/dev/null 2>&1 || :
 fi
 exit 0'''
 POSTUN = '''if [ -x /usr/bin/systemctl ]; then
   /usr/bin/systemctl daemon-reload >/dev/null 2>&1 || :
   if [ "$1" -ge 1 ]; then
-    /usr/bin/systemctl try-restart netconfig-web.service >/dev/null 2>&1 || :
+    /usr/bin/systemctl try-restart netconfig-web.service netconfig-site.service >/dev/null 2>&1 || :
   fi
 fi
 exit 0'''

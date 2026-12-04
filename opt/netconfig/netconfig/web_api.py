@@ -29,6 +29,8 @@ class WebApiMixin:
                    "application/json; charset=utf-8", [("Cache-Control", "no-store")])
 
     def _handle_api_post(self, path, form):
+        if self._site_api(path,urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query),form):
+            return True
         token = self._api_token()
         if not token:
             self._api_json({"error": "invalid_or_missing_bearer_token"}, 401); return True
@@ -937,6 +939,8 @@ class WebApiMixin:
         return False
 
     def _handle_api_get(self, path, query=None):
+        if self._site_api(path,query or {}):
+            return True
         query = query or {}
         token = self._api_token()
         if not token:

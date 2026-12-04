@@ -1,0 +1,30 @@
+[Unit]
+Description=NetConfig read-only site service checks
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/netconfig/site-agent.json
+
+[Service]
+Type=simple
+User=netconfig
+Group=netconfig
+Environment=PYTHONPATH=/opt/netconfig
+Environment=PYTHONDONTWRITEBYTECODE=1
+WorkingDirectory=/opt/netconfig
+ExecStart=/usr/bin/python3.12 -B -m netconfig.site_agent --config /etc/netconfig/site-agent.json --spool /var/lib/netconfig-site/spool.db
+Restart=on-failure
+RestartSec=15
+StateDirectory=netconfig-site
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ReadWritePaths=/var/lib/netconfig-site
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

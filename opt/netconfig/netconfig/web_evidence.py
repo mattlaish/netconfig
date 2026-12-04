@@ -8,6 +8,7 @@ import urllib.parse
 
 from .users import can
 from .network_intelligence import normalize_mac, _port_keys
+from .endpoint_ports import trunk_observation
 
 
 def e(value):
@@ -46,6 +47,8 @@ def endpoints_csv(endpoints):
             label = f'{observation.get("device") or "?"}: {observed_port}'
             if observation.get("vlan_id"):
                 label += f' (VLAN {observation["vlan_id"]})'
+            if observation.get("trunk_filtered"):
+                label += " [trunk/uplink]"
             group = ("outdated" if not observation.get("fresh")
                      else "transit" if observation.get("transit") else "candidate")
             groups[group].add(label)
@@ -70,6 +73,8 @@ def mac_observation(endpoint, device, entry):
     fresh = [r for r in matches if r.get("fresh")]
     if not fresh:
         return "Outdated observation"
+    if any(r.get("trunk_filtered") for r in fresh):
+        return "Filtered trunk / uplink observation"
     if any(r.get("transit") for r in fresh):
         return "Forwarded via known neighbor"
     if endpoint.get("status") == "AMBIGUOUS":
@@ -83,20 +88,33 @@ def mac_port_section(handler, dev):
     arp = m.db.get_arp(dev["name"])
     endpoints = {r["mac"]: r for r in m.endpoint_inventory(device=dev["name"])}
     arp_by_mac = {normalize_mac(a["mac"]): a["ip"] for a in arp}
+    request = urllib.parse.urlsplit(handler.path)
+    query = urllib.parse.parse_qs(request.query)
+    show_trunk = (query.get("show_trunk") or [""])[0] == "1"
+    query["show_trunk"] = ["0" if show_trunk else "1"]
+    toggle = request.path + "?" + urllib.parse.urlencode(query, doseq=True)
+    if request.path == "/device":
+        toggle += "#tab-addresses"
     rows = []
+    hidden = 0
     for entry in macs:
         mac = normalize_mac(entry["mac"])
         endpoint = endpoints.get(mac, {})
+        if trunk_observation(endpoint, dev["name"], entry) and not show_trunk:
+            hidden += 1
+            continue
         ips = list(endpoint.get("ipv4") or []) + list(endpoint.get("ipv6") or [])
         ip = ", ".join(ips) or arp_by_mac.get(mac, "")
         port = entry.get("ifdescr") or (f'if{entry["ifindex"]}' if entry.get("ifindex") else entry.get("port"))
         kind = mac_observation(endpoint, dev["name"], entry)
         rows.append(f'<tr><td><code>{e(entry["mac"])}</code></td><td>{e(port)}</td><td>{e(ip)}</td><td>{e(kind)}</td></tr>')
     table = ('<div class="table-wrap"><table><tr><th>MAC address</th><th>Observed port</th><th>IP (ARP / neighbor evidence)</th><th>Location evidence</th></tr>'
-             + ''.join(rows) + '</table></div>') if rows else '<p class="muted">No forwarding entries collected. Poll this network device over SNMP to collect its MAC table.</p>'
+             + ''.join(rows) + '</table></div>') if rows else ('<p class="muted">All collected entries are on filtered trunk / uplink ports.</p>' if hidden else '<p class="muted">No forwarding entries collected. Poll this network device over SNMP to collect its MAC table.</p>')
     return ('<div class="panel"><h2>MAC address → port</h2><p class="muted">'
             + str(len(macs)) + ' learned MAC entries. A forwarding table shows where a MAC was observed, not whether the endpoint is physically plugged into that port. '
             'An unmanaged switch or bridge may be hidden downstream. Neighbor-facing observations are shown separately; no direct connection is asserted.</p>'
+            + f'<p>{hidden} trunk / uplink observation(s) hidden. <a href="{e(toggle)}">{"Hide trunk MACs" if show_trunk else "Show trunk MACs"}</a> · '
+            + '<a href="/endpoints?' + e(urllib.parse.urlencode({"device": dev["name"]})) + '">Port filtering settings</a></p>'
             + table + '<p><a href="/endpoints?' + e(urllib.parse.urlencode({"device": dev["name"]})) + '">Review all location candidates and evidence</a></p></div>')
 
 
