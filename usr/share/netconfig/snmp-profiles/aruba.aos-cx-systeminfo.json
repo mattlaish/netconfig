@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "id": "aruba.aos-cx-systeminfo",
+  "version": "1.0.0",
+  "vendor": "HPE Aruba",
+  "product": "AOS-CX wired switch reported system utilization",
+  "match": {
+    "sysobject_prefixes": [
+      "1.3.6.1.4.1.47196.4.1.1.1"
+    ]
+  },
+  "collection_prefixes": [
+    "1.3.6.1.4.1.47196.4.1.1.3.22.1.0.1.1"
+  ],
+  "collections": [
+    {
+      "id": "cpu",
+      "root": "1.3.6.1.4.1.47196.4.1.1.3.22.1.0.1.1.3",
+      "max_values": 32
+    },
+    {
+      "id": "memory",
+      "root": "1.3.6.1.4.1.47196.4.1.1.3.22.1.0.1.1.4",
+      "max_values": 32
+    },
+    {
+      "id": "cpu_one_minute",
+      "root": "1.3.6.1.4.1.47196.4.1.1.3.22.1.0.1.1.10",
+      "max_values": 32
+    },
+    {
+      "id": "cpu_five_minutes",
+      "root": "1.3.6.1.4.1.47196.4.1.1.3.22.1.0.1.1.11",
+      "max_values": 32
+    }
+  ],
+  "tables": [
+    {
+      "id": "systeminfo",
+      "index_type": "displaystring_pair",
+      "columns": {
+        "cpu": "1.3.6.1.4.1.47196.4.1.1.3.22.1.0.1.1.3",
+        "memory": "1.3.6.1.4.1.47196.4.1.1.3.22.1.0.1.1.4",
+        "cpu_one_minute": "1.3.6.1.4.1.47196.4.1.1.3.22.1.0.1.1.10",
+        "cpu_five_minutes": "1.3.6.1.4.1.47196.4.1.1.3.22.1.0.1.1.11"
+      },
+      "sensors": [
+        {
+          "sensor_type": "vendor.aruba.cx_cpu",
+          "resource": "module-{index}",
+          "value_from": "cpu",
+          "unit": "%",
+          "status": "UNKNOWN",
+          "numeric": {
+            "minimum": 0,
+            "maximum": 100,
+            "integer": true
+          },
+          "required_fields": [
+            "cpu"
+          ],
+          "message": "Reported AOS-CX module utilization; no hardware forwarding authority"
+        },
+        {
+          "sensor_type": "vendor.aruba.cx_memory",
+          "resource": "module-{index}",
+          "value_from": "memory",
+          "unit": "%",
+          "status": "UNKNOWN",
+          "numeric": {
+            "minimum": 0,
+            "maximum": 100,
+            "integer": true
+          },
+          "required_fields": [
+            "memory"
+          ],
+          "message": "Reported AOS-CX module utilization; no hardware forwarding authority"
+        },
+        {
+          "sensor_type": "vendor.aruba.cx_cpu_one_minute",
+          "resource": "module-{index}",
+          "value_from": "cpu_one_minute",
+          "unit": "%",
+          "status": "UNKNOWN",
+          "numeric": {
+            "minimum": 0,
+            "maximum": 100,
+            "integer": true
+          },
+          "required_fields": [
+            "cpu_one_minute"
+          ],
+          "message": "Reported AOS-CX module utilization; no hardware forwarding authority"
+        },
+        {
+          "sensor_type": "vendor.aruba.cx_cpu_five_minutes",
+          "resource": "module-{index}",
+          "value_from": "cpu_five_minutes",
+          "unit": "%",
+          "status": "UNKNOWN",
+          "numeric": {
+            "minimum": 0,
+            "maximum": 100,
+            "integer": true
+          },
+          "required_fields": [
+            "cpu_five_minutes"
+          ],
+          "message": "Reported AOS-CX module utilization; no hardware forwarding authority"
+        }
+      ]
+    }
+  ]
+}

@@ -56,8 +56,13 @@ DEFAULT_SETTINGS = {
     "web_tls_key": "",                # optional PEM private key for built-in TLS
     "cookie_secure": False,            # add Secure to the session cookie; enable when
                                        # the console is fronted by the WAF for TLS
+    "optional_icmp_checks": False,
     "optional_device_templates": False,
+    "optional_policy_inheritance": False,
+    "optional_availability_reports": False,
+    "optional_discovery_enrollment": False,
     "optional_site_collectors": False,
+    "optional_site_snmp": False,
     "optional_high_availability": False,
     "workspace_alerts": None,
     "workspace_incidents": None,
@@ -116,6 +121,9 @@ DEFAULT_SETTINGS = {
     "snmp_trap_repoll_debounce_seconds": 30,
     "operational_event_dedup_seconds": 30,
     "operational_suppression_ttl_seconds": 300,
+    "interface_flap_window_seconds": 300,  # 0 disables summary
+    "interface_flap_min_transitions": 4,
+    "interface_flap_notification_delay_seconds": 0,  # opt-in unsent short-cycle coalescing
     "operational_impact_max_depth": 16,
     "operational_alert_min_severity": "WARNING", # NI-4 minimum severity promoted to alert lifecycle
     "operational_notifications_enabled": False, # enqueue/send NI-4 alert/report SMTP notifications
@@ -162,6 +170,8 @@ def load_settings(paths):
 
 
 def save_settings(paths, settings):
+    from .r8_hold import require_unheld
+    require_unheld()
     settings = enforce_settings(dict(settings))
     tmp = paths.settings_file + ".tmp"
     with open(tmp, "w") as f:

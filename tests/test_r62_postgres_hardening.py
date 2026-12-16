@@ -239,3 +239,23 @@ def test_r62_does_not_create_mc12_or_expand_change_execution_authority():
     assert "do not create mc-12" in roadmap
     planning = (ROOT / "opt/netconfig/netconfig/change_planning.py").read_text().lower()
     assert "network_write\": false" in planning or '"network_write": false' in planning
+
+
+def test_site_snmp_transaction_connection_loss_never_replays_or_escapes():
+    broken=Raw('08006','UPDATE'); fresh=Raw(); recovered=[]
+    def reconnect():
+        recovered.append(True)
+        return fresh
+    conn=PostgresConn(broken,reconnect=reconnect)
+    with pytest.raises(PostgresConnectionLost):
+        with conn.transaction():
+            conn.execute('SELECT 1 AS ok')
+            with pytest.raises(PostgresConnectionLost):
+                with conn.transaction():
+                    conn.execute('UPDATE devices SET enabled=0')
+            assert not recovered
+            with pytest.raises(PostgresConnectionLost):
+                conn.execute('SELECT 1 AS ok')
+    assert recovered==[True] and not fresh.calls
+    assert conn.execute('SELECT 1 AS ok').fetchone()['ok']==1
+    assert len(fresh.calls)==1

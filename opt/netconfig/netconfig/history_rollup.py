@@ -22,10 +22,12 @@ CREATE INDEX IF NOT EXISTS idx_history_daily_subject ON history_daily(kind,subje
 """
 # Identity and numeric columns only; arbitrary messages/config/payloads are excluded.
 SPECS = {
+    "sensor_channel_samples": ("observed_at", ("sensor_key","schema_key","device","sensor_type","resource","observer"), (), "status"),
     "sensor_observations": ("observed_at", ("sensor_key","sensor_type","device","resource","unit"), ("value",), "status"),
     "sensor_transitions": ("observed_at", ("sensor_key","sensor_type","device","resource"), (), "new_status"),
     "interface_samples": ("ts", ("device","ifindex"), ("in_bps","out_bps"), ""),
     "monitor_results": ("ts", ("device","kind","target"), ("value",), "status"),
+    "ping_observer_samples": ("observed_at", ("site","generation","grant_id","sensor_id","device"), (), "status"),
     "telemetry_samples": ("observed_ts", ("subscription_id","device","path"), (), ""),
     "telemetry_points": ("observed_ts", ("subscription_id","device","path","value_path"), ("numeric_value",), ""),
     "netconfig_if_history": ("ts", ("device","ifindex"), ("in_bps","out_bps"), ""),
@@ -72,8 +74,15 @@ def add_row(stats, row, spec):
     if status:
         label = str(row.get(status) or "UNKNOWN")
         stats["statuses"][label] = stats["statuses"].get(label,0) + 1
-    for name in numbers:
-        raw = row.get(name)
+    channel_values = {}
+    if "schema_key" in row or "grant_id" in row:
+        channel_values = json.loads(row["payload"]).get("values", {})
+    for name in (*numbers, *("channel:" + key for key in channel_values)):
+        raw = channel_values.get(name[8:]) if name.startswith("channel:") else row.get(name)
+        # Channel JSON distinguishes numeric values from booleans and text
+        # lookups. Never turn True or a numeric-looking label into a measurement.
+        if name.startswith("channel:") and (isinstance(raw, bool) or not isinstance(raw, (int, float))):
+            continue
         if name == "value" and str(row.get("sensor_type","")).endswith(".vpn_tunnel") and text in {"up","down"}:
             raw = 1.0 if text == "up" else 0.0
         try:
@@ -153,6 +162,13 @@ def retire_batch(conn, kind, *, now=None, limit=1000, dialect="sqlite", before=N
                      f"ORDER BY {stamp} LIMIT ?" + (" FOR UPDATE" if pg else ""),
                      (min(now-HISTORY_SECONDS,float(before)) if before is not None else now-HISTORY_SECONDS,limit),dialect)
     rows = [mapping(cursor,r) for r in cursor.fetchall()]
+    if not rows:
+        return 0
+    if kind == "sensor_channel_samples":
+        from .availability_daily import preserve_before_retire
+        rows=preserve_before_retire(conn,conn,rows,now=now,dialect=dialect)
+        from .site_availability_archive import preserve_before_retire as preserve_site
+        rows=preserve_site(conn,conn,rows,now=now,dialect=dialect)
     if not rows:
         return 0
     summarize_rows(conn,kind,rows,now=now,dialect=dialect)

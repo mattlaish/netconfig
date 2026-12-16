@@ -1,0 +1,167 @@
+"""Original Group 3 native contracts, only in the existing disposable PG tier."""
+import copy
+import multiprocessing as mp
+import os
+import time
+from types import SimpleNamespace
+
+import pytest
+from test_postgres_core_live import isolated_schema, _db_in_schema  # noqa: F401
+
+pytestmark = pytest.mark.skipif(os.environ.get('NETCONFIG_INTEGRATION')!='1',reason='explicit existing disposable PostgreSQL integration tier required')
+
+
+def _compete(params,schema,stamp,row,barrier,queue):
+    import psycopg
+    from psycopg.rows import dict_row
+    from netconfig.postgres_core import PostgresConn
+    from netconfig.db import Database
+    from netconfig.cloud_read_adapter import reserve_budget,BudgetExhausted
+    from netconfig.notification_receipts import claim_legacy
+    raw=psycopg.connect(**params,options=f'-c search_path={schema}',autocommit=True,row_factory=dict_row)
+    db=object.__new__(Database);db.conn=PostgresConn(raw)
+    try:
+        raw.execute("SET statement_timeout='5s'")
+        barrier.wait(timeout=10)
+        try:reserve_budget(db.conn,['azure','microsoft_identity'],stamp)
+        except BudgetExhausted:budget='deferred'
+        else:budget='admitted'
+        admitted,_=claim_legacy(SimpleNamespace(db=db,manager=SimpleNamespace(settings={})),row,stamp)
+        queue.put((budget,bool(admitted)))
+    finally:raw.close()
+
+
+def test_two_native_processes_budget_and_legacy_smtp_claim(isolated_schema):
+    params,schema=isolated_schema;db=_db_in_schema(params,schema);stamp=time.time()
+    ctx=mp.get_context('spawn');barrier=ctx.Barrier(2);queue=ctx.Queue()
+    row=db.enqueue_notification('REPORT',stamp,report_run_id=1)
+    children=[ctx.Process(target=_compete,args=(params,schema,stamp,row,barrier,queue)) for _ in range(2)]
+    try:
+        for p in children:p.start()
+        results=[queue.get(timeout=20) for _ in children]
+        assert sorted(r[0] for r in results)==['admitted','deferred']
+        assert sum(r[1] for r in results)==1
+        for p in children:p.join(5);assert p.exitcode==0
+        assert db.due_notifications(stamp+1)==[]
+        from netconfig.notification_receipts import LEGACY_ADMITTED
+        assert db.list_notifications()[0]['last_error']==LEGACY_ADMITTED
+        # DB-only FIFO and exact distributed claim on two real connections.
+        from test_problem3_shared_authority import _fifo
+        db.conn.execute('DELETE FROM cloud_read_budget')
+        _fifo(db.conn, stamp+100)
+        peer=_db_in_schema(params,schema)
+        try:
+            task=db.enqueue_distributed_task('problem3-native','fixture','{}',stamp)
+            claim=db.claim_distributed_task('problem3-native','a',stamp,5,instance_id='a1')
+            assert claim['id']==task['id'] and claim['claim_token'] and claim['claim_generation']==1
+            assert peer.claim_distributed_task('problem3-native','b',stamp,5) is None
+            renewed=db.renew_distributed_task(task['id'],'a',claim['claim_token'],claim['claim_generation'],stamp+1,5)
+            assert renewed['lease_until']>=stamp+6
+            assert peer.acquire_monitor_device('fixture-device') is not None
+            assert db.acquire_monitor_device('fixture-device') is None
+            recovered=peer.recover_expired_distributed_tasks(stamp+7)
+            assert any(r['id']==task['id'] and r['state']=='RECOVERY_REQUIRED' for r in recovered)
+            with pytest.raises(ValueError):db.finish_distributed_task(task['id'],'a',stamp+7,claim_token=claim['claim_token'],claim_generation=claim['claim_generation'])
+        finally:peer.close()
+    finally:
+        for p in children:
+            if p.is_alive():p.terminate();p.join(3)
+        queue.close();db.close()
+
+
+def test_native_central_current_raw_and_rollback(isolated_schema,tmp_path,monkeypatch):
+    from netconfig.manager import Manager
+    from netconfig import monitor
+    from test_web_ux import _device
+    params,schema=isolated_schema
+    monkeypatch.setattr('netconfig.postgres_core.build_core_database',lambda *a,**k:_db_in_schema(params,schema))
+    monkeypatch.setenv('NETCONFIG_NODE_ID','group3-contract-fixture')
+    m=Manager(str(tmp_path/'home'))
+    try:
+        _device(m,'app','192.0.2.1',device_type='system',monitor_ports='tcp/25')
+        dev=m.inv.get('app');stamp=time.time()-5
+        row=dict(kind='port',target='tcp/25',status='open',value=1,observed_at=stamp)
+        monitor.persist_results(m,dev,[row]);assert row['sample_disposition']=='saved'
+        before=m.db.latest_monitor_results('app',[('port','tcp/25')])[('port','tcp/25')]
+        assert before['quality']=='valid' and before['sample_id']
+        assert monitor.persist_results(m,dev,[copy.deepcopy(row)])==[]
+        with pytest.raises(ValueError):monitor.persist_results(m,dev,[dict(row,status='closed')])
+        original=m.sensors.upsert
+        def fail(*a,**kw):original(*a,**kw);raise RuntimeError('projection failure')
+        monkeypatch.setattr(m.sensors,'upsert',fail)
+        with pytest.raises(RuntimeError,match='projection failure'):
+            monitor.persist_results(m,dev,[dict(kind='port',target='tcp/25',status='closed',value=None,observed_at=stamp+1)])
+        assert m.db.latest_monitor_results('app',[('port','tcp/25')])[('port','tcp/25')]==before
+        assert m.db.conn.execute('SELECT COUNT(*) AS n FROM monitor_results').fetchone()['n']==1
+        # Restore fixture fault injection before the internal adapter storage path.
+        monkeypatch.setattr(m.sensors,'upsert',original)
+        from netconfig import monitor_persistence as persistence
+        from test_parity04_dns_system_resolver import setup,result
+        setup(m); dnsdev=m.inv.get('dns-test'); dnsrow=result(t=time.time()-5)
+        with pytest.raises(ValueError,match='local SQLite'):monitor.persist_results(m,dnsdev,[copy.deepcopy(dnsrow)])
+        persistence._persist_storage(m,dnsdev,[dnsrow])
+        assert dnsrow['sample_disposition']=='saved'
+        assert persistence._persist_storage(m,dnsdev,[copy.deepcopy(dnsrow)])==[]
+        assert m.db.latest_monitor_results('dns-test',[('dns','dns/a')])[('dns','dns/a')]['status']=='match'
+        assert m.channels.for_device('dns-test','application.dns_answer','dns/a')['values']['availability']=='up'
+        from netconfig import service_channels
+        assert service_channels.current(m,'dns-test','application.dns_answer','dns/a')['state']=='unknown'
+    finally:m.close()
+
+
+def test_native_migration_non_id_sequence_and_overflow(isolated_schema,tmp_path):
+    from netconfig.db import Database
+    from netconfig.postgres_core import migrate_sqlite_to_postgres
+    path=str(tmp_path/'source.db');source=Database(path)
+    try:
+        source.conn.execute("INSERT INTO notification_policy_revisions(revision,seed_digest,body,body_digest,actor,created_ts) VALUES(99,'s','{}','b','fixture',1)")
+        source.conn.execute('DELETE FROM notification_policy_revisions')
+        source.conn.execute("INSERT INTO cloud_budget_waiters(seq,job_id,buckets,first_ts,expires_ts) VALUES(87,'j','[]',1,2)")
+        source.conn.execute('DELETE FROM cloud_budget_waiters')
+        source.conn.execute('INSERT INTO monitor_receipt_overflow VALUES(1,1,2,3)');source.conn.commit()
+    finally:source.close()
+    db=_db_in_schema(*isolated_schema)
+    try:
+        result=migrate_sqlite_to_postgres(path,db)
+        assert result['tables']['monitor_receipt_overflow']==1
+        assert db.conn.execute('SELECT omitted FROM monitor_receipt_overflow').fetchone()['omitted']==3
+        revision=db.conn.execute("INSERT INTO notification_policy_revisions(seed_digest,body,body_digest,actor,created_ts) VALUES('s','{}','b','fixture',1)").lastrowid
+        seq=db.conn.execute("INSERT INTO cloud_budget_waiters(job_id,buckets,first_ts,expires_ts) VALUES('j','[]',1,2)").lastrowid
+        assert revision>99 and seq>87
+    finally:db.close()
+
+
+def test_native_legacy_delivery_interrupted_after_admission(isolated_schema,tmp_path,monkeypatch):
+    from netconfig.manager import Manager
+    from netconfig import mailer, notification_receipts as receipts
+    params,schema=isolated_schema
+    monkeypatch.setattr('netconfig.postgres_core.build_core_database',lambda *a,**k:_db_in_schema(params,schema))
+    monkeypatch.setenv('NETCONFIG_NODE_ID','group3-smtp-fixture')
+    m=Manager(str(tmp_path/'home'))
+    try:
+        now=time.time();m.settings['operational_notifications_enabled']=True
+        # No real SMTP submission; check admission is committed before the fake transport.
+        report=m.db.create_report_run(None,now,now,'DONE',now-60,now,'{}')
+        row=m.db.enqueue_notification('REPORT',now,report_run_id=report['id'])
+        m.db.set_report_delivery(report['id'],row['id'])
+        monkeypatch.setattr(mailer,'resolve_auth',lambda _:('fixture',None))
+        calls=[]
+        def transport(*a,**kw):
+            assert m.db.conn._transaction_depth==0
+            assert m.db.due_notifications(now+1)==[]
+            calls.append(True);return True,''
+        monkeypatch.setattr(mailer,'send_mail',transport)
+        def interrupted(*a,**kw):raise RuntimeError('completion interrupted')
+        monkeypatch.setattr(receipts,'complete_legacy',interrupted)
+        with pytest.raises(RuntimeError,match='completion interrupted'):m.alert_lifecycle.process_notifications(now+1)
+        assert m.alert_lifecycle.process_notifications(now+2)==[] and calls==[True]
+        assert m.db.list_notifications()[0]['last_error']==receipts.LEGACY_ADMITTED
+        from netconfig import notification_policy as policy
+        from test_problem3_shared_authority import _policy_config
+        raw,settings=_policy_config(monkeypatch)
+        m.settings.update(settings)
+        body,stamp,*_=policy._review_storage(m,raw)
+        with pytest.raises(ValueError,match='requires SQLite'):policy.save(m,body,stamp,'fixture')
+        assert policy._save_storage(m,body,stamp,'fixture')>0
+        with pytest.raises(ValueError,match='review changed'):policy._save_storage(m,body,stamp,'fixture')
+    finally:m.close()

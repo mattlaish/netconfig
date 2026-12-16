@@ -21,10 +21,12 @@ import time
 DAYS = 7
 SECONDS = DAYS * 86400
 HISTORY = {
+    "sensor_channel_samples": "observed_at",
     "sensor_observations": "observed_at",
     "sensor_transitions": "observed_at",
     "interface_samples": "ts",
     "monitor_results": "ts",
+    "ping_observer_samples": "observed_at",
     "telemetry_samples": "observed_ts",
     "telemetry_points": "observed_ts",
 }
@@ -163,6 +165,16 @@ def rebuild(source, output, *, now=None, apply=False, allow_scan=False,
             cols = ",".join(map(quote, columns))
             query = "SELECT " + cols + " FROM " + quote(table)
             args = ()
+            if table == "site_sla_report_schedules":
+                # Keep the schedule/attempt watermark, not expired report data.
+                condition = "status='GENERATED' AND (expires_at<=? OR report_start<?)"
+                expressions = [
+                    ("CASE WHEN "+condition+" THEN NULL ELSE "+quote(k)+" END") if k in ("content","digest")
+                    else ("CASE WHEN "+condition+" THEN 'EXPIRED' ELSE "+quote(k)+" END") if k=="status"
+                    else quote(k) for k in columns]
+                query = "SELECT "+",".join(expressions)+" FROM "+quote(table)
+                args = (now,rollup.summary_since(now))*3
+                manifest["site_sla_report_retention"]={"expiry_applied":True,"summary_since":rollup.summary_since(now)}
             if table == "history_daily":
                 query += " WHERE day>=?"
                 args = (rollup.summary_since(now),)
@@ -215,9 +227,9 @@ def rebuild(source, output, *, now=None, apply=False, allow_scan=False,
             if index:
                 query += " INDEXED BY " + quote(index)
             query += " WHERE " + quote(stamp) + ">=? AND " + quote(stamp) + "<?"
-            cur = src.execute(query, (rollup.summary_since(now), cutoff))
+            cur = src.execute(query, (rollup.summary_since(now)-(3*86400 if table=="sensor_channel_samples" else 0), cutoff))
             columns = [d[0] for d in cur.description]
-            total, shown = 0, time.monotonic()
+            total, boundary_candidates, shown = 0, 0, time.monotonic()
             print("SUMMARIZE", table, flush=True)
             expected = {}
             if any(kind=="table" and name=="history_daily" for kind,name,_owner,_sql in schema):
@@ -231,10 +243,18 @@ def rebuild(source, output, *, now=None, apply=False, allow_scan=False,
                     break
                 free_space(output.parent, reserve)
                 rows = [dict(zip(columns,row,strict=True)) for row in batch]
+                if table == "sensor_channel_samples":
+                    from netconfig.availability_daily import preserve_before_retire
+                    preserve_before_retire(src,dst,rows,now=now,max_new_days=None)
+                    from netconfig.site_availability_archive import preserve_before_retire as preserve_site
+                    preserve_site(src,dst,rows,now=now,max_new_days=None)
                 rollup.summarize_rows(dst, table, rows, now=now)
                 dst.commit()
-                total += len(batch)
                 for row in rows:
+                    if row[stamp]<rollup.summary_since(now):
+                        boundary_candidates+=1
+                        continue
+                    total+=1
                     identity = {k:row.get(k,"") for k in rollup.SPECS[table][1]}
                     encoded = json.dumps(identity,sort_keys=True,separators=(",",":"),ensure_ascii=True)
                     key = hashlib.sha256(encoded.encode()).hexdigest()
@@ -262,7 +282,25 @@ def rebuild(source, output, *, now=None, apply=False, allow_scan=False,
             manifest.setdefault("summaries",{})[table] = {
                 "source_samples":total, "daily_counts_verified":True,
                 "daily_statistics_verified":True, "summary_rows":len(actual)}
+            if table=="sensor_channel_samples":
+                manifest["summaries"][table]["sla_boundary_candidates"]=boundary_candidates
             print("SUMMARY VERIFIED", table, total, flush=True)
+        # Validate archived SLA snapshots, not merely generic sample-count summaries.
+        from netconfig.availability_daily import KIND, validate_archive
+        archived=0
+        for (stats,) in dst.execute('SELECT stats_json FROM history_daily WHERE kind=?',(KIND,)):
+            validate_archive(stats);archived+=1
+        manifest['availability_daily']={'snapshots_validated':archived,'calendar_days':30}
+        from netconfig.site_availability_archive import KIND as SITE_KIND, validate as validate_site
+        site_archived=0
+        for day,stats in dst.execute('SELECT day,stats_json FROM history_daily WHERE kind=?',(SITE_KIND,)):
+            validate_site(stats,day);site_archived+=1
+        manifest['site_availability_daily']={'snapshots_validated':site_archived,'calendar_days':30}
+        from netconfig.availability_policy_time import KIND as POLICY_KIND, validate as validate_policy
+        policy_archived=0
+        for day,stats in dst.execute('SELECT day,stats_json FROM history_daily WHERE kind=?',(POLICY_KIND,)):
+            validate_policy(stats,day);policy_archived+=1
+        manifest['availability_policy_time']={'snapshots_validated':policy_archived,'calendar_days':30}
         dst.commit()
         # Preserve AUTOINCREMENT high-water marks even when old history was removed.
         if src.execute("SELECT 1 FROM sqlite_master WHERE name='sqlite_sequence'").fetchone():

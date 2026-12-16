@@ -192,7 +192,7 @@ class Collector:
     def _resolve_interface(self, device, ifindex):
         if not device or not ifindex:
             return ""
-        for row in self.manager.db.get_topology_interfaces(device):
+        for row in self.manager.current_interface_identities(device):
             if str(row.get("ifindex")) == str(ifindex):
                 return row.get("ifname") or row.get("ifdescr") or ""
         return ""
@@ -201,9 +201,12 @@ class Collector:
             parsed=parse_packet(data)
         except TrapError as exc:
             self.rejected+=1; self.manager.db.audit("snmp-trap","trap_rejected",source,str(exc)[:300]); return None
-        dev=self.manager.device_by_host(source); device=dev["name"] if dev else ""
         event_type,severity=classify(parsed); vb=parsed.get("varbinds") or {}
-        ifindex=str(vb.get(IFINDEX) or ""); interface=self._resolve_interface(device,ifindex)
+        ifindex=str(vb.get(IFINDEX) or "")
+        from .topology_snapshot import snapshot
+        with snapshot(self.manager.db.conn):
+            dev=self.manager.device_by_host(source); device=dev["name"] if dev else ""
+            interface=self._resolve_interface(device,ifindex)
         meta={"protocol":"snmp-trap","version":parsed.get("version"),"uptime_ticks":parsed.get("uptime_ticks"),
               "generic_trap":parsed.get("generic_trap"),"specific_trap":parsed.get("specific_trap"),
               "if_admin_status":vb.get(IFADMIN),"if_oper_status":vb.get(IFOPER),"source_port":source_port}
@@ -212,10 +215,6 @@ class Collector:
             severity=severity,interface=interface,ifindex=ifindex,trap_oid=parsed.get("trap_oid",""),message=msg,metadata=meta,now=ts,
             allow_suppression=event_type not in {"LINK_DOWN","LINK_UP"})
         self.accepted+=1
-        if device and event_type=="LINK_DOWN":
-            self.manager.events.suppress_downstream(device,interface,row["id"],now=ts)
-        elif device and event_type=="LINK_UP":
-            self.manager.events.clear_upstream(device,interface,now=ts)
         if device and self.manager.settings.get("snmp_trap_targeted_repoll",True):
             debounce=max(0,int(self.manager.settings.get("snmp_trap_repoll_debounce_seconds",30)))
             last=self._last_repoll.get(device,0)
@@ -225,6 +224,28 @@ class Collector:
                     self.manager.snmp_poll(device); self.repolls+=1
                 except Exception:
                     pass
+        if device and interface and ifindex and event_type in {"LINK_DOWN", "LINK_UP"}:
+            # Use the same fresh, unique, selected Poll evidence as the normal
+            # lifecycle, within the existing database-only mutation fence.
+            from .storage_transactions import write_transaction
+            with write_transaction(self.manager.db.conn):
+                now = time.time()
+                # The initial event name is diagnostic only. Revalidate the
+                # existing host mapping before using any post-Poll authority.
+                matches = self.manager.db.conn.execute(
+                    "SELECT name FROM devices WHERE LOWER(host)=LOWER(?) ORDER BY name LIMIT 2",
+                    (source,)).fetchall()
+                resolved = (self.manager.events._poll_link(device, ifindex, now)
+                            if len(matches) == 1 and matches[0]["name"] == device else None)
+                if resolved:
+                    item, port = resolved
+                    if item["observed_at"] >= ts and port == interface:
+                        if event_type == "LINK_DOWN" and item["values"].get("oper") == "down":
+                            self.manager.events.suppress_downstream(
+                                device, port, row["id"], now=now, scoped=True,
+                                observed_at=item["observed_at"])
+                        elif event_type == "LINK_UP" and item["values"].get("oper") == "up":
+                            self.manager.events.clear_upstream(device, port, now=now)
         return row
     def status(self):
         return {"running":self._running,"port":self.port,"queue_depth":self.queue.qsize(),"total_packets":self.total_packets,

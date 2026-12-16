@@ -7,7 +7,9 @@ with theme classes, so no per-element style attributes are emitted.
 """
 from __future__ import annotations
 
+import csv
 import html
+import io
 import json
 import time
 import urllib.parse
@@ -162,6 +164,20 @@ TRAFFIC_JS = """
     if(e.target.closest('.nf-toolbar')){dirty=true;liveStatus('Updates paused — apply your filter changes');}
   });
   region.addEventListener('click',function(e){
+    var download=e.target.closest('[data-nf-ranking-csv]');
+    if(download){
+      var status=region.querySelector('[data-nf-export-status]'), url, link;
+      try{
+        var csv=JSON.parse(download.getAttribute('data-nf-ranking-csv'));
+        if(typeof csv!=='string')throw Error('Invalid ranking export');
+        url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));
+        link=document.createElement('a');link.href=url;link.download='netconfig-traffic-ranking.csv';
+        document.body.appendChild(link);link.click();
+        status.textContent='Local CSV download requested. Review before sharing.';
+      }catch(err){if(status)status.textContent='Local CSV download failed.';}
+      finally{if(link)link.remove();if(url)setTimeout(function(){URL.revokeObjectURL(url);},1000);}
+      return;
+    }
     if(e.target.closest('[data-nf-lookup]')) refresh(true);
     if(e.target.closest('[data-nf-pause]')){
       paused=!paused;liveStatus(paused?'Updates paused':'Live');
@@ -291,7 +307,7 @@ def _max(rows, key):
 
 
 def sources_table(analysis, base, params, limit=None, drill=True):
-    rows = analysis["sources"][:limit] if limit else analysis["sources"]
+    rows = analysis["sources"][:limit] if limit else analysis["sources"][:50]
     ids = analysis.get("identities") or {}
     mb, ms, mr = _max(rows, "bytes"), _max(rows, "sessions"), _max(rows, "avg_bps")
     body = []
@@ -310,7 +326,7 @@ def sources_table(analysis, base, params, limit=None, drill=True):
 
 
 def destinations_table(analysis, base, params, limit=None, drill=True):
-    rows = analysis["destinations"][:limit] if limit else analysis["destinations"]
+    rows = analysis["destinations"][:limit] if limit else analysis["destinations"][:50]
     ids = analysis.get("identities") or {}
     mb, ms, mr = _max(rows, "bytes"), _max(rows, "sessions"), _max(rows, "avg_bps")
     body = []
@@ -335,7 +351,7 @@ def destinations_table(analysis, base, params, limit=None, drill=True):
 
 
 def services_table(analysis, base, params, limit=None, drill=True):
-    rows = analysis["services"][:limit] if limit else analysis["services"]
+    rows = analysis["services"][:limit] if limit else analysis["services"][:50]
     mb, ms, mr = _max(rows, "bytes"), _max(rows, "sessions"), _max(rows, "avg_bps")
     body = []
     for r in rows:
@@ -354,7 +370,7 @@ def services_table(analysis, base, params, limit=None, drill=True):
 
 
 def connections_table(analysis, base, params):
-    rows = analysis["conversations"]
+    rows = analysis["conversations"][:50]
     ids = analysis.get("identities") or {}
     mb, ms = _max(rows, "bytes"), _max(rows, "sessions")
     body = []
@@ -384,9 +400,11 @@ def exporters_table(data, base, params):
         exp = r["exporter"]
         state = ('<span class="badge b-chg">Incomplete</span>' if exp in full
                  else '<span class="badge b-ok">Available</span>')
+        identity = ('<span class="muted">Versioned IPFIX scope (see raw provenance)</span>'
+                    if str(exp).startswith('ipfix:') else _e(r.get("device") or "") or "<span class=muted>not in inventory</span>")
         body.append(
             f'<tr><td>{_link(base, params, _e(exp), exporter=exp, view="sources")}</td>'
-            f'<td>{_e(r.get("device") or "") or "<span class=muted>not in inventory</span>"}</td>'
+            f'<td>{identity}</td>'
             f'<td class="bar">{meter(r["bytes"], mb, fmt_bytes(r["bytes"]))}{_e(fmt_bytes(r["bytes"]))}</td>'
             f'<td class="num">{_fmt_count(r["flows"])}</td><td class="num">{_fmt_count(r["packet_datagrams"])}</td>'
             f'<td>{state}</td></tr>')
@@ -396,12 +414,25 @@ def exporters_table(data, base, params):
             + '</table></div>')
 
 
+def _analysis_basis():
+    """Describe existing aggregate semantics, not new evidence or calculations."""
+    return ('<p class="muted nf-status">Rankings and totals describe available records only. '
+            'Source/destination roles and sent/received direction are inferred from address locality '
+            'and service-port rules, not verified interface ingress/egress. Service labels use protocol/port '
+            'heuristics, not DPI or NBAR; AS, QoS and application identity are not established here. '
+            'Sessions are distinct inferred tuples, not verified connections or exporter-unique counts. '
+            'Rates use the existing interval grid; empty buckets represent no available matching records, '
+            'not proof of zero network traffic. Totals use Collector receive time and observed raw counters; '
+            'multiple observation points are not unique network traffic. IPFIX profiles have distinct versioned exporter keys '
+            'and operator-attested unsampled semantics, not independently verified capture.</p>')
+
+
 def kpi_tiles(analysis, compact=False):
     t = analysis["totals"]
     tiles = [
         ("Total traffic", fmt_bytes(t["bytes"]), f'{_fmt_count(t["packets"])} packets'),
         ("Average throughput", _fmt_bps(t["avg_bps"]),
-         f'over {_fmt_span(min(analysis["coverage_seconds"], analysis["window_seconds"]))}'),
+         f'over {int(analysis["coverage_seconds"]):,} s interval grid'),
         ("Peak throughput", _fmt_bps(t["peak_bps"]), f'busiest {_fmt_span(analysis["bucket_seconds"])} interval'),
         ("Sessions", _fmt_count(t["sessions"]), f'{_fmt_count(t["records"])} flow records'),
     ]
@@ -419,7 +450,7 @@ def throughput_chart(analysis, now):
     bucket = analysis["bucket_seconds"]
     if analysis.get("first_bucket_ts") is None:
         return ('<div class="panel"><h2>Throughput</h2>'
-                '<p class="muted">No traffic was recorded in this period.</p></div>')
+                '<p class="muted">No matching traffic records are available in this period.</p></div>')
     start = int(analysis["first_bucket_ts"])
     end = int(now // bucket) * bucket
     by_ts = {r["ts"]: r["bps"] for r in analysis["trend"]}
@@ -457,7 +488,7 @@ def throughput_chart(analysis, now):
     return (f'<div class="panel"><h2>Throughput</h2>'
             f'<div class="nf-chart-wrap" data-nf-chart="{_e(json.dumps(data))}">'
             f'<svg class="nf-chart" viewBox="0 0 {W} {H}" tabindex="0" role="img" '
-            f'aria-label="Throughput over the last {_e(_fmt_span(min(analysis["coverage_seconds"], analysis["window_seconds"])))}">'
+            f'aria-label="Available-record throughput over {int(analysis["coverage_seconds"]):,} seconds of interval grid">'
             f'{grid}{xlabels}<path class="nf-area" d="{area}"/><path class="nf-line" d="{line}"/>'
             f'<line class="nf-cross" x1="0" x2="0" y1="{T}" y2="{T + ph}" visibility="hidden"/>'
             f'<circle class="nf-dot" r="4" cx="0" cy="0" visibility="hidden"/></svg>'
@@ -486,6 +517,61 @@ def _toolbar(params, exporters, view):
             f'<div class="nf-q"><label>Filter by IP address or service</label>'
             f'<input name=q value="{_e(params.get("q") or "")}" placeholder="e.g. 192.168.2.34 or BitTorrent"></div>'
             '<div><button>Apply</button></div></form>')
+
+
+# Export only the four existing bounded ranked views. No raw records, identity
+# enrichment, database reads, additional permissions or remote publishing.
+_RANK_FIELDS = {
+    "sources": ("sources", ("ip", "sent", "received", "sessions", "avg_bps", "services")),
+    "destinations": ("destinations", ("ip", "scope", "services", "service_count", "sent", "received", "sessions", "avg_bps", "peer_count")),
+    "services": ("services", ("name", "label", "bytes", "sessions", "avg_bps", "source_count", "destination_count")),
+    "connections": ("conversations", ("local", "remote", "service", "sent", "received", "sessions")),
+}
+
+
+def ranking_csv(data, params, now):
+    """Exact current ranking values and scope; no completeness assertion.
+
+    A scope-only row distinguishes no returned ranks from measured zero.
+    All integer quantities remain decimal text rather than JS numbers.
+    """
+    from .web_evidence import _csv_cell
+    key, fields = _RANK_FIELDS[params["view"]]
+    analysis = data["analysis"]
+    rows = analysis[key][:50]
+    storage = data.get("storage") or {"source": "memory"}
+    status = storage.get("status") or {}
+    actual = int(data.get("window_seconds") or analysis["window_seconds"])
+    issues = [name for name in ("read_error", "write_error", "maintenance_error", "exporter_error") if status.get(name)]
+    scope = [params["view"], params["q"], params["exporter"], params["window"], actual,
+             now - actual, now, analysis.get("coverage_seconds"), storage.get("source", "unknown"),
+             "yes" if storage.get("truncated") else "not reported", storage.get("query_limit"),
+             "yes" if analysis.get("ring_full_exporters") else "not reported", "; ".join(issues),
+             "yes" if actual != int(params["window"]) else "no", len(rows), 50,
+             "Unknown: available records only; retention is not proof of complete capture",
+             "Receive-time observed counters; no cross-observation deduplication. Address/service roles and direction are inferred, not interface ingress/egress or DPI"]
+    headers = ["view", "filter", "exporter_filter", "requested_seconds", "analyzed_seconds",
+               "window_start_epoch", "window_end_epoch", "rate_grid_seconds", "storage_source",
+               "saved_query_truncated", "saved_query_limit", "memory_ring_incomplete", "history_issue_flags",
+               "window_limited", "rank_rows", "rank_limit", "capture_completeness", "role_basis"]
+    stream = io.StringIO(newline="")
+    writer = csv.writer(stream)
+    writer.writerow(["row_kind", "rank", *headers, *fields])
+    if not rows:
+        writer.writerow([_csv_cell(v) for v in ["scope_only", "", *scope, *([None] * len(fields))]])
+    for rank, row in enumerate(rows, 1):
+        values = [", ".join(row[field]) if field == "services" else row.get(field) for field in fields]
+        writer.writerow([_csv_cell(v) for v in ["rank", rank, *scope, *values]])
+    return stream.getvalue()
+
+
+def _ranking_export(data, params, now):
+    payload = _e(json.dumps(ranking_csv(data, params, now), ensure_ascii=True))
+    return ('<p class="muted">Download the displayed ranking and its scope as CSV. '
+            'The file contains available ranked records only (up to 50), not complete traffic history. '
+            'Import large integer columns as text to preserve exact digits.</p>'
+            f'<button type="button" class="ghost" data-nf-ranking-csv="{payload}">Download ranking CSV</button> '
+            '<span class="muted" role="status" data-nf-export-status></span>')
 
 
 def render_traffic_body(handler, q, *, lookup_destinations=False):
@@ -521,18 +607,32 @@ def render_traffic_body(handler, q, *, lookup_destinations=False):
     settings = handler.manager.settings
     st = data.get("collector_status") or {}
     notes = []
+    if st.get("ipfix"):
+        from .web_ipfix import status_text
+        notes.append(status_text(st["ipfix"]))
     storage = data.get("storage") or {"source": "memory"}
     if storage.get("source") == "postgres":
         notes.append('<p class="muted nf-status">Retention: 7 days detail · daily totals through 30 days</p>')
     else:
         notes.append('<p class="muted nf-status">Records are held in memory until NetConfig restarts.</p>')
+    actual_window = int(data.get("window_seconds") or a["window_seconds"])
+    notes.append(f'<p class="muted nf-status">Requested range: {window:,} s · '
+                 f'Analyzed range: {actual_window:,} s. Retention is not proof of complete coverage.</p>')
+    if actual_window != window:
+        notes.append('<p class="err">Requested range is limited by the existing analysis window.</p>')
+    if storage.get("truncated"):
+        cap = storage.get("query_limit")
+        cap_text = f" (limit {cap:,} saved records)" if isinstance(cap, int) and cap > 0 else ""
+        notes.append(f'<p class="err">Saved-record query was truncated{cap_text}; pending records may also be included.</p>')
+    if a.get("ring_full_exporters"):
+        notes.append('<p class="err">The existing memory ring does not cover the requested analysis window.</p>')
     if storage.get("truncated") or a.get("ring_full_exporters"):
         notes.append('<p class="err">Results are incomplete. Choose a shorter time range or one exporter.</p>')
     storage_status = storage.get("status") or {}
     if storage_status.get("enabled") and storage_status.get("configured") is not False:
         problems = (
             ("read_error", "Saved traffic could not be read. Showing recent traffic only."),
-            ("write_error", "New traffic could not be saved. Check the history connection."),
+            ("write_error", "History reports a write problem; pending records may remain buffered. Check the history connection."),
             ("maintenance_error", "Expired traffic could not be removed."),
             ("exporter_error", "Some saved exporters could not be listed."),
         )
@@ -543,8 +643,9 @@ def render_traffic_body(handler, q, *, lookup_destinations=False):
                     from .history_diagnostics import verdict_text
                     message += f' {verdict_text(verdict)}'
                 notes.append(f'<p class="err">{_e(message)}</p>')
-        if storage_status.get("dropped") or storage_status.get("expired"):
-            notes.append('<p class="err">Some traffic records were lost before they could be saved.</p>')
+        notes.append(_history_completeness(storage_status))
+    else:
+        notes.append('<p class="muted">History writer counters unavailable here; completeness is Unknown.</p>')
     if not settings.get("netflow_enabled"):
         notes.append('<p class="err">The NetFlow collector is off. Turn it on in '
                      '<a href="/settings?section=netflow">Settings → NetFlow</a> and restart NetConfig.</p>')
@@ -590,22 +691,33 @@ def render_traffic_body(handler, q, *, lookup_destinations=False):
     hint = {"sources": "Select an address to see where it connects.",
             "destinations": "Select a destination to see which local hosts use it.",
             "services": "Select a service to see which local hosts use it."}.get(view, "")
+    raw_limit = 100  # existing display cap; upstream returns at most 200 matches
+    raw_records = data["raw_flows"]
+    from .web_ipfix import raw_provenance
     raw = "".join(
         f'<tr><td>{_e(time.strftime("%H:%M:%S", time.localtime(float(x.get("ts") or 0))))}</td>'
-        f'<td>{_e(x.get("exporter"))}</td><td>{_e(x.get("src"))}:{int(x.get("sport") or 0)}</td>'
+        f'<td>{_e(x.get("exporter"))}{raw_provenance(x)}</td><td>{_e(x.get("src"))}:{int(x.get("sport") or 0)}</td>'
         f'<td>{_e(x.get("dst"))}:{int(x.get("dport") or 0)}</td><td>{_e(x.get("proto"))}</td>'
-        f'<td class="num">{_e(fmt_bytes(x.get("bytes")))}</td></tr>' for x in data["raw_flows"][:100])
+        f'<td class="num">{_e(fmt_bytes(x.get("bytes")))}</td></tr>' for x in raw_records[:raw_limit])
     if view == "raw":
-        main = ('<div class="panel"><h2>Raw records · latest 200 matches</h2>'
-                '<p class="muted">Raw records appear only after an IP address or service filter is applied.</p>'
+        main = (f'<div class="panel"><h2>Raw records · up to {raw_limit} latest matches</h2>'
+                f'<p class="muted">Showing {min(len(raw_records), raw_limit):,} of {len(raw_records):,} returned matches '
+                '(upstream list capped at 200; total matching records may be larger). '
+                'Raw records appear only after an IP address or service filter is applied.</p>'
                 '<div class="table-wrap"><table class="nf-table"><tr><th>Time</th><th>Exporter</th><th>Source</th>'
                 '<th>Destination</th><th>Protocol</th><th class="num">Bytes</th></tr>'
                 + (raw or '<tr><td colspan=6 class=muted>No matching flow records in this period.</td></tr>')
                 + '</table></div></div>')
     else:
-        main = (kpi_tiles(a) + throughput_chart(a, now)
+        if view == "exporters":
+            table = ('<p class="muted">Exporter totals use the available time/exporter scope, before the IP/service filter. '
+                     'The ranking and KPI scopes may differ; only the returned top exporters are shown.</p>' + table)
+        else:
+            table = '<p class="muted">Ranking shows up to 50 entries, not the complete population.</p>' + table
+        export = _ranking_export(data, params, now) if view in _RANK_FIELDS else ""
+        main = (_analysis_basis() + kpi_tiles(a) + throughput_chart(a, now)
                 + f'<div class="panel"><h2>{_e(title)}</h2>'
-                + (f'<p class="muted">{_e(hint)}</p>' if hint else "") + table
+                + (f'<p class="muted">{_e(hint)}</p>' if hint else "") + table + export
                 + '</div>')
     interval = {60: 20, 300: 30, 3600: 60, 86400: 120, 604800: 300}[window]
     refresh_controls = ('<div class="bulk-controls"><span data-nf-refresh-status role=status>Live</span>'
@@ -613,6 +725,25 @@ def render_traffic_body(handler, q, *, lookup_destinations=False):
     return (f'<div id="traffic-content" data-refresh="{interval}">'
             f'<div class="panel">{refresh_controls}{_toolbar(params, all_exporters, view)}{"".join(notes)}{chip}</div>'
             + main + '</div>')
+
+
+def _history_completeness(status):
+    """Display existing writer-instance counters, not packet-loss or parser metrics."""
+    def count(key):
+        value = status.get(key)
+        return f"{value:,}" if type(value) is int and value >= 0 and value.bit_length() <= 1023 else "Unknown"
+
+    dropped, expired = count("dropped"), count("expired")
+    lost = any(v not in ("0", "Unknown") for v in (dropped, expired))
+    incomplete = ('<p class="err">History is incomplete: records were rejected or expired before saving.</p>'
+                  if lost else '')
+    return (incomplete + '<p class="muted">History writer: pending now: '
+            f'{count("pending")} · Saved this run: {count("written")} · '
+            f'Not admitted to save queue: {dropped} · Expired before saving: {expired}. '
+            'Saved/rejected/expired counters cover this writer instance, not the selected time range or exporter. '
+            'Not admitted combines invalid records and capacity rejection; separate counts are Unknown. '
+            'UDP packet loss, sequence gaps, parser failure and template expiry counts are Unknown here. '
+            'Write errors are status, not a count of lost records. Zero counters do not establish complete coverage.</p>')
 
 
 def history_notice(storage):
@@ -630,16 +761,12 @@ def history_notice(storage):
         if st.get(key):
             notes.append(f'<p class=err>{_e(st[key])}</p>')
     if st.get("enabled"):
-        notes.append(f'<p class=muted>Pending: {int(st.get("pending") or 0)} · '
-                     f'Saved this run: {int(st.get("written") or 0)}.</p>')
-    if st.get("dropped") or st.get("expired"):
-        notes.append(f'<p class=err>History is incomplete: {int(st.get("dropped") or 0)} record(s) '
-                     f'could not be queued; {int(st.get("expired") or 0)} expired before saving. '
-                     'Counters cover this service run; missing records cannot be recovered.</p>')
+        notes.append(_history_completeness(st))
     if storage.get("truncated"):
         notes.append(f'<p class=err>Results are incomplete: only the newest '
                      f'{int(storage.get("query_limit") or 0)} saved records are included. '
-                     'Select a shorter period or one exporter. Older records remain stored for 7 days.</p>')
+                     'Select a shorter period or one exporter. Older records may remain stored, subject to retention; '
+                     'pending records may also be included.</p>')
     return "".join(notes)
 
 
@@ -664,7 +791,10 @@ def render_device_traffic(handler, dev, flows, now=None, identities=None):
     params = {"exporter": dev.get("host") or "", "window": "3600"}
     full = (f'<a class="btn ghost" href="/traffic?{_e(urllib.parse.urlencode({"exporter": dev.get("host") or ""}))}">'
             'Open in Traffic Analytics</a>')
-    return (f'<style>{TRAFFIC_CSS}</style>' + kpi_tiles(a, compact=True)
+    return (f'<style>{TRAFFIC_CSS}</style>'
+            + '<p class="muted">Device analysis uses available records within seven days; '
+              'rankings show up to eight entries per category. Full seven-day coverage is not established.</p>'
+            + _analysis_basis() + kpi_tiles(a, compact=True)
             + f'<div class="panel"><h3>Top sources</h3>{legend()}{sources_table(a, base, params, limit=8)}'
             + f'<h3>Top destinations</h3>{destinations_table(a, base, params, limit=8)}'
             + f'<h3>Services</h3>{services_table(a, base, params, limit=8)}<p>{full}</p></div>')

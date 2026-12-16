@@ -23,11 +23,15 @@ class SessionRecorder:
         self.enabled = enabled
         self.do_scrub = do_scrub
         if enabled:
+            from .r8_hold import require_unheld
+            require_unheld()
             os.makedirs(root, exist_ok=True)
 
     def write(self, device, transcript_bytes):
         if not self.enabled:
             return None
+        from .r8_hold import require_unheld
+        require_unheld()
         d = os.path.join(self.root, _safe(device))
         os.makedirs(d, exist_ok=True)
         stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")

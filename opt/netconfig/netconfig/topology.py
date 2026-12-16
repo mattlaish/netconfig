@@ -2,6 +2,7 @@
 import re
 
 LLDP_REM_BASE = "1.0.8802.1.1.2.1.4.1.1"
+CDP_CACHE_BASE = "1.3.6.1.4.1.9.9.23.1.2.1.1"
 LLDP_LOC_PORT_DESC = "1.0.8802.1.1.2.1.3.7.1.4"
 LLDP_COLUMNS = {
     "chassis_id_subtype": LLDP_REM_BASE + ".4",
@@ -156,6 +157,52 @@ def parse_lldp_walk(remote_pairs, local_port_pairs=()):
     return out
 
 
+def parse_cdp_walk(pairs):
+    """CISCO-CDP-MIB cache (ifIndex, deviceIndex); no CLI or guessed IP."""
+    cols={key:_rows(pairs,CDP_CACHE_BASE+"."+str(col)) for key,col in (("sys_name",6),("port_id",7),("sys_desc",8))}
+    out=[]
+    for index,name in sorted(cols["sys_name"].items()):
+        parts=index.split(".")
+        if len(parts)!=2 or any(not part.isdigit() or not 1<=int(part)<2**31 for part in parts) or not name.strip():
+            continue
+        out.append(dict(protocol="cdp",sys_name=name,local_port_num=parts[0],local_port=parts[0],
+                        port_id=cols["port_id"].get(index,""),sys_desc=cols["sys_desc"].get(index,""),raw_index=index))
+    return out
+
+
+def neighbor_evidence(category, evidence):
+    """Parse observed links without resolving them against today's inventory.
+
+    Refuse a partially parseable table rather than silently dropping rows and
+    replacing previously known links. Unknown columns are not link identities.
+    """
+    if category == "lldp":
+        pairs = evidence["remote"]
+        base = LLDP_REM_BASE
+        width = 3
+        entries = parse_lldp_walk(pairs, evidence["local"])
+    elif category == "cdp":
+        pairs = evidence
+        base = CDP_CACHE_BASE
+        width = 2
+        entries = parse_cdp_walk(pairs)
+    else:
+        raise ValueError("Unsupported neighbor protocol")
+    indexes = set()
+    for oid, _ in pairs:
+        if not oid.startswith(base+"."):
+            return None
+        suffix = oid[len(base)+1:].split(".")
+        if len(suffix) != width+1 or not all(part.isdigit() for part in suffix):
+            return None
+        indexes.add(".".join(suffix[1:]))
+    if (not entries or {r["raw_index"] for r in entries} != indexes
+            or any(not r.get("local_port_num") or not 0 < int(r["local_port_num"]) < 2**31
+                   or not (r.get("sys_name") or r.get("chassis_id")) for r in entries)):
+        return None
+    return entries
+
+
 def parse_cdp_detail(text):
     """Best-effort parser for common `show cdp neighbors detail` output."""
     records = []
@@ -285,6 +332,9 @@ def infer_fdb_edges(fdb_rows, inventory, identities=None, interfaces=None):
 
     grouped = {}
     for row in fdb_rows or []:
+        # Bridge port zero is a valid observed value, not a forwarding port.
+        if str(row.get("bridge_port", "")) == "0":
+            continue
         src = str(row.get("device", "") or "")
         mac = _mac(row.get("mac"))
         if not src or src not in managed or not mac:
@@ -458,7 +508,7 @@ def build_graph(neighbors, inventory, identities=None, interfaces=None, fdb_rows
     }
 
 
-def identity_view(inventory, identities, interfaces):
+def identity_view(inventory, identities, interfaces, *, include_source=False):
     id_by = {r.get("device", ""): r for r in identities}
     if_by = {}
     for row in interfaces:
@@ -482,6 +532,9 @@ def identity_view(inventory, identities, interfaces):
             "interfaces": sorted(if_by.get(name, []), key=lambda r: str(r.get("ifindex", ""))),
             "ts": ident.get("ts"),
         })
+        if include_source:
+            # Web presentation metadata from the same admitted identity row.
+            out[-1]["source"] = ident.get("source", "")
     return out
 
 
@@ -523,6 +576,13 @@ def downstream_impact(neighbors, root_device, root_port=None, max_depth=16):
                 "remote_port": row.get("port_id", ""), "protocol": row.get("protocol", ""),
                 "depth": depth + 1, "provenance": "observed_l2_neighbor",
             }
+            if len(edges) >= 1000 or (dst not in visited and len(visited) >= 250):
+                # A truncated adjacency traversal must not authorize partial
+                # dependency suppression. The read API reports incompleteness.
+                return {"root_device": root, "root_port": root_port or "", "max_depth": max_depth,
+                        "scope": "observed_managed_l2_adjacency", "devices": devices,
+                        "edges": edges, "device_count": len(devices), "edge_count": len(edges),
+                        "truncated": True}
             edges.append(edge)
             if dst not in visited:
                 visited.add(dst)

@@ -47,6 +47,8 @@ def device_history(handler, device, kind="sensor_observations"):
             notice='<p class="err">Saved interface history could not be read; showing available local summaries. Check the History connection.</p>'
     tabs="".join(f'<a class="btn ghost" href="/device-history?{esc(urllib.parse.urlencode({"name":device,"kind":key}))}">{esc(label)}</a> '
                  for key,label in labels.items())
+    from .web_traffic_health import link
+    tabs += link(device)
     back="/device?"+urllib.parse.urlencode({"name":device})
     chart=""
     if kind=="sensor_observations":
@@ -58,6 +60,24 @@ def device_history(handler, device, kind="sensor_observations"):
             'Missing periods remain unknown. State counts are observations, not measured downtime.</p>'
             +notice+chart+render_rows(rows,labels[kind])+
             ('<p>Showing the newest 4,000 summaries. Choose a measurement category to narrow the results.</p>' if len(rows)>=4000 else ""))
+
+def _saved_flow_total(metric, record_count):
+    """Saved integer subtotal and numeric-record coverage, never network coverage."""
+    if not isinstance(metric, dict):
+        return "Unknown"
+    total = metric.get("sum")
+    if type(total) is not int or total < 0:
+        return "Unknown"
+    if type(record_count) is not int or record_count <= 0:
+        return "Unknown"
+    if "count" not in metric:
+        return f"{total} (coverage unknown)"
+    count = metric["count"]
+    if type(count) is not int or not 0 < count <= record_count:
+        return "Unknown"
+    coverage = f"{count}/{record_count}"
+    return f"{total} ({'partial: ' if count < record_count else ''}{coverage})"
+
 
 def traffic_daily(handler, exporter=""):
     from .netflow_history import backend_for
@@ -78,14 +98,28 @@ def traffic_daily(handler, exporter=""):
         for name in sorted({row["identity"].get("exporter","") for row in rows}|({exporter} if exporter else set())))
     form='<form method=get action="/traffic" class="nf-toolbar"><input type=hidden name=view value=daily><label>Exporter</label><select name=exporter>'+options+'</select><button>Apply</button></form>'
     items=[]
+    days=set()
     for row in rows:
+        day=day_label(row["day"])
+        days.add(day)
         metrics=row["metrics"]
-        cells=[day_label(row["day"]),row["identity"].get("exporter",""),metrics.get("bytes",{}).get("sum",0),
-               metrics.get("packets",{}).get("sum",0),row["count"]]
+        count=row["count"]
+        cells=[day,row["identity"].get("exporter",""),_saved_flow_total(metrics.get("bytes"),count),
+               _saved_flow_total(metrics.get("packets"),count),count if type(count) is int and count > 0 else "Unknown"]
         items.append("<tr>"+"".join("<td>"+esc(x)+"</td>" for x in cells)+"</tr>")
+    day_label_plural = "day" if len(days) == 1 else "days"
+    coverage=(f'<p>Displayed: {len(rows)} saved daily rows · {len(days)} distinct {day_label_plural} · '
+              f'{esc(min(days))} – {esc(max(days))} (UTC+8). These dates are the displayed bounds, not a continuous coverage interval.</p>'
+              if days else "")
     return (base+back+form+'<p>Detail: 7 days · daily totals: days 8–30. '
             'One summary per exporter and day (UTC+8). Daily totals cannot reconstruct individual connections '
             'or exact hourly throughput. Missing days are not filled in.</p>'
-            '<table><tr><th>Day</th><th>Exporter</th><th>Bytes</th><th>Packets</th><th>Flow records</th></tr>'+
+            '<p>Bytes and packets are saved received counters grouped by receive date, not sampling-adjusted traffic. '
+            'Parentheses show numeric records / saved records; a partial total is only a subtotal. Unknown is not zero. '
+            'Even full numeric coverage is not proof of complete network capture. '
+            'IPFIX daily exporter keys retain the original source/domain/profile revision; '
+            'individual provenance and flow times expire with detailed history. Multiple observation '
+            'points are not unique network traffic.</p>'+coverage+
+            '<table><tr><th>Day</th><th>Exporter</th><th>Bytes (saved)</th><th>Packets (saved)</th><th>Flow records (saved)</th></tr>'+
             ("".join(items) or '<tr><td colspan=5>No daily totals yet. They appear after seven days.</td></tr>')+
-            '</table>'+('<p>Showing the newest 4,000 daily totals. Choose one exporter to narrow the results.</p>' if len(rows)>=4000 else '')+'</div></div>')
+            '</table>'+('<p>Showing the newest 4,000 daily totals. Older rows may be outside this result. Choose one exporter to narrow the results.</p>' if len(rows)>=4000 else '')+'</div></div>')

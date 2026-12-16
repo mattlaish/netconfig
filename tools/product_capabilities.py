@@ -84,11 +84,11 @@ def render(catalog):
     for key, meaning in catalog["status_meanings"].items():
         out.append(f"| {labels[key]} | {counts[key]} | {cell(meaning)} |")
     out += ["", "## 分段交付", "",
-            "下一個執行段：PARITY-01，先完成共用 Sensor／Channel 與真正 ICMP Ping。"
+            catalog.get("current_progress","下一個執行段：PARITY-01，先完成共用 Sensor／Channel 與真正 ICMP Ping。") + " "
             "現有資料庫增長、介面噪音、路由過期和 UI 缺陷也在清單中，不能用新增功能取代修正。", "",
-            "| 分段 | 可操作結果 | 範圍 |", "| --- | --- | --- |"]
+            "| 分段 | 可操作結果 | 範圍 | 進度 |", "| --- | --- | --- | --- |"]
     for phase in catalog["delivery_phases"]:
-        out.append(f'| {phase["id"]} | {cell(phase["title"])} | {", ".join(phase["groups"])} |')
+        out.append(f'| {phase["id"]} | {cell(phase["title"])} | {", ".join(phase["groups"])} | {cell(phase.get("progress",phase["status"]))} |')
     out += ["", "## 共通完成條件", ""]
     out += [f"{i}. {text}" for i, text in enumerate(catalog["completion_rules"], 1)]
     out += ["", "## 每項功能與驗收條件", ""]
@@ -111,9 +111,8 @@ def render(catalog):
             "核對日期：2026-12-04。這些連結不代表每一家都提供本表所有細項。", ""]
     out += [f'- [{source["title"]}]({source["url"]})' for source in catalog["sources"]]
     out += ["", "## 版本與驗證界線", "",
-            "本次只更新清單、文件與清單驗證工具，不修改監控執行邏輯、不建立 RPM，"
-            "也不把既有 67.16 RPM 當成已包含後續來源修改。"
-            "既有實作與測試證據保留；新清單本身不產生新的執行測試或正式上線 PASS。", ""]
+            catalog.get("source_delivery_note",
+                        "清單本身不代表所有功能已實作或通過正式上線驗證。"), ""]
     return "\n".join(out)
 
 

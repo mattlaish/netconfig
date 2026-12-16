@@ -61,7 +61,18 @@ def test_linkdown_creates_downstream_suppression_and_linkup_clears(tmp_path, mon
     m.inv.upsert(name="access", host="10.0.0.2", platform="generic", snmp_version="v2c")
     m.db.set_topology_interfaces("core", [{"ifindex":"1","name":"Gi1","descr":"Gi1"}])
     m.db.set_neighbors("core", [{"protocol":"lldp","local_port":"Gi1","neighbor_device":"access","sys_name":"access","managed_neighbor":True,"resolution_state":"RESOLVED","port_id":"Gi24"}])
-    monkeypatch.setattr(m, "snmp_poll", lambda name: {"ok": True})
+    from test_interface_channels import row, save
+    m.inv.set_facts("core", reachable=True)
+    base = time.time()
+    save(m, [row()], base - 5, name="core")
+    item = m.channels.for_device("core", "interface.status", "1")
+    m.channels.save_policy(item["id"], item["revision"], "oper", {**item["limits"], "oper": {}}, "test")
+    states = iter(["down", "up"])
+    def poll(name):
+        save(m, [row(oper=next(states))], time.time(), name=name)
+        return {"ok": True}
+    monkeypatch.setattr(m, "snmp_poll", poll)
+    m.settings["snmp_trap_repoll_debounce_seconds"] = 0
     c = snmp_trap.Collector(m)
     base = time.time()
     c._handle(base, "10.0.0.1", 40000, _trap(trap_oid=".1.3.6.1.6.3.1.1.5.3"))
@@ -69,7 +80,7 @@ def test_linkdown_creates_downstream_suppression_and_linkup_clears(tmp_path, mon
     assert len(sups) == 1 and sups[0]["target_device"] == "access" and sups[0]["root_port"] == "Gi1"
     child = m.events.record(source_type="syslog", source="10.0.0.2", device="access", event_type="SYSLOG", message="child alarm", now=base+1)
     assert child["suppressed"] == 1
-    c._handle(base+2, "10.0.0.1", 40000, _trap(trap_oid=".1.3.6.1.6.3.1.1.5.4"))
+    c._handle(time.time(), "10.0.0.1", 40000, _trap(trap_oid=".1.3.6.1.6.3.1.1.5.4"))
     assert m.events.suppressions(True) == []
     m.db.close()
 

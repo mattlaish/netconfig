@@ -174,8 +174,9 @@ class HAService:
         }
 
     def recover_expired_tasks(self, *, now=None, limit=100):
-        return self.manager.db.recover_expired_distributed_tasks(
-            time.time() if now is None else float(now), limit=limit)
+        db=self.manager.db
+        stamp=(None if getattr(db,"dialect","sqlite")=="postgres" else time.time()) if now is None else float(now)
+        return db.recover_expired_distributed_tasks(stamp, limit=limit)
 
     def start_drill(self, *, kind, actor, detail=None, node_id="", verification_ref=""):
         return self.record_drill(

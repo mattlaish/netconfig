@@ -305,3 +305,70 @@ def test_r63_package_and_authority_truth():
     assert '${RELEASE%%.*} != "67"' in installer
     assert 'do not create mc-12' in road
     assert 'network_write": false' in planning or '"network_write": false' in planning
+
+
+class _FetchFailureRaw(LockRaw):
+    """Protocol double: execution succeeds, cursor result retrieval fails."""
+    def __init__(self, state):
+        super().__init__()
+        self.state = state
+        self.commits = 0
+        self.rollbacks = 0
+
+    def execute(self, sql, params=()):
+        if not self.calls:
+            self.calls.append((sql, tuple(params)))
+            state = self.state
+            class BrokenCursor(Cursor):
+                def fetchall(self):
+                    raise PgError(state, 'cursor result unavailable')
+            return BrokenCursor([{'id': 1}], [('id',)])
+        return super().execute(sql, params)
+
+    @contextmanager
+    def transaction(self):
+        try:
+            yield self
+        except BaseException:
+            self.rollbacks += 1
+            raise
+        else:
+            self.commits += 1
+
+
+def test_r63_fetch_connection_loss_poisoned_transaction_even_if_caught():
+    from netconfig.postgres_core import PostgresConnectionLost
+    raw = _FetchFailureRaw('08006'); fresh = LockRaw()
+    conn = PostgresConn(raw, reconnect=lambda: fresh)
+    with pytest.raises(PostgresConnectionLost):
+        with conn.transaction():
+            # A caller may catch RuntimeError and continue its transaction.
+            # The wrapper must still poison the transaction.
+            with pytest.raises(RuntimeError):
+                conn.execute('SELECT 1 AS id')
+            with pytest.raises(PostgresConnectionLost):
+                conn.execute('SELECT 2 AS id')
+    assert raw.commits == 0 and raw.rollbacks == 1
+    assert len(raw.calls) == 1 and not fresh.calls
+    assert conn.session_generation == 1 and raw.closed
+    assert conn.execute('SELECT 1 AS ok').fetchone()['ok'] == 1
+
+
+@pytest.mark.parametrize('sql', ['SELECT 1 AS id', 'UPDATE fixture SET value=1 RETURNING id'])
+def test_r63_fetch_connection_loss_outside_transaction_never_replays(sql):
+    from netconfig.postgres_core import PostgresConnectionLost
+    raw = _FetchFailureRaw('08006'); fresh = LockRaw()
+    conn = PostgresConn(raw, reconnect=lambda: fresh)
+    with pytest.raises(PostgresConnectionLost, match='not replayed'):
+        conn.execute(sql)
+    assert len(raw.calls) == 1 and not fresh.calls
+    assert conn.session_generation == 1 and raw.closed
+
+
+def test_r63_fetch_non_connection_error_preserves_existing_exception():
+    raw = _FetchFailureRaw('22000'); fresh = LockRaw()
+    conn = PostgresConn(raw, reconnect=lambda: fresh)
+    with pytest.raises(PgError) as raised:
+        conn.execute('SELECT 1 AS id')
+    assert raised.value.sqlstate == '22000'
+    assert conn.session_generation == 0 and not fresh.calls

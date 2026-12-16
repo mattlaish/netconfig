@@ -5,8 +5,8 @@ parses flow records, and keeps a bounded in-memory ring of recent flows per
 exporter (keyed by the exporter's source IP, which maps to a device host).
 
 The receiver uses only the Python standard library. Optional seven-day detailed PostgreSQL
-history is written by a separate bounded background worker. IPFIX (v10) is not
-decoded; unknown versions are counted and ignored.
+history is written by a separate bounded background worker. D01 IPFIX (v10)
+uses a separate explicitly authorized admission path on the same listener.
 """
 import ipaddress
 import queue
@@ -229,8 +229,9 @@ def summarize_flows(flows, limit=8):
 class Collector:
     """UDP NetFlow collector. Keeps a bounded ring of recent flows per exporter."""
 
-    def __init__(self, bind="0.0.0.0", port=2055, max_flows=500, history=None):
+    def __init__(self, bind="0.0.0.0", port=2055, max_flows=500, history=None, ipfix=None):
         self.history = history
+        self.ipfix = ipfix
         self.bind = bind
         self.port = int(port)
         self.max_flows = int(max_flows)
@@ -274,21 +275,36 @@ class Collector:
                 continue
             except OSError:
                 break
-            exporter = addr[0]
-            try:
-                flows = self._parser.parse(data, exporter)
-            except Exception:
-                continue
-            with self._lock:
-                self.total_packets += 1
-                self._counts[exporter] += 1
-                if flows:
-                    self.total_flows += len(flows)
-                    self._flows[exporter].extend(flows)
-            if flows and self.history is not None:
-                self.history.submit(flows)
+            self.accept_datagram(data, addr)
+
+    def accept_datagram(self, data, addr, *, now=None, monotonic=None):
+        """The existing UDP receive path, also callable with isolated fixtures.
+
+        IPFIX rejection never populates legacy exporter maps or parser state.
+        """
+        if self.ipfix is not None and data[:2] == b"\x00\x0a":
+            return self.ipfix.accept(data, addr, self._publish, now=now, monotonic=monotonic)
+        exporter = addr[0]
+        try:
+            flows = self._parser.parse(data, exporter, now=now)
+        except Exception:
+            return False
+        self._publish(exporter, flows)
+        return True
+
+    def _publish(self, exporter, flows):
+        with self._lock:
+            self.total_packets += 1
+            self._counts[exporter] += 1
+            if flows:
+                self.total_flows += len(flows)
+                self._flows[exporter].extend(flows)
+        if flows and self.history is not None:
+            self.history.submit(flows)
 
     def stop(self):
+        if self.ipfix is not None:
+            self.ipfix.stop()
         self._running = False
         if self._sock:
             try:
@@ -314,10 +330,13 @@ class Collector:
             return dict(self._counts)
 
     def status(self):
-        return {"running": self._running, "port": self.port, "bind": self.bind,
-                "started_at": self.started_at, "total_packets": self.total_packets,
-                "total_flows": self.total_flows, "exporters": len(self._counts),
-                "last_error": self.last_error}
+        result = {"running": self._running, "port": self.port, "bind": self.bind,
+                  "started_at": self.started_at, "total_packets": self.total_packets,
+                  "total_flows": self.total_flows, "exporters": len(self._counts),
+                  "last_error": self.last_error}
+        if self.ipfix is not None:
+            result["ipfix"] = self.ipfix.status()
+        return result
 
 
 # ---------------------------------------------------------------------------

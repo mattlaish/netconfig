@@ -10,6 +10,7 @@ evidence from the source device.
 from __future__ import annotations
 
 import ipaddress
+import math
 import hashlib
 import re
 import time
@@ -647,8 +648,18 @@ class L3TopologyService:
 
     @staticmethod
     def _fresh(row, now):
-        max_age = int(row.get("max_age_seconds") or 0)
-        return max_age <= 0 or (now - float(row.get("observed_ts") or 0)) <= max_age
+        try:
+            observed = float(row.get("observed_ts") or 0)
+            max_age = int(row.get("max_age_seconds") or 0)
+            if not math.isfinite(observed) or not math.isfinite(now) or not 0 < observed <= now:
+                return False
+            # Explicit operator-entered evidence retains its configured
+            # no-expiry contract; collected observations never inherit it.
+            if max_age == 0:
+                return row.get("source_kind") == "MANUAL"
+            return max_age > 0 and now - observed <= max_age
+        except (TypeError, ValueError, OverflowError):
+            return False
 
     def graph(self, *, include_stale=False, now=None):
         now = time.time() if now is None else float(now)
@@ -667,10 +678,13 @@ class L3TopologyService:
             row["vrf"] = _vrf(devices.get(row.get("device"), {}).get("platform"), row.get("vrf"))
         ip_map = {}
         current_interfaces = []
+        stale_interfaces = 0
         for row in interfaces:
             fresh = self._fresh(row, now)
-            if not fresh and not include_stale:
-                continue
+            if not fresh:
+                stale_interfaces += 1
+                if not include_stale:
+                    continue
             ip_map.setdefault((str(row.get("vrf") or "default"), str(row.get("ip_address") or "")), []).append(row)
             current_interfaces.append((row, fresh))
 
@@ -714,6 +728,7 @@ class L3TopologyService:
 
         def put_edge(key, edge, route):
             current = edges_by_key.get(key)
+            edge["freshness_state"] = "FRESH" if edge["fresh"] else "STALE"
             if current is None:
                 edge["route_count"] = 1
                 edge["destination_prefixes"] = [route.get("destination_prefix", "")]
@@ -724,6 +739,8 @@ class L3TopologyService:
                     [edge["config_evidence_ref"]] if edge.get("config_evidence_ref") else [])
                 edges_by_key[key] = edge
                 return
+            if current["freshness_state"] != edge["freshness_state"]:
+                current["freshness_state"] = "MIXED"
             current["route_count"] = int(current.get("route_count") or 0) + 1
             pfx = route.get("destination_prefix", "")
             proto = route.get("protocol", "")
@@ -784,7 +801,8 @@ class L3TopologyService:
                     "outgoing_interface": interface, "next_hop": "",
                     "resolution_state": "INTERFACE_SUBNET",
                     "evidence_state": "FRESH" if fresh else "STALE",
-                    "fresh": fresh, "confidence": "HIGH" if fresh else "STALE",
+                    "fresh": fresh, "freshness_state": "FRESH" if fresh else "STALE",
+                    "confidence": "HIGH" if fresh else "STALE",
                     "route_origin": "INTERFACE_ADDRESS", "route_confidence": "DIRECT",
                     "identity_confidence": "HIGH" if fresh else "STALE",
                     "config_evidence_ref": "",
@@ -796,6 +814,8 @@ class L3TopologyService:
                     "route_confidences": ["DIRECT"], "config_evidence_refs": [],
                 }
             else:
+                if edge["freshness_state"] != ("FRESH" if fresh else "STALE"):
+                    edge["freshness_state"] = "MIXED"
                 edge["interface_count"] = int(edge.get("interface_count") or 0) + 1
                 if address_label and address_label not in edge.setdefault("interface_addresses", []):
                     edge["interface_addresses"].append(address_label)
@@ -954,6 +974,9 @@ class L3TopologyService:
                 "route_origins": route_origin_counts,
                 "unresolved_next_hops": len(unresolved), "ambiguous_next_hops": len(ambiguous),
                 "stale_routes_excluded": 0 if include_stale else stale_count,
+                "stale_interfaces_excluded": 0 if include_stale else stale_interfaces,
+                "stale_routes_observed": stale_count,
+                "stale_interfaces_observed": stale_interfaces,
             },
         }
 

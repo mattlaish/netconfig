@@ -94,6 +94,18 @@ td.break{word-break:break-all}
 .side-group .nav-sidebar{gap:2px;margin:2px 0 8px}
 .side-group .nav-sidebar a{padding:7px 12px}
 .menu-toggle{display:none}
+.skip-content{position:fixed;top:8px;left:8px;z-index:100;transform:translateY(-200%);background:var(--surface);color:var(--text);padding:10px 14px;border:2px solid var(--cg-green);border-radius:8px}
+.skip-content:focus{transform:none;outline:2px solid var(--cg-green);outline-offset:2px}
+#main-content{scroll-margin-top:90px;min-width:0}
+#main-content:focus-visible,.side-group summary:focus-visible,.nav-sidebar a:focus-visible,.telemetry-point-data summary:focus-visible,.telemetry-point-data .table-wrap:focus-visible{outline:2px solid var(--cg-green);outline-offset:2px}
+#main-content h1,.nav-sidebar a,.who b,.telemetry-legend b,.telemetry-point-data td{overflow-wrap:anywhere;min-width:0}
+.telemetry-legend span{min-width:0;max-width:100%;flex-wrap:wrap}
+.telemetry-legend .telemetry-swatch{flex:none}
+.telemetry-point-data{margin:6px 0 10px;min-width:0}
+.telemetry-point-data summary{cursor:pointer;color:var(--text);font-weight:600;padding:6px 0}
+.telemetry-point-data .table-wrap{max-height:20rem;max-width:100%;overflow:auto}
+.telemetry-point-data td{white-space:normal}
+
 .top-search{display:flex;align-items:center}
 .top-search input{width:260px;padding:7px 12px;margin:0}
 .tabbar{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px;position:sticky;top:69px;z-index:5;background:var(--bg);padding:8px 0}
@@ -128,6 +140,7 @@ th.sortable[aria-sort=descending]::after{content:" \\25BC";opacity:.9}
   .top-search input{width:100%}
   .top-search{order:5;width:100%}
   .tabbar{top:0}
+  #main-content{scroll-margin-top:200px}
 }
 """
 
@@ -218,6 +231,24 @@ UX_JS = r"""
   // Add/Edit device: credential mode, SNMP fields, connection test
   var form=d.getElementById('device_form');
   if(form){
+    var offlinePreview=form.querySelector('[data-offline-check-preview]');
+    if(offlinePreview){
+      offlinePreview.addEventListener('click',function(){
+        // Post only existing non-credential configuration fields and CSRF.
+        var preview=d.createElement('form');
+        preview.method='post'; preview.action='/device-save'; preview.hidden=true;
+        function add(name,value){var field=d.createElement('input');field.type='hidden';field.name=name;field.value=value;preview.appendChild(field);}
+        add('preview_checks','1');
+        var names=['csrf','host','device_type','monitor_ports','monitor_urls','orig_name','copy_from','monitor_editor','monitor_editor_token','monitor_replace'];
+        form.querySelectorAll('[name^=monitor_edit_]').forEach(function(c){names.push(c.name);});
+        names.forEach(function(name){
+          form.querySelectorAll('[name="'+name+'"]').forEach(function(c){
+            if(!c.disabled&&(c.type!=='checkbox'||c.checked)) add(name,c.value);
+          });
+        });
+        d.body.appendChild(preview);preview.submit();
+      });
+    }
     function setDisabled(el,off){ if(!el) return; el.hidden=off; el.querySelectorAll('input,select,textarea').forEach(function(c){ c.disabled=off; }); }
     var modes=form.querySelectorAll('input[name=cred_mode]');
     function credMode(){
@@ -240,7 +271,7 @@ UX_JS = r"""
     if(ver) ver.addEventListener('change',snmpFields);
     if(modes.length) credMode(); else snmpFields();
     var btn=d.getElementById('test_conn'), out=d.getElementById('test_result');
-    if(btn&&out){
+    if(btn&&out&&!form.querySelector('[name=monitor_editor]')){
       btn.addEventListener('click',function(){
         btn.disabled=true; out.textContent='Testing… this can take up to the SSH connect timeout.';
         var body=new URLSearchParams(new FormData(form));
@@ -289,6 +320,8 @@ def nav_groups(role, manager):
     monitor = [("/traffic", "Traffic")]
     if workspaces.visible(manager, "alerts"):
         monitor.insert(0, ("/alerts", "Alerts"))
+        if role == "admin" and getattr(getattr(manager, "db", None), "dialect", None) == "sqlite":
+            admin.append(("/duty-planning", "Local duty planning"))
     if workspaces.visible(manager, "incidents"):
         insert_at = 1 if monitor and monitor[0][0] == "/alerts" else 0
         monitor.insert(insert_at, ("/incidents", "Incidents"))
@@ -302,6 +335,8 @@ def nav_groups(role, manager):
                         ("/diagnostics", "Diagnostics"), ("/traces", "Protocol Traces"), ("/collection-tasks", "Collection tasks")]),
         ("Administration", admin),
     ]
+    if role == "admin" and getattr(getattr(manager, "db", None), "dialect", None) == "sqlite":
+        groups[2][1].insert(3, ("/ipam", "Local IPAM"))
     if workspaces.visible(manager, "changes"):
         groups.insert(4, ("Changes", [("/requests", "Change requests"),
                                       ("/automation", "Scripts & quick runs")]))
@@ -521,9 +556,12 @@ def parse_device_csv(text, manager):
 # --------------------------------------------------------------------------
 
 def drift_flags(store, name):
-    """{baselined, drifted} without building a diff (falls back for minimal stores)."""
+    """Saved comparison for list views, without building a diff."""
+    evidence = getattr(store, "saved_comparison", None)
+    if evidence:
+        return evidence(name)
     light = getattr(store, "drift_state", None)
-    return light(name) if light else store.drift(name)
+    return dict(light(name) if light else store.drift(name), comparison_state="UNAVAILABLE")
 
 
 def has_config(store, name):
@@ -535,12 +573,21 @@ def has_config(store, name):
 
 def _check_controls(handler, dev, sess, what):
     sess = sess or {}
-    interval = int(handler.manager.settings.get("monitor_poll_interval") or 0)
-    schedule = (f"Background checks run every {interval // 60 or 1} minute(s)." if interval
-                else 'Background checks are off; turn them on in '
-                     '<a href="/settings?section=monitoring">Settings → Monitoring</a>.')
+    from .monitor_inheritance import effective
+    cadence = effective(handler.manager,dev["name"])
+    interval = cadence["seconds"]
+    from .site_collectors import assigned_devices
+
+    remote = dev["name"] in assigned_devices(handler.manager)
+    schedule = (
+        "Assigned site collector runs these checks on its saved schedule."
+        if remote
+        else f"Background checks run every {interval} second(s) (source: {_e(cadence['source'])})." if interval
+        else 'Background checks are off; turn them on in '
+             '<a href="/settings?section=monitoring">Settings → Monitoring</a>.'
+    )
     button = ""
-    if _can(sess.get("role", ""), "collect"):
+    if _can(sess.get("role", ""), "collect") and not remote:
         button = (f'<form method=post action="/device-monitor-check" class="inline-form">{handler._csrf_field()}'
                   f'<input type=hidden name=name value="{_e(dev["name"])}"><button class=ghost>Check now</button></form>')
     return (f'<p class="muted">Last saved {what} results. Opening this page does not contact the device. '
@@ -556,7 +603,8 @@ def saved_port_checks(handler, dev, sess=None):
     from .web_ui import _fmt_ts
     targets = [key for key in saved_check_targets(dev) if key[0] == "port"]
     latest = handler.manager.db.latest_monitor_results(dev["name"], targets)
-    interval = handler.manager.settings.get("monitor_poll_interval")
+    from .monitor_inheritance import effective
+    interval = effective(handler.manager,dev["name"])["seconds"]
     rows = ""
     for (_, target), r in sorted(latest.items()):
         st = r["status"]
@@ -584,7 +632,8 @@ def saved_endpoint_checks(handler, dev, sess=None):
     from .web_ui import _fmt_ts
     results = handler.manager.db.latest_monitor_results(
         dev["name"], [*targets, *(("tls", url) for _, url in targets)])
-    interval = handler.manager.settings.get("monitor_poll_interval")
+    from .monitor_inheritance import effective
+    interval = effective(handler.manager,dev["name"])["seconds"]
     rows = ""
     for key, expected in sorted(targets.items()):
         _, target = key
@@ -663,8 +712,9 @@ class WebUxMixin:
         return (f"""<!doctype html><html><head><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
 <title>{_e(title)} · NetConfig</title><style>{_CSS}{UX_CSS}{WORKFLOW_CSS}</style><script>document.documentElement.classList.add('js');</script>{_THEME_JS}</head><body data-operator-user="{_e(sess['username']) if sess else ''}">
+<a class="skip-content" href="#main-content">Skip to main content</a>
 <header><div class="brand"><span class="logo">NC</span><span class="appname">Net<span>Config</span> · Network Configuration</span></div>{right}</header>
-<div class="app-shell">{shell}<div class="content-shell"><main><h1>{_e(title)}</h1>{f}{inner}</main><footer class="footer"><span>NetConfig v{_e(APP_VERSION)}</span><span>Times shown in {_e(time_zone_label())} · Internal — Restricted</span></footer></div></div><script>{UX_JS}</script><script>{WORKFLOW_JS}</script></body></html>""")
+<div class="app-shell">{shell}<div class="content-shell"><main id="main-content" tabindex="-1"><h1>{_e(title)}</h1>{f}{inner}</main><footer class="footer"><span>NetConfig v{_e(APP_VERSION)}</span><span>Times shown in {_e(time_zone_label())} · Internal — Restricted</span></footer></div></div><script>{UX_JS}</script><script>{WORKFLOW_JS}</script></body></html>""")
 
     # ---- sign-in -----------------------------------------------------------
     def _login_page(self, error=None, status=200):
@@ -770,14 +820,17 @@ class WebUxMixin:
             st = (('<span class="badge b-ok">stored</span>' if has_cfg
                    else '<span class="badge b-dim">none</span>') if managed
                   else '<span class="muted">—</span>')
-            drift = drift_flags(m.store, d["name"]) if has_cfg else {"baselined": False, "drifted": False}
-            if drift["baselined"]:
-                st += (' <span class="badge b-bad">drift</span>' if drift["drifted"]
-                       else ' <span class="badge b-ok">baseline</span>')
+            drift = drift_flags(m.store, d["name"]) if managed else {"comparison_state": "NOT_BASELINED"}
+            if drift["comparison_state"] == "UNAVAILABLE":
+                st += ' <span class="badge b-dim">Unable to compare</span>'
+            elif drift["comparison_state"] == "DRIFTED":
+                st += ' <span class="badge b-bad">drift</span>'
+            elif drift["comparison_state"] == "IN_SYNC":
+                st += ' <span class="badge b-ok">baseline</span>'
             fx = facts.get(d["name"], {}) if managed else {}
             snmp = ""
             if fx:
-                snmp_state = snmp_availability(fx, getattr(m, "settings", {}), now)
+                snmp_state = snmp_availability(fx, getattr(m, "settings", {}), now, manager=m, device=d["name"])
                 tone = {"up": "b-ok", "unreachable": "b-bad"}.get(snmp_state, "b-dim")
                 snmp = f'<span class="badge {tone}">{snmp_state}</span>'
                 if fx.get("sysname"):
@@ -805,9 +858,12 @@ class WebUxMixin:
             latest = db.latest_monitor_results(d["name"], targets) if d["enabled"] and db is not None else {}
             counts = saved_availability(m, d, now, rows=latest) if d["enabled"] and db is not None else {}
             stamps = [float(r["ts"]) for r in latest.values()]
+            ping_active = hasattr(m,"ping") and m.ping.active(d["name"])
+            if ping_active:
+                stamps.append(m.ping.current(d["name"],now)["observed_at"])
             checked = max(stamps) if stamps else fx.get("last_polled")
             checked_text = f'<div class="sensor-detail">Last checked {_fmt_ts(checked)}</div>' if checked else ""
-            target_tab = "monitoring" if targets else "snmp" if d.get("snmp_version") else "overview"
+            target_tab = "monitoring" if targets or ping_active else "snmp" if d.get("snmp_version") else "overview"
             status_target = f'/device?name={_q(d["name"])}#tab-{target_tab}'
             select = (f'<input type=checkbox name=devices form=device-bulk data-select-device '
                       f'value="{_e(d["name"])}" aria-label="Select {_e(d["name"])}">'
@@ -1040,7 +1096,8 @@ class WebUxMixin:
         m = self.manager
         sections = []
         if len(needle) >= 2:
-            devs = [d for d in m.inv.all()
+            inventory, endpoint_rows, arp_index = m.address_search_context(query)
+            devs = [d for d in inventory
                     if needle in " ".join([d["name"], d.get("host") or "", d.get("platform") or "",
                                             " ".join(map(str, d.get("tags") or [])),
                                             d.get("notes") or ""]).lower()][:50]
@@ -1051,7 +1108,7 @@ class WebUxMixin:
                     for d in devs) + "</table>"))
             addr_rows, seen = [], set()
             try:
-                for ep in m.endpoint_inventory(query=query)[:50]:
+                for ep in endpoint_rows[:50]:
                     ips = list(ep.get("ipv4") or []) + list(ep.get("ipv6") or [])
                     att = ep.get("attachment") or ep.get("observed_location") or {}
                     key = (ep.get("mac") or "", tuple(ips))
@@ -1062,7 +1119,7 @@ class WebUxMixin:
                         f'<td>{_e(ep.get("status") or "")}</td></tr>')
             except Exception:
                 pass
-            for ip, row in m.db.arp_index().items():
+            for ip, row in arp_index.items():
                 if len(addr_rows) >= 50:
                     break
                 mac = row.get("mac") or ""
@@ -1303,10 +1360,71 @@ class WebUxMixin:
         collect_commands_json = json.dumps(platform_collect_commands, sort_keys=True)
         port_val = self.manager.settings.get("netflow_port", 2055)
         host_example = _e((d.get("host") if d else "") or "app.example.com")
+        stored_config = "<p>Save the device to persist its configuration.</p>"
+        if editing and draft is None:
+            from .monitor_checks import stored_config_summary
+            summary = stored_config_summary(self.manager.db.conn, name)
+            rows = "".join(f"<tr><td>{_e(kind)}</td><td>{row['configured']}</td><td>{row['max_revision']}</td></tr>"
+                           for kind, row in sorted(summary['groups'].items()))
+            stored_config = (f"<p>Stored configuration: {_e(summary['state'])}</p>"
+                             "<table><thead><tr><th>Check kind</th><th>Configured</th><th>Latest configuration revision</th></tr></thead><tbody>"
+                             + rows + "</tbody></table>")
+            if summary['state'] == 'CONSISTENT':
+                identities = summary.get('identities', [])
+                # Stable opaque IDs only, deliberately not endpoint order or target strings.
+                identity_rows = "".join(f"<tr><td>{_e(kind)}</td><td><code>{_e(uid)}</code></td><td>{revision}</td></tr>"
+                                        for uid, kind, revision in identities[:64])
+                stored_config += ("<details><summary>Configuration identity evidence</summary>"
+                                  "<p>Current configuration IDs and revisions only. Existing historical samples do not carry these IDs; no historical attribution is asserted. New identity transitions are recorded in the Audit Trail, subject to existing audit retention.</p>"
+                                  f"<p>Showing {min(64, len(identities))} of {len(identities)} configuration IDs (ID order, not endpoint order).</p>"
+                                  "<table><thead><tr><th>Kind</th><th>Configuration ID</th><th>Revision</th></tr></thead><tbody>"
+                                  + identity_rows + "</tbody></table></details>")
+        from .monitor_checks import EDITOR_GROUPS, editor_snapshot, editor_session_key, http_expectation_options, ntp_expectation_option
+        structured = getattr(self.manager.db.conn, 'dialect', 'sqlite') == 'sqlite'
+        editor_marker = ""
+        if structured:
+            token, editor_original = editor_snapshot(self.manager.db.conn, name if editing else copy_name, editor_session_key(sess, create=True))
+            editor_marker = (f'<input type=hidden name=monitor_editor value=1>'
+                             f'<input type=hidden name=monitor_editor_token value="{_e(token)}">')
+        def replacement(kind, label, prefixes=()):
+            # Write-only input: do not render saved URL/binding text or rejected drafts.
+            return (f'<fieldset><legend>{_e(label)}</legend>'
+                    f'<label><input type=checkbox name=monitor_replace value="{_e(kind)}"> Replace this group</label>'
+                    f'<textarea name="monitor_edit_{_e(kind)}" aria-label="{_e(label)} replacement" '
+                    'autocomplete=off spellcheck=false rows=2></textarea>'
+                    '<small>Unchecked retains saved settings. Checked replaces the whole group; blank clears explicit settings.</small>'
+                    + (f'<small>Existing marker: {_e(" / ".join(prefixes))}</small>' if prefixes else '')
+                    + '</fieldset>')
+        if structured:
+            system_editor = ''.join(replacement(kind, label, prefixes) for kind, label, prefixes in EDITOR_GROUPS)
+            http_editor = replacement('http', 'HTTP / TLS endpoints') + '<p class="muted">Blank explicit endpoints retain the existing default-host behavior. Use offline preview; live tests are not admitted by this editor.</p>'
+            ntp_limit = ntp_expectation_option(editor_original) if editing and draft is None else None
+            if ntp_limit is not None:
+                system_editor += ('<fieldset><legend>Existing NTP offset expectation (ms)</legend>'
+                                  f'<p>Saved expectation: {ntp_limit} ms</p>'
+                                  '<label>New expectation<input name="monitor_edit_ntp_limit" type=text inputmode=numeric maxlength=5 autocomplete=off></label>'
+                                  '<small>1–60000 ms; blank retains the existing limit. Does not add or retarget a check.</small></fieldset>')
+            # Only existing explicit, unambiguous saved rows. Never echo URLs.
+            status_options = http_expectation_options(editor_original) if editing and draft is None else []
+            if status_options:
+                choices = ''.join(f'<option value="{i}">Saved row {i} — {code if code is not None else "no expectation"}</option>'
+                                  for i, code in status_options)
+                http_editor += ('<fieldset><legend>Existing HTTP expected status (status only)</legend>'
+                                '<label>Saved row<select name="monitor_edit_http_row"><option value="">Keep all expectations</option>'
+                                + choices + '</select></label>'
+                                '<label>Expected status<input name="monitor_edit_http_status" type=text inputmode=numeric maxlength=3 autocomplete=off></label>'
+                                '<small>100–599; blank removes the expectation for the selected row. Do not combine with group replacement, host or type changes. Rows follow the saved configuration order. No URL is displayed.</small></fieldset>')
+
+        else:
+            system_editor = f'<label>Ports and existing adapter markers</label><input name=monitor_ports value="{_e((d.get("monitor_ports") if d else "") or "")}">'
+            http_editor = (f'<label>Endpoints to monitor</label><textarea name=monitor_urls>{_e((d.get("monitor_urls") if d else "") or "")}</textarea>'
+                           '<button type=button class=ghost data-test-application>Test HTTP / TLS</button><pre data-application-test-result aria-live=polite></pre>')
+        check_button = '' if structured else '<button name=save_action value=check class=ghost>Save and check now</button>'
         body = f"""<div class="panel"><h2>{_e(title)}</h2>
 <form method=post action="/device-save" id=device_form data-unsaved-initial="{1 if draft is not None else 0}">{self._csrf_field()}
 <input type=hidden name=return_to value="{_e(return_to)}">
 <input type=hidden name=copy_from value="{_e(copy_name)}">
+{editor_marker}
 {('<p class="muted">Copying settings from ' + _e(copy_name) + '. Enter a new name and address, then choose credentials. HTTP targets on the source host move to the new host for testing and saving.</p>') if copy_name else ''}
 
 <div class="row">
@@ -1373,7 +1491,7 @@ class WebUxMixin:
 <label>Alternative config collection command <span class="muted">(optional)</span></label>
 <input name=config_collect_command value="{collect_override}" placeholder="e.g. show full-configuration">
 <div class="test-box">
-<button type=button id=test_conn class=ghost>Test connection</button>
+{('<button type=button id=test_conn class=ghost disabled data-offline-unavailable>Test connection (unavailable in offline editor)</button>') if structured else '<button type=button id=test_conn class=ghost>Test connection</button>'}
 <span class="muted">Logs in over SSH and reads the SNMP system name using the values above. Nothing is saved; the first successful SSH test records the device's host key, as the first collection would.</span>
 <div id=test_result class="test-result" aria-live=polite></div>
 </div>
@@ -1384,20 +1502,19 @@ class WebUxMixin:
 <label style="font-weight:400"><input type=checkbox name=netflow value=1 style="width:auto" {chk('netflow')}> collect NetFlow from this device</label>
 </div>
 <div id=portmon_section{" hidden" if "system" not in cur_types else ""}>
-<h2 style="margin-top:14px">TCP / UDP ports</h2>
+<h2 style="margin-top:14px">System check settings</h2>
 <p class="muted">Monitor port status on this system. List ports as <code>tcp/22, tcp/443, udp/53</code> (bare numbers default to TCP). Use Check now or enable background monitoring to save port results.</p>
-<label>Ports to monitor</label>
-<input name=monitor_ports value="{_e((d.get('monitor_ports') if d else '') or '')}" placeholder="tcp/22, tcp/80, tcp/443, udp/161">
+{('<p class="muted">Existing settings are not displayed. Select Replace only for groups you intend to change; use the same supported configuration syntax.</p>') if structured else ""}
+{system_editor}
 </div>
 <div id=appmon_section{" hidden" if "application" not in cur_types else ""}>
 <h2 style="margin-top:14px">REST API / HTTPS</h2>
 <p class="muted">Monitor HTTP(S) endpoints for this application — one URL per line, with an optional expected status code. HTTPS URLs also get a TLS certificate check (validity + days to expiry). Examples:<br>
 <code>https://{host_example}/</code><br><code>https://{host_example}/api/health 200</code></p>
-<label>Endpoints to monitor</label>
-<textarea name=monitor_urls placeholder="https://host/&#10;https://host/api/health 200" style="min-height:90px">{_e((d.get('monitor_urls') if d else '') or '')}</textarea>
-<button type=button class=ghost data-test-application>Test HTTP / TLS</button>
-<pre data-application-test-result aria-live=polite></pre>
+{http_editor}
 </div>
+<div class="panel"><h3>Saved-check configuration</h3>{stored_config}<p class="muted">Preview per-kind settings offline. This does not save, test a connection or enable a check.</p>
+<button type=button data-offline-check-preview class=ghost>Preview settings (offline)</button></div>
 <script>
 (function(){{
   var boxes=document.querySelectorAll('input[name=device_type]'),
@@ -1411,7 +1528,7 @@ class WebUxMixin:
   function has(v){{ for(var i=0;i<boxes.length;i++){{ if(boxes[i].value===v&&boxes[i].checked) return true; }} return false; }}
   function toggle(el,on){{ if(!el) return; el.hidden=!on;
     var controls=el.querySelectorAll('input,select,textarea,button');
-    for(var i=0;i<controls.length;i++) controls[i].disabled=!on; }}
+    for(var i=0;i<controls.length;i++) controls[i].disabled=!on||controls[i].hasAttribute("data-offline-unavailable"); }}
   function upd(){{
     var managed=has('system')||has('network');
     toggle(nf,has('network')); toggle(pm,has('system')); toggle(am,has('application'));
@@ -1467,7 +1584,7 @@ class WebUxMixin:
 <div class=form-actions>
 <button name=save_action value=return>{"Save and return" if editing else "Add device"}</button>
 <button name=save_action value=stay class=ghost>Save and continue editing</button>
-<button name=save_action value=check class=ghost>Save and check now</button>
+{check_button}
 <a class="btn ghost" href="{_e(return_to) if return_to else ('/device?name=' + _q(name)) if editing else '/'}">Cancel</a>
 </div>
 </form></div>"""
@@ -1497,9 +1614,13 @@ class WebUxMixin:
             results = monitor.run_device_checks(self.manager, dev)
         except ValueError as exc:
             return feedback(self, sess, target, str(exc))
-        monitor.normalize_results(self.manager, dev, results)
-        self.manager.db.audit(sess["username"], "device_monitor_check", name, f"{len(results)} result(s)")
-        return feedback(self, sess, target, f"{name}: {len(results)} check result(s) saved.")
+        except Exception:
+            return feedback(self, sess, target, "Check results could not be saved. Review storage and service diagnostics.")
+        waiting=sum(r.get("status")=="not_executed" for r in results)
+        unchanged=sum(r.get("sample_disposition") in {"unchanged","replayed"} for r in results)
+        saved=len(results)-waiting-unchanged
+        self.manager.db.audit(sess["username"], "device_monitor_check", name, f"{saved} saved; {waiting} quota deferred; {unchanged} unchanged")
+        return feedback(self, sess, target, f"{name}: {saved} check result(s) saved; {waiting} waiting for cloud quota (not executed); {unchanged} unchanged observations.")
 
     def _do_device_test(self, form, sess):
         """Explicit, read-only connection test for the Add/Edit form. Saves nothing."""
@@ -1510,6 +1631,8 @@ class WebUxMixin:
 
         def g(k, default=""):
             return str((form.get(k) or [default])[0])
+        if g("monitor_editor") == "1" or any(k in form for k in ("monitor_edit_http_row", "monitor_edit_http_status", "monitor_edit_ntp_limit")):
+            return out({"error": "This configuration editor supports offline preview and save only."}, 400)
         host = g("host").strip()
         types = set(form.get("device_type") or ["network"])
         if not host:

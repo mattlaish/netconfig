@@ -14,9 +14,13 @@ Compliance) takes this shared connection.
 
 import hashlib
 import json
+import math
 import sqlite3
 import threading
+from contextlib import contextmanager
 from pathlib import Path
+
+from .r8_hold import require_unheld
 
 
 
@@ -66,7 +70,7 @@ def backfill_operational_alert_correlation_keys(conn):
     return len(rows)
 
 _SCHEMA = """
--- ---- devices (v1) ----------------------------------------------------------
+
 CREATE TABLE IF NOT EXISTS devices (
     name        TEXT PRIMARY KEY,
     host        TEXT NOT NULL,
@@ -86,8 +90,124 @@ CREATE TABLE IF NOT EXISTS devices (
     tags        TEXT NOT NULL DEFAULT '[]',
     notes       TEXT NOT NULL DEFAULT '',
     created     REAL,
-    updated     REAL
+    updated     REAL,
+    availability_epoch TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS channel_sensors (
+    id TEXT PRIMARY KEY, sensor_type TEXT NOT NULL, device TEXT NOT NULL,
+    resource TEXT NOT NULL, primary_channel TEXT NOT NULL, definitions TEXT NOT NULL,
+    limits_json TEXT NOT NULL, values_json TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'UNKNOWN', message TEXT NOT NULL DEFAULT '',
+    revision TEXT NOT NULL, result_revision TEXT NOT NULL DEFAULT '',
+    context_key TEXT NOT NULL DEFAULT '',
+    observer TEXT NOT NULL DEFAULT '',
+    observed_at REAL NOT NULL DEFAULT 0,
+    UNIQUE(sensor_type,device,resource),
+    FOREIGN KEY(device) REFERENCES devices(name) ON UPDATE CASCADE ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS channel_conditions (
+    sensor_id TEXT PRIMARY KEY, revision TEXT NOT NULL, context_key TEXT NOT NULL,
+    source_key TEXT NOT NULL, state_json TEXT NOT NULL,
+    FOREIGN KEY(sensor_id) REFERENCES channel_sensors(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS interface_poll_hold_seen (
+    bundle_id TEXT PRIMARY KEY, observed_at REAL NOT NULL,
+    FOREIGN KEY(bundle_id) REFERENCES channel_sensors(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS sensor_dependency_rules (
+    child_id TEXT PRIMARY KEY, masters_json TEXT NOT NULL,
+    scope_key TEXT NOT NULL, mode TEXT NOT NULL, recovery_seconds INTEGER NOT NULL,
+    revision TEXT NOT NULL, phase TEXT NOT NULL DEFAULT 'CLEAR',
+    changed_at REAL NOT NULL DEFAULT 0, ready_after REAL NOT NULL DEFAULT 0,
+    FOREIGN KEY(child_id) REFERENCES channel_sensors(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS monitor_notification_pauses (
+    batch TEXT NOT NULL, sensor_id TEXT NOT NULL, device TEXT NOT NULL,
+    sensor_key TEXT NOT NULL, binding TEXT NOT NULL, scope TEXT NOT NULL,
+    target TEXT NOT NULL, start_ts REAL NOT NULL, end_ts REAL NOT NULL,
+    reason TEXT NOT NULL, actor TEXT NOT NULL, cancelled_ts REAL,
+    cancelled_by TEXT NOT NULL DEFAULT '', PRIMARY KEY(batch,sensor_id)
+);
+CREATE INDEX IF NOT EXISTS idx_notification_pause_sensor ON monitor_notification_pauses(sensor_id,end_ts,cancelled_ts);
+CREATE INDEX IF NOT EXISTS idx_notification_pause_scope ON monitor_notification_pauses(scope,target,start_ts);
+CREATE TABLE IF NOT EXISTS monitor_stop_holds (
+    batch TEXT PRIMARY KEY, device TEXT NOT NULL, binding TEXT NOT NULL, incarnation TEXT NOT NULL,
+    start_ts REAL NOT NULL, end_ts REAL NOT NULL, reason TEXT NOT NULL,
+    actor TEXT NOT NULL, cancelled_ts REAL, cancelled_by TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_stop_hold_device ON monitor_stop_holds(device,end_ts,cancelled_ts);
+CREATE TABLE IF NOT EXISTS monitor_scoped_stop_holds (
+    batch TEXT NOT NULL, scope TEXT NOT NULL, target TEXT NOT NULL,
+    device TEXT NOT NULL, job_key TEXT NOT NULL, binding TEXT NOT NULL,
+    start_ts REAL NOT NULL, end_ts REAL NOT NULL, reason TEXT NOT NULL,
+    actor TEXT NOT NULL, cancelled_ts REAL, cancelled_by TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY(batch,device,job_key)
+);
+CREATE INDEX IF NOT EXISTS idx_scoped_stop_job ON monitor_scoped_stop_holds(device,job_key,end_ts);
+CREATE INDEX IF NOT EXISTS idx_scoped_stop_scope ON monitor_scoped_stop_holds(scope,target,start_ts);
+CREATE TABLE IF NOT EXISTS availability_targets (
+    sensor_id TEXT PRIMARY KEY, target REAL NOT NULL, minimum_coverage REAL NOT NULL,
+    updated_at REAL NOT NULL, actor TEXT NOT NULL,
+    FOREIGN KEY(sensor_id) REFERENCES channel_sensors(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS site_stop_holds (
+    id TEXT PRIMARY KEY, site TEXT NOT NULL, generation TEXT NOT NULL, instance TEXT NOT NULL,
+    start_ts REAL NOT NULL, end_ts REAL NOT NULL, reason TEXT NOT NULL, actor TEXT NOT NULL,
+    review_digest TEXT NOT NULL, cancelled_ts REAL, cancelled_by TEXT NOT NULL DEFAULT '',
+    challenge TEXT NOT NULL DEFAULT '', issued_at REAL, ack_challenge TEXT NOT NULL DEFAULT '',
+    first_confirmed_at REAL, confirmed_at REAL
+);
+CREATE INDEX IF NOT EXISTS idx_site_stop_holds_site ON site_stop_holds(site,generation,instance,end_ts);
+CREATE TABLE IF NOT EXISTS site_stop_receipts (
+    hold_id TEXT NOT NULL, challenge TEXT NOT NULL, issued_at REAL NOT NULL,
+    observed_at REAL NOT NULL, PRIMARY KEY(hold_id,challenge),
+    FOREIGN KEY(hold_id) REFERENCES site_stop_holds(id) ON DELETE RESTRICT
+);
+CREATE TABLE IF NOT EXISTS site_sla_contracts (
+    id TEXT PRIMARY KEY, site TEXT NOT NULL, effective_at REAL NOT NULL,
+    expires_at REAL NOT NULL, actor TEXT NOT NULL, body TEXT NOT NULL,
+    digest TEXT NOT NULL, UNIQUE(site,effective_at)
+);
+CREATE INDEX IF NOT EXISTS idx_site_sla_contracts_site ON site_sla_contracts(site,effective_at);
+CREATE TABLE IF NOT EXISTS site_sla_report_schedules (
+    site TEXT PRIMARY KEY, days INTEGER NOT NULL, format TEXT NOT NULL,
+    actor TEXT NOT NULL, start_day REAL NOT NULL, attempted_day REAL,
+    status TEXT NOT NULL, generated_at REAL, report_start REAL, report_end REAL,
+    expires_at REAL, content TEXT, digest TEXT,
+    weekday INTEGER NOT NULL DEFAULT -1 CHECK(weekday IN (-1,0,1,2,3,4,5,6))
+);
+
+CREATE TABLE IF NOT EXISTS sensor_channel_samples (
+    sample_id TEXT PRIMARY KEY, sensor_key TEXT NOT NULL, schema_key TEXT NOT NULL,
+    device TEXT NOT NULL, sensor_type TEXT NOT NULL, resource TEXT NOT NULL,
+    observed_at REAL NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL,
+    observer TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_channel_samples_key ON sensor_channel_samples(sensor_key,observed_at);
+CREATE INDEX IF NOT EXISTS idx_channel_samples_time ON sensor_channel_samples(observed_at);
+CREATE TABLE IF NOT EXISTS ping_observer_grants (
+    site TEXT NOT NULL, sensor_id TEXT NOT NULL, grant_id TEXT NOT NULL,
+    generation TEXT NOT NULL, base_key TEXT NOT NULL, owner_scope TEXT NOT NULL,
+    PRIMARY KEY(site,sensor_id),
+    FOREIGN KEY(sensor_id) REFERENCES channel_sensors(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS ping_observer_samples (
+    sample_id TEXT PRIMARY KEY, site TEXT NOT NULL, generation TEXT NOT NULL,
+    instance TEXT NOT NULL, seq BIGINT NOT NULL, grant_id TEXT NOT NULL,
+    sensor_id TEXT NOT NULL, device TEXT NOT NULL, observed_at REAL NOT NULL,
+    status TEXT NOT NULL, payload TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ping_observer_site_time ON ping_observer_samples(site,observed_at,sample_id);
+CREATE INDEX IF NOT EXISTS idx_ping_observer_time ON ping_observer_samples(observed_at);
+CREATE TABLE IF NOT EXISTS ping_checks (
+    device TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0,
+    packets INTEGER NOT NULL DEFAULT 4, interval_seconds INTEGER NOT NULL DEFAULT 60,
+    timeout_ms INTEGER NOT NULL DEFAULT 1000,
+    FOREIGN KEY(device) REFERENCES devices(name) ON UPDATE CASCADE ON DELETE CASCADE
+);
+
+-- ---- devices (v1) ----------------------------------------------------------
+
 CREATE TABLE IF NOT EXISTS runs (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
     device   TEXT NOT NULL,
@@ -174,6 +294,27 @@ CREATE TABLE IF NOT EXISTS group_members (
     group_name  TEXT NOT NULL,
     device_name TEXT NOT NULL,
     PRIMARY KEY (group_name, device_name)
+);
+
+-- Explicit policy parents, separate from ordinary group classification.
+CREATE TABLE IF NOT EXISTS monitor_group_policies (
+    name TEXT PRIMARY KEY, parent_name TEXT NOT NULL DEFAULT '', interval_seconds INTEGER, link_delay_seconds INTEGER,
+    FOREIGN KEY(name) REFERENCES groups(name) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS monitor_device_policies (
+    device TEXT PRIMARY KEY, group_name TEXT NOT NULL DEFAULT '', interval_seconds INTEGER, link_delay_seconds INTEGER,
+    FOREIGN KEY(device) REFERENCES devices(name) ON UPDATE CASCADE ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS monitor_service_cadence (
+    sensor_id TEXT PRIMARY KEY, binding TEXT NOT NULL, interval_seconds INTEGER NOT NULL, revision TEXT NOT NULL,
+    FOREIGN KEY(sensor_id) REFERENCES channel_sensors(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS manual_discovery_runs (
+    id TEXT PRIMARY KEY, created REAL NOT NULL, completed REAL,
+    state TEXT NOT NULL, actor TEXT NOT NULL, plan_json TEXT NOT NULL,
+    results_json TEXT NOT NULL DEFAULT '[]'
 );
 
 -- ---- users / RBAC ----------------------------------------------------------
@@ -308,6 +449,17 @@ CREATE TABLE IF NOT EXISTS interface_stats (
     PRIMARY KEY (device, ifindex)
 );
 
+-- One overwritten row per current interface, not a second history.
+-- Raw Counter64 values are decimal strings in payload, avoiding signed overflow.
+CREATE TABLE IF NOT EXISTS interface_counter_state (
+    device TEXT NOT NULL,
+    ifindex TEXT NOT NULL,
+    ts REAL NOT NULL,
+    payload TEXT NOT NULL,
+    PRIMARY KEY(device, ifindex),
+    FOREIGN KEY(device) REFERENCES devices(name) ON DELETE CASCADE ON UPDATE CASCADE
+);
+
 -- rolling per-interface rate samples for live graphs (pruned by time window)
 CREATE TABLE IF NOT EXISTS interface_samples (
     device  TEXT NOT NULL,
@@ -332,6 +484,7 @@ CREATE TABLE IF NOT EXISTS audit (
     detail TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit(ts);
+CREATE INDEX IF NOT EXISTS idx_audit_action_ts ON audit(action,ts,id);
 
 -- ---- monitor history + alerting -------------------------------------------
 CREATE TABLE IF NOT EXISTS monitor_results (
@@ -342,9 +495,73 @@ CREATE TABLE IF NOT EXISTS monitor_results (
     target TEXT NOT NULL,          -- tcp/22, https://host/api, host:443
     status TEXT NOT NULL,          -- open/closed/filtered | 200/down | valid/invalid
     value  REAL,                   -- latency ms | http code | days-to-expiry
-    detail TEXT NOT NULL DEFAULT ''
+    detail TEXT NOT NULL DEFAULT '',
+    sample_id TEXT,
+    sample_digest TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_mr ON monitor_results(device, kind, target, ts);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mr_sample_id ON monitor_results(sample_id);
+
+-- Central current acquisition, independent of disposable history.
+-- Shared central service storage; remote Site authority is separate.
+CREATE TABLE IF NOT EXISTS monitor_current_results (
+    device TEXT NOT NULL REFERENCES devices(name) ON DELETE CASCADE ON UPDATE CASCADE,
+    kind TEXT NOT NULL, target TEXT NOT NULL,
+    ts REAL NOT NULL, status TEXT NOT NULL, value REAL, detail TEXT NOT NULL,
+    source TEXT NOT NULL, sample_id TEXT NOT NULL UNIQUE, sample_digest TEXT NOT NULL,
+    last_valid_ts REAL,
+    quality TEXT NOT NULL, reason_code TEXT NOT NULL, reason_summary TEXT NOT NULL, retry_at REAL,
+    history_paused INTEGER NOT NULL DEFAULT 0,
+    gap_start REAL, gap_end REAL, gap_skipped INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(device,kind,target)
+);
+
+-- Compact replay receipts for skipped central results and new central Ping results.
+-- Same seven-day replay horizon as retained raw history, no measurement payload.
+CREATE TABLE IF NOT EXISTS monitor_skipped_receipts (
+    sample_id TEXT PRIMARY KEY, sample_digest TEXT NOT NULL, ts REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_monitor_skipped_ts ON monitor_skipped_receipts(ts);
+
+-- One shared bounded summary of compact receipt omissions, not a raw receipt.
+CREATE TABLE IF NOT EXISTS monitor_receipt_overflow (
+    id INTEGER PRIMARY KEY CHECK(id=1), first_ts REAL NOT NULL, last_ts REAL NOT NULL, omitted INTEGER NOT NULL
+);
+
+-- A durable marker for a central SNMP cycle whose raw System commit preceded
+-- full projection completion. Diagnostic only; never replay or authorize I/O.
+CREATE TABLE IF NOT EXISTS monitor_snmp_pending (
+    device TEXT PRIMARY KEY REFERENCES devices(name) ON DELETE CASCADE ON UPDATE CASCADE,
+    cycle_id TEXT NOT NULL, started_ts REAL NOT NULL, device_created REAL NOT NULL,
+    device_updated REAL NOT NULL, credential_revision TEXT
+);
+
+-- Closed central history gaps: one row per completed pause, not per sample.
+CREATE TABLE IF NOT EXISTS monitor_history_gaps (
+    device TEXT NOT NULL REFERENCES devices(name) ON DELETE CASCADE ON UPDATE CASCADE,
+    kind TEXT NOT NULL, target TEXT NOT NULL,
+    start_ts REAL NOT NULL, end_ts REAL NOT NULL, skipped INTEGER NOT NULL,
+    PRIMARY KEY(device,kind,target,start_ts)
+);
+CREATE INDEX IF NOT EXISTS idx_monitor_history_gaps_end ON monitor_history_gaps(end_ts);
+
+-- Central derived projection history omissions: bounded interval summaries,
+-- not observations, transitions, or Site/SLA coverage. Empty device = global.
+CREATE TABLE IF NOT EXISTS monitor_projection_history_gaps (
+    scope TEXT NOT NULL, device TEXT NOT NULL, start_ts REAL NOT NULL,
+    end_ts REAL, scalar_skipped INTEGER NOT NULL, channel_skipped INTEGER NOT NULL,
+    PRIMARY KEY(scope,start_ts)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_projection_open_gap ON monitor_projection_history_gaps(scope) WHERE end_ts IS NULL;
+CREATE INDEX IF NOT EXISTS idx_projection_gap_end ON monitor_projection_history_gaps(end_ts);
+-- One bounded fallback summary. These timestamps are first/last omissions,
+-- NOT a continuous paused interval and NOT per-device coverage.
+CREATE TABLE IF NOT EXISTS monitor_projection_gap_overflow (
+    id INTEGER PRIMARY KEY CHECK(id=1), first_ts REAL NOT NULL,
+    last_ts REAL NOT NULL, scalar_skipped INTEGER NOT NULL,
+    channel_skipped INTEGER NOT NULL
+);
+
 
 CREATE TABLE IF NOT EXISTS alert_rules (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -494,9 +711,17 @@ CREATE TABLE IF NOT EXISTS maintenance_windows (
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, device TEXT NOT NULL DEFAULT '',
     start_ts REAL NOT NULL, end_ts REAL NOT NULL, reason TEXT NOT NULL DEFAULT '',
     created_by TEXT NOT NULL DEFAULT '', created_ts REAL NOT NULL,
-    cancelled_by TEXT NOT NULL DEFAULT '', cancelled_ts REAL
+    cancelled_by TEXT NOT NULL DEFAULT '', cancelled_ts REAL,
+    policy_group TEXT NOT NULL DEFAULT '', policy_batch TEXT NOT NULL DEFAULT '',
+    policy_host TEXT, policy_device_created REAL,
+    recovery_seconds INTEGER NOT NULL DEFAULT 0, recovery_identity TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_maintenance_active ON maintenance_windows(device, start_ts, end_ts, cancelled_ts);
+CREATE INDEX IF NOT EXISTS idx_maintenance_policy_batch ON maintenance_windows(policy_batch);
+CREATE TABLE IF NOT EXISTS notification_policy_revisions (
+    revision INTEGER PRIMARY KEY AUTOINCREMENT, seed_digest TEXT NOT NULL,
+    body TEXT NOT NULL, body_digest TEXT NOT NULL, actor TEXT NOT NULL, created_ts REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS notification_deliveries (
     id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, alert_id INTEGER, report_run_id INTEGER,
     state TEXT NOT NULL DEFAULT 'PENDING', attempts INTEGER NOT NULL DEFAULT 0,
@@ -504,6 +729,54 @@ CREATE TABLE IF NOT EXISTS notification_deliveries (
     last_error TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_notification_due ON notification_deliveries(state, next_attempt_ts);
+CREATE TABLE IF NOT EXISTS cloud_read_budget (
+    provider TEXT PRIMARY KEY, next_ts REAL NOT NULL
+);
+-- Local scheduled cloud waiters; no credentials or execution claims.
+CREATE TABLE IF NOT EXISTS cloud_budget_waiters (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id TEXT NOT NULL UNIQUE,
+    buckets TEXT NOT NULL,
+    first_ts REAL NOT NULL,
+    expires_ts REAL NOT NULL,
+    manual_requested INTEGER NOT NULL DEFAULT 0,
+    credential_revision TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_cloud_waiters_expiry ON cloud_budget_waiters(expires_ts);
+CREATE TABLE IF NOT EXISTS notification_recipient_receipts (
+    delivery_id INTEGER NOT NULL, recipient TEXT NOT NULL, ordinal INTEGER NOT NULL,
+    route_digest TEXT NOT NULL, state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+    attempted_ts REAL, smtp_code INTEGER,
+    PRIMARY KEY(delivery_id,recipient), UNIQUE(delivery_id,ordinal)
+);
+CREATE TABLE IF NOT EXISTS notification_recipient_attempts (
+    delivery_id INTEGER NOT NULL, recipient TEXT NOT NULL, attempt INTEGER NOT NULL,
+    admitted_ts REAL NOT NULL, completed_ts REAL, state TEXT NOT NULL, smtp_code INTEGER,
+    PRIMARY KEY(delivery_id,recipient,attempt)
+);
+CREATE TABLE IF NOT EXISTS notification_https_deliveries (
+    delivery_id INTEGER NOT NULL, alias TEXT NOT NULL, kind TEXT NOT NULL,
+    route_proof TEXT NOT NULL, policy_proof TEXT NOT NULL, alert_proof TEXT NOT NULL,
+    state TEXT NOT NULL, attempts INTEGER NOT NULL, next_ts REAL NOT NULL, created_ts REAL NOT NULL,
+    PRIMARY KEY(delivery_id,alias)
+);
+CREATE INDEX IF NOT EXISTS idx_notification_https_due ON notification_https_deliveries(state,next_ts);
+CREATE TABLE IF NOT EXISTS notification_https_independent (
+    delivery_id INTEGER PRIMARY KEY, alias TEXT NOT NULL, config_proof TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS notification_https_attempts (
+    delivery_id INTEGER NOT NULL, alias TEXT NOT NULL, attempt INTEGER NOT NULL,
+    admitted_ts REAL NOT NULL, completed_ts REAL, state TEXT NOT NULL, status INTEGER,
+    PRIMARY KEY(delivery_id,alias,attempt)
+);
+CREATE TABLE IF NOT EXISTS notification_email_actions (
+    token_hash TEXT PRIMARY KEY, delivery_id INTEGER NOT NULL, attempt INTEGER NOT NULL,
+    action TEXT NOT NULL, alert_proof TEXT NOT NULL, scope_proof TEXT NOT NULL,
+    config_proof TEXT NOT NULL, issued_ts REAL NOT NULL, expires_ts REAL NOT NULL,
+    consumed_ts REAL, consumed_by TEXT, revoked_ts REAL,
+    UNIQUE(delivery_id,attempt,action)
+);
+CREATE INDEX IF NOT EXISTS idx_notification_email_delivery ON notification_email_actions(delivery_id);
 CREATE TABLE IF NOT EXISTS report_schedules (
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
     interval_seconds INTEGER NOT NULL, lookback_hours INTEGER NOT NULL DEFAULT 24, next_run_ts REAL NOT NULL,
@@ -1111,7 +1384,7 @@ def _schema_statements(*, indexes=None):
     """
     base, idx = [], []
     for stmt in _split_sql_script(_SCHEMA):
-        target = idx if stmt.lstrip().upper().startswith("CREATE INDEX") else base
+        target = idx if stmt.lstrip().upper().startswith(("CREATE INDEX", "CREATE UNIQUE INDEX")) else base
         target.append(stmt)
     if indexes is True:
         return idx
@@ -1121,6 +1394,21 @@ def _schema_statements(*, indexes=None):
 
 
 _MIGRATIONS = [
+    ("site_sla_report_schedules", "weekday", "INTEGER NOT NULL DEFAULT -1 CHECK(weekday IN (-1,0,1,2,3,4,5,6))"),
+    ("monitor_snmp_pending", "credential_revision", "TEXT"),
+    ("cloud_budget_waiters", "manual_requested", "INTEGER NOT NULL DEFAULT 0"),
+    ("cloud_budget_waiters", "credential_revision", "TEXT"),
+    ("devices", "availability_epoch", "TEXT NOT NULL DEFAULT ''"),
+    ("maintenance_windows", "policy_group", "TEXT NOT NULL DEFAULT ''"),
+    ("maintenance_windows", "policy_batch", "TEXT NOT NULL DEFAULT ''"),
+    ("maintenance_windows", "policy_host", "TEXT"),
+    ("maintenance_windows", "policy_device_created", "REAL"),
+    ("maintenance_windows", "recovery_seconds", "INTEGER NOT NULL DEFAULT 0"),
+    ("maintenance_windows", "recovery_identity", "TEXT NOT NULL DEFAULT ''"),
+    ("monitor_group_policies", "link_delay_seconds", "INTEGER"),
+    ("monitor_device_policies", "link_delay_seconds", "INTEGER"),
+    ("monitor_results", "sample_id", "TEXT"),
+    ("monitor_results", "sample_digest", "TEXT"),
     ("devices", "snmp_version", "TEXT NOT NULL DEFAULT ''"),   # '', v2c, v3
     ("devices", "snmp_ref", "TEXT"),                            # vault entry
     ("devices", "device_type", "TEXT NOT NULL DEFAULT 'network'"),  # system|network|application
@@ -1269,6 +1557,9 @@ class _LockedConn:
     def __init__(self, conn, lock):
         self._c = conn
         self.lock = lock
+        self._transaction_depth = 0
+        self._transaction_aborted = False
+        self.strict_site_projection = False
         # Resolve the already-open database, never the process cwd. In-memory
         # databases have no filename and must keep using their original handle.
         filename = next((r[2] for r in conn.execute("PRAGMA database_list")
@@ -1277,6 +1568,7 @@ class _LockedConn:
         self._maintenance_uri = Path(filename).as_uri() + "?mode=rw" if filename else None
 
     def prune_sensor_history_batch(self, observation_before, transition_before, limit):
+        require_unheld()
         if self._maintenance_uri:
             # WAL readers (including /login) keep their own shared handle/lock.
             # Refuse to create a missing DB; abandon a busy writer quickly.
@@ -1300,17 +1592,108 @@ class _LockedConn:
 
     def execute(self, sql, params=()):
         with self.lock:
+            require_unheld()
+            if self._transaction_depth and (self._transaction_aborted or not self._c.in_transaction):
+                self._transaction_aborted = True
+                raise RuntimeError("Owned SQLite transaction already aborted; no further writes permitted")
             cur = self._c.execute(sql, params)
             rows = cur.fetchall()          # [] for INSERT/UPDATE/DELETE/DDL
             return _Result(rows, cur.lastrowid, cur.rowcount, cur.description)
 
     def executescript(self, sql):
         with self.lock:
+            require_unheld()
+            if self._transaction_depth:
+                raise RuntimeError("executescript would commit an active transaction")
             self._c.executescript(sql)
+
+    @contextmanager
+    def transaction(self):
+        """Own the root transaction or an explicit nested savepoint."""
+        with self.lock:
+            require_unheld()
+            depth = self._transaction_depth
+            name = f"netconfig_atomic_{depth}"
+            if depth:
+                if self._transaction_aborted or not self._c.in_transaction:
+                    self._transaction_aborted=True
+                    raise RuntimeError("Owned SQLite transaction already aborted")
+                self._c.execute(f"SAVEPOINT {name}")
+            else:
+                self._transaction_aborted=False
+                if self._c.in_transaction:
+                    raise RuntimeError("Cannot adopt an unrelated SQLite transaction")
+                self._c.execute("BEGIN IMMEDIATE")
+            self._transaction_depth += 1
+            try:
+                yield self
+                require_unheld()
+                if self._transaction_aborted or not self._c.in_transaction:
+                    self._transaction_aborted=True
+                    raise RuntimeError("Owned SQLite transaction aborted; result was not saved")
+                if depth:
+                    self._c.execute(f"RELEASE SAVEPOINT {name}")
+                else:
+                    self._c.commit()
+            except BaseException:
+                if depth:
+                    # SQLITE_FULL/IOERR can abort the *whole* transaction.
+                    # Do not mask the original error with a missing savepoint,
+                    # or allow a caller that catches it to write in autocommit.
+                    if not self._c.in_transaction:
+                        self._transaction_aborted=True
+                    else:
+                        try:
+                            self._c.execute(f"ROLLBACK TO SAVEPOINT {name}")
+                            self._c.execute(f"RELEASE SAVEPOINT {name}")
+                        except sqlite3.Error:
+                            self._transaction_aborted=True
+                else:
+                    self._c.rollback()
+                raise
+            finally:
+                self._transaction_depth -= 1
+                if not depth:
+                    self._transaction_aborted=False
+
+    @contextmanager
+    def read_transaction(self):
+        """A root read-only WAL snapshot; never reserve the writer lock."""
+        with self.lock:
+            require_unheld()
+            if self._transaction_depth or self._c.in_transaction:
+                raise RuntimeError("Read snapshot must own its root transaction")
+            before = int(self._c.execute("PRAGMA query_only").fetchone()[0])
+            self._c.execute("PRAGMA query_only=ON")
+            try:
+                self._c.execute("BEGIN")
+                self._transaction_depth += 1
+                try:
+                    yield self
+                    self._c.commit()
+                except BaseException:
+                    self._c.rollback()
+                    raise
+                finally:
+                    self._transaction_depth -= 1
+            finally:
+                self._c.execute(f"PRAGMA query_only={before}")
 
     def commit(self):
         with self.lock:
-            self._c.commit()
+            if not self._transaction_depth:
+                try:
+                    require_unheld()
+                except RuntimeError:
+                    self._c.rollback()
+                    raise
+                self._c.commit()
+
+    def rollback(self):
+        with self.lock:
+            if self._transaction_depth:
+                raise RuntimeError("Rollback must be handled by the owning transaction")
+            self._c.rollback()
 
     def close(self):
         with self.lock:
@@ -1327,6 +1710,7 @@ class Database:
     schema_revision = "mc11-topology-change-planning-1"
 
     def __init__(self, path):
+        require_unheld()
         self.path = path
         raw = sqlite3.connect(path, check_same_thread=False)
         raw.row_factory = sqlite3.Row
@@ -1337,13 +1721,41 @@ class Database:
         # columns referenced by newer indexes, so indexes must come after migrate.
         base_schema = ";\n".join(_schema_statements(indexes=False)) + ";"
         raw.executescript(base_schema)
+        raw.executescript("""CREATE TABLE IF NOT EXISTS monitor_snmp_staged (
+            device TEXT PRIMARY KEY REFERENCES devices(name) ON DELETE CASCADE ON UPDATE CASCADE,
+            created_ts REAL NOT NULL, expires_ts REAL NOT NULL, request_digest TEXT NOT NULL,
+            payload TEXT NOT NULL, payload_digest TEXT NOT NULL
+        );""")
         self._lock = threading.RLock()
         self.conn = _LockedConn(raw, self._lock)
         self._migrate()
         index_schema = ";\n".join(_schema_statements(indexes=True)) + ";"
         self.conn.executescript(index_schema)
         self.conn.commit()
+        from .monitor_checks import migrate_config
+        try:
+            migrate_config(self.conn)
+        except BaseException:
+            self.conn.close()
+            raise
         self._stamp_schema_revision()
+        # INV-04 local registry has its own additive SQLite schema contract.
+        from .ipam_local import initialize as initialize_ipam
+        try:
+            initialize_ipam(self)
+            from .duty_planning_local import initialize as initialize_duty_planning
+            initialize_duty_planning(self)
+            from .local_policy_drafts import initialize as initialize_policy_drafts
+            initialize_policy_drafts(self)
+            from .local_support_lifecycle import initialize as initialize_support_lifecycle
+            initialize_support_lifecycle(self)
+            from .local_resource_associations import initialize as initialize_resource_associations
+            initialize_resource_associations(self)
+            from .local_channel_batches import initialize as initialize_channel_batches
+            initialize_channel_batches(self)
+        except BaseException:
+            self.conn.close()
+            raise
 
     def _migrate(self):
         for table, col, coldef in _MIGRATIONS:
@@ -1463,12 +1875,12 @@ class Database:
         return [dict(r) for r in rows]
 
     # ---- monitor history ------------------------------------------------
-    def record_result(self, device, kind, target, status, value=None, detail=""):
+    def record_result(self, device, kind, target, status, value=None, detail="", observed_at=None):
         import time
         self.conn.execute(
             "INSERT INTO monitor_results (ts, device, kind, target, status, value, detail) "
             "VALUES (?,?,?,?,?,?,?)",
-            (time.time(), device, kind, target, status,
+            (time.time() if observed_at is None else float(observed_at), device, kind, target, status,
              None if value is None else float(value), detail or ""))
         self.conn.commit()
 
@@ -1510,7 +1922,30 @@ class Database:
             "SELECT id FROM monitor_results WHERE device=? AND kind=wanted.kind "
             "AND target=wanted.target ORDER BY ts DESC,id DESC LIMIT 1)",
             (*params, device)).fetchall()
-        return {(row["kind"], row["target"]): dict(row) for row in rows}
+        latest = {(row["kind"], row["target"]): dict(row) for row in rows}
+        from .storage_transactions import table_present
+        # Site tables are optional on first installs; never assume they exist.
+        site_table = table_present(self.conn, "site_device_assignments")
+        site_filter = " WHERE NOT EXISTS (SELECT 1 FROM site_device_assignments WHERE device=result.device)" if site_table else ""
+        current = self.conn.execute(
+            f"WITH wanted(kind,target) AS (VALUES {values}) "
+            "SELECT result.* FROM wanted JOIN monitor_current_results AS result "
+            "ON result.device=? AND result.kind=wanted.kind AND result.target=wanted.target" + site_filter,
+            (*params, device)).fetchall()
+        for row in current:
+            key = (row["kind"], row["target"])
+            if key not in latest or row["ts"] >= latest[key]["ts"]:
+                latest[key] = dict(row)
+        return latest
+
+    def recent_monitor_history_gaps(self, device, kind, target, limit=8):
+        """Closed central target-key gap summaries, not SLA or identity proof."""
+        from .storage_transactions import table_present
+        site_table=table_present(self.conn, "site_device_assignments")
+        if site_table and self.conn.execute("SELECT 1 FROM site_device_assignments WHERE device=?",(device,)).fetchone():
+            return []
+        from .history_policy import history_since
+        return [dict(r) for r in self.conn.execute("SELECT start_ts,end_ts,skipped FROM monitor_history_gaps WHERE device=? AND kind=? AND target=? AND end_ts>=? ORDER BY start_ts DESC LIMIT ?",(device,kind,target,history_since(),max(1,min(8,int(limit))))).fetchall()]
 
     # ---- alert rules ----------------------------------------------------
     def add_rule(self, name, device, metric, target, op, threshold, severity="medium"):
@@ -1574,10 +2009,11 @@ class Database:
         q += " ORDER BY last_ts DESC LIMIT ?"; args.append(limit)
         return [dict(r) for r in self.conn.execute(q, args).fetchall()]
 
-    def set_arp(self, device, entries):
+    def set_arp(self, device, entries, *, observed_at=None, positive_only=False):
         import time
-        now = time.time()
-        self.conn.execute("DELETE FROM arp_entries WHERE device=?", (device,))
+        now = time.time() if observed_at is None else float(observed_at)
+        if not positive_only:
+            self.conn.execute("DELETE FROM arp_entries WHERE device=?", (device,))
         for e in entries:
             self.conn.execute(
                 "INSERT OR REPLACE INTO arp_entries (device, ip, mac, ifindex, ts) "
@@ -1589,6 +2025,10 @@ class Database:
         return [dict(r) for r in self.conn.execute(
             "SELECT * FROM arp_entries WHERE device=? ORDER BY ip", (device,)).fetchall()]
 
+    def arp_observations(self):
+        return [dict(r) for r in self.conn.execute(
+            "SELECT device, ip, mac, ifindex, ts FROM arp_entries ORDER BY ts, device, ip").fetchall()]
+
     def arp_index(self):
         """Newest ARP observation per IP across all devices: {ip: row}. One query,
         used to label traffic-analytics hosts without per-row lookups."""
@@ -1598,10 +2038,11 @@ class Database:
             out[r["ip"]] = dict(r)
         return out
 
-    def set_mac_table(self, device, entries):
+    def set_mac_table(self, device, entries, *, observed_at=None, positive_only=False):
         import time
-        now = time.time()
-        self.conn.execute("DELETE FROM mac_table WHERE device=?", (device,))
+        now = time.time() if observed_at is None else float(observed_at)
+        if not positive_only:
+            self.conn.execute("DELETE FROM mac_table WHERE device=?", (device,))
         for e in entries:
             self.conn.execute(
                 "INSERT OR REPLACE INTO mac_table (device, mac, port, ifindex, ifdescr, ts) "
@@ -1613,10 +2054,11 @@ class Database:
         return [dict(r) for r in self.conn.execute(
             "SELECT * FROM mac_table WHERE device=? ORDER BY ifdescr, mac", (device,)).fetchall()]
 
-    def set_ip_neighbors(self, device, entries):
+    def set_ip_neighbors(self, device, entries, *, observed_at=None, positive_only=False):
         import time
-        now = time.time()
-        self.conn.execute("DELETE FROM ip_neighbors WHERE device=?", (device,))
+        now = time.time() if observed_at is None else float(observed_at)
+        if not positive_only:
+            self.conn.execute("DELETE FROM ip_neighbors WHERE device=?", (device,))
         for e in entries:
             self.conn.execute(
                 "INSERT OR REPLACE INTO ip_neighbors "
@@ -1636,10 +2078,11 @@ class Database:
                 "SELECT * FROM ip_neighbors ORDER BY device,ip,ifindex").fetchall()
         return [dict(r) for r in rows]
 
-    def set_vlan_fdb(self, device, entries):
+    def set_vlan_fdb(self, device, entries, *, observed_at=None, positive_only=False):
         import time
-        now = time.time()
-        self.conn.execute("DELETE FROM vlan_fdb WHERE device=?", (device,))
+        now = time.time() if observed_at is None else float(observed_at)
+        if not positive_only:
+            self.conn.execute("DELETE FROM vlan_fdb WHERE device=?", (device,))
         for e in entries:
             self.conn.execute(
                 "INSERT OR REPLACE INTO vlan_fdb "
@@ -1660,10 +2103,18 @@ class Database:
                 "SELECT * FROM vlan_fdb ORDER BY device,vlan_id,ifdescr,mac").fetchall()
         return [dict(r) for r in rows]
 
-    def set_neighbors(self, device, entries):
+    def set_neighbors(self, device, entries, *, observed_at=None, protocol=None, positive_only=False):
         import time
-        now = time.time()
-        self.conn.execute("DELETE FROM l2_neighbors WHERE device=?", (device,))
+        now = time.time() if observed_at is None else float(observed_at)
+        if protocol is None:
+            if positive_only:
+                raise ValueError("Positive neighbor projection requires protocol")
+            self.conn.execute("DELETE FROM l2_neighbors WHERE device=?", (device,))
+        else:
+            if any(e.get("protocol") != protocol for e in entries):
+                raise ValueError("Neighbor protocol does not match snapshot")
+            if not positive_only:
+                self.conn.execute("DELETE FROM l2_neighbors WHERE device=? AND protocol=?", (device,protocol))
         for e in entries:
             self.conn.execute(
                 "INSERT OR REPLACE INTO l2_neighbors "
@@ -1685,10 +2136,10 @@ class Database:
             rows = self.conn.execute("SELECT * FROM l2_neighbors ORDER BY device,local_port,sys_name").fetchall()
         return [dict(r) for r in rows]
 
-    def set_topology_device_identity(self, device, identity):
+    def set_topology_device_identity(self, device, identity, *, observed_at=None):
         import time
         row = dict(identity or {})
-        now = time.time()
+        now = time.time() if observed_at is None else float(observed_at)
         self.conn.execute(
             "INSERT OR REPLACE INTO topology_device_identity "
             "(device,sys_name,chassis_id,chassis_id_subtype,chassis_mac,chassis_serial,chassis_name,chassis_model,sys_cap_supported,sys_cap_enabled,source,ts) "
@@ -1706,10 +2157,11 @@ class Database:
             rows = self.conn.execute("SELECT * FROM topology_device_identity ORDER BY device").fetchall()
         return [dict(r) for r in rows]
 
-    def set_topology_interfaces(self, device, rows):
+    def set_topology_interfaces(self, device, rows, *, observed_at=None, positive_only=False):
         import time
-        now = time.time()
-        self.conn.execute("DELETE FROM topology_interface_identity WHERE device=?", (device,))
+        now = time.time() if observed_at is None else float(observed_at)
+        if not positive_only:
+            self.conn.execute("DELETE FROM topology_interface_identity WHERE device=?", (device,))
         for row in rows or []:
             self.conn.execute(
                 "INSERT OR REPLACE INTO topology_interface_identity "
@@ -1742,14 +2194,15 @@ class Database:
         r = self.conn.execute("SELECT * FROM digest_runs ORDER BY ts DESC LIMIT 1").fetchone()
         return dict(r) if r else None
 
-    def set_mib_values(self, device, entries, roots=0, error=""):
+    def set_mib_values(self, device, entries, roots=0, error="", *, observed_at=None, positive_only=False):
         import time
-        now = time.time()
+        now = time.time() if observed_at is None else float(observed_at)
         lock = getattr(self.conn, "lock", None)
         if lock:
             lock.acquire()
         try:
-            self.conn.execute("DELETE FROM mib_values WHERE device=?", (device,))
+            if not positive_only:
+                self.conn.execute("DELETE FROM mib_values WHERE device=?", (device,))
             for entry in entries:
                 self.conn.execute(
                     "INSERT OR REPLACE INTO mib_values "
@@ -1964,13 +2417,35 @@ class Database:
             raise ValueError("invalid operational alert state")
         self.conn.commit(); return self.get_operational_alert(alert_id)
 
-    def add_maintenance_window(self, name, device, start_ts, end_ts, reason, actor, now):
-        cur=self.conn.execute("INSERT INTO maintenance_windows(name,device,start_ts,end_ts,reason,created_by,created_ts) VALUES(?,?,?,?,?,?,?)",
-                              (name,device,float(start_ts),float(end_ts),reason,actor,float(now)))
-        self.conn.commit(); return dict(self.conn.execute("SELECT * FROM maintenance_windows WHERE id=?",(cur.lastrowid,)).fetchone())
+    def add_maintenance_window(self, name, device, start_ts, end_ts, reason, actor, now, *, recovery_seconds=0):
+        # Record the exact named device incarnation for historical reporting.
+        # Existing maintenance admission behavior remains unchanged.
+        from .storage_transactions import write_transaction
+        with write_transaction(self.conn):
+            identity=self.conn.execute("SELECT host,created,updated,enabled,availability_epoch FROM devices WHERE name=?",(device,)).fetchone() if device else None
+            if type(recovery_seconds) is not int or not 0<=recovery_seconds<=3600:
+                raise ValueError('Recovery wait must be 0–3600 seconds.')
+            recovery_identity=''
+            if recovery_seconds:
+                from .site_roster import owner
+                from .availability_reports import recovery_binding
+                if not identity or not identity['enabled'] or owner(self.conn,device):
+                    raise ValueError('Recovery wait requires an enabled central device.')
+                recovery_identity=recovery_binding(device,identity)
+            cur=self.conn.execute("INSERT INTO maintenance_windows(name,device,start_ts,end_ts,reason,created_by,created_ts,policy_host,policy_device_created,recovery_seconds,recovery_identity) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                                  (name,device,float(start_ts),float(end_ts),reason,actor,float(now),identity['host'] if identity else None,identity['created'] if identity else None,recovery_seconds,recovery_identity))
+            return dict(self.conn.execute("SELECT * FROM maintenance_windows WHERE id=?",(cur.lastrowid,)).fetchone())
 
     def active_maintenance_window(self, device, now):
-        row=self.conn.execute("SELECT * FROM maintenance_windows WHERE cancelled_ts IS NULL AND start_ts<=? AND end_ts>? AND (device='' OR device=?) ORDER BY CASE WHEN device=? THEN 0 ELSE 1 END, start_ts DESC LIMIT 1",
+        # Reviewed group batches never become global or follow a reused device name.
+        from .site_snmp_controller import table_present
+        remote = (" AND NOT EXISTS (SELECT 1 FROM site_device_assignments a WHERE a.device=w.device)"
+                  if table_present(self.conn, "site_device_assignments") else "")
+        row=self.conn.execute("SELECT w.* FROM maintenance_windows w WHERE w.cancelled_ts IS NULL "
+                              "AND w.start_ts<=? AND w.end_ts>? AND (w.device='' OR w.device=?) "
+                              "AND (w.policy_batch='' OR (w.device<>'' AND EXISTS (SELECT 1 FROM devices d "
+                              "WHERE d.name=w.device AND d.host=w.policy_host AND d.created=w.policy_device_created "
+                              "AND d.enabled=1)" + remote + ")) ORDER BY CASE WHEN w.device=? THEN 0 ELSE 1 END, w.start_ts DESC LIMIT 1",
                               (float(now),float(now),device,device)).fetchone()
         return dict(row) if row else None
 
@@ -1996,6 +2471,22 @@ class Database:
     def due_notifications(self, now, limit=50):
         return [dict(r) for r in self.conn.execute("SELECT * FROM notification_deliveries WHERE state IN ('PENDING','RETRY') AND next_attempt_ts<=? ORDER BY id LIMIT ?",
                                                    (float(now),int(limit))).fetchall()]
+
+    def defer_maintenance_notification(self, delivery_id, now, until, window_id):
+        return self.defer_notification(delivery_id,now,until,f'Maintenance window #{int(window_id)}: delivery deferred')
+
+    def defer_notification(self, delivery_id, now, until, reason):
+        # Do not change delivery attempt counters/timestamps or overwrite an
+        # actual previous transport failure. A cancelled window is noticed
+        # within the normal scheduler tick after the short recheck deadline.
+        result=self.conn.execute("UPDATE notification_deliveries SET next_attempt_ts=?, "
+                                 "last_error=CASE WHEN attempts=0 THEN ? ELSE last_error END "
+                                 "WHERE id=? AND state IN ('PENDING','RETRY') AND next_attempt_ts<=?",
+                                 (float(until),str(reason)[:500],int(delivery_id),float(now)))
+        self.conn.commit()
+        if result.rowcount!=1:
+            return None
+        return dict(self.conn.execute("SELECT * FROM notification_deliveries WHERE id=?",(int(delivery_id),)).fetchone())
 
     def update_notification(self, delivery_id, state, attempts, now, next_attempt_ts=None, error=""):
         sent=float(now) if state=='SENT' else None
@@ -2132,16 +2623,37 @@ class Database:
             raise ValueError("unknown cluster node")
         return self.get_cluster_node(node_id)
 
+    @contextmanager
+    def _task_transaction(self):
+        """Own the receipt commit; never adopt or commit another caller's writes."""
+        with self.conn.lock:
+            if self.conn._transaction_depth:
+                raise RuntimeError("Distributed task mutation requires an owning transaction")
+            with self.conn.transaction():
+                yield self.conn
+
+    @staticmethod
+    def _local_task_time(now):
+        stamp = float(now)
+        if not math.isfinite(stamp) or stamp <= 0:
+            raise ValueError("Distributed task clock unavailable")
+        return stamp
+
     def enqueue_distributed_task(self, queue, kind, payload, now, available_ts=None, replay_safe=False):
-        available = float(now if available_ts is None else available_ts)
-        cur = self.conn.execute(
-            "INSERT INTO distributed_tasks(queue,kind,payload,state,available_ts,replay_safe,created_ts,updated_ts) "
-            "VALUES(?,?,?,'PENDING',?,?,?,?)",
-            (queue or "default", kind, payload or "{}", available, int(bool(replay_safe)),
-             float(now), float(now)))
-        self.conn.commit()
-        return dict(self.conn.execute("SELECT * FROM distributed_tasks WHERE id=?",
-                                      (cur.lastrowid,)).fetchone())
+        stamp = self._local_task_time(now)
+        available = stamp if available_ts is None else float(available_ts)
+        if not math.isfinite(available):
+            raise ValueError("Distributed task availability clock unavailable")
+        with self._task_transaction() as conn:
+            cur = conn.execute(
+                "INSERT INTO distributed_tasks(queue,kind,payload,state,available_ts,replay_safe,created_ts,updated_ts) "
+                "VALUES(?,?,?,'PENDING',?,?,?,?)",
+                (queue or "default", kind, payload or "{}", available, int(bool(replay_safe)), stamp, stamp))
+            row = conn.execute("SELECT * FROM distributed_tasks WHERE id=?", (cur.lastrowid,)).fetchone()
+            if not row or row["state"] != "PENDING":
+                raise RuntimeError("Distributed task enqueue receipt unavailable")
+            receipt = dict(row)
+        return receipt
 
     @staticmethod
     def _claim_token():
@@ -2149,90 +2661,128 @@ class Database:
         return secrets.token_hex(24)
 
     def claim_distributed_task(self, queue, worker_id, now, lease_seconds=60, instance_id=""):
-        # R63 never silently replays an expired claim. Expired/partial work must
-        # first transition to RECOVERY_REQUIRED and be explicitly reconciled.
-        lease_until = float(now) + max(5, int(lease_seconds))
-        with self._lock:
-            row = self.conn.execute(
-                "SELECT * FROM distributed_tasks WHERE queue=? AND available_ts<=? AND state='PENDING' "
-                "ORDER BY id LIMIT 1", (queue or "default", float(now))).fetchone()
+        # Expired/partial work is never silently replayed.
+        stamp = self._local_task_time(now)
+        lease_until = stamp + max(5, int(lease_seconds))
+        if not math.isfinite(lease_until):
+            raise ValueError("Distributed task lease unavailable")
+        with self._task_transaction() as conn:
+            row = conn.execute(
+                "SELECT * FROM distributed_tasks WHERE queue=? AND available_ts<=? AND updated_ts<=? "
+                "AND state='PENDING' ORDER BY id LIMIT 1", (queue or "default", stamp, stamp)).fetchone()
             if not row:
                 return None
             attempts = int(row["attempts"] or 0) + 1
             generation = int(row["claim_generation"] or 0) + 1
             token = self._claim_token()
-            self.conn.execute(
+            cur = conn.execute(
                 "UPDATE distributed_tasks SET state='CLAIMED',claimed_by=?,claimed_instance=?,claim_ts=?,"
                 "lease_until=?,attempts=?,claim_generation=?,claim_token=?,recovery_reason='',updated_ts=? "
                 "WHERE id=? AND state='PENDING'",
-                (worker_id, str(instance_id or "")[:128], float(now), lease_until, attempts, generation,
-                 token, float(now), int(row["id"])))
-            self.conn.commit()
-            return dict(self.conn.execute("SELECT * FROM distributed_tasks WHERE id=?",
-                                          (int(row["id"]),)).fetchone())
+                (worker_id, str(instance_id or "")[:128], stamp, lease_until, attempts, generation,
+                 token, stamp, int(row["id"])))
+            if cur.rowcount != 1:
+                raise RuntimeError("Distributed task claim changed; no work admitted")
+            out = conn.execute("SELECT * FROM distributed_tasks WHERE id=?", (int(row["id"]),)).fetchone()
+            if (not out or out["state"] != "CLAIMED" or out["claimed_by"] != worker_id
+                    or out["claim_token"] != token or out["claim_generation"] != generation):
+                raise RuntimeError("Distributed task claim receipt changed; no work admitted")
+            receipt = dict(out)
+        return receipt
 
     def renew_distributed_task(self, task_id, worker_id, claim_token, claim_generation, now, lease_seconds=60):
-        lease_until = float(now) + max(5, int(lease_seconds))
-        cur = self.conn.execute(
-            "UPDATE distributed_tasks SET lease_until=?,updated_ts=? WHERE id=? AND state='CLAIMED' "
-            "AND claimed_by=? AND claim_token=? AND claim_generation=? AND lease_until>=?",
-            (lease_until, float(now), int(task_id), str(worker_id), str(claim_token),
-             int(claim_generation), float(now)))
-        self.conn.commit()
-        if not cur.rowcount:
-            raise ValueError("distributed task lease is stale or no longer owned by this worker")
-        return dict(self.conn.execute("SELECT * FROM distributed_tasks WHERE id=?", (int(task_id),)).fetchone())
+        if not claim_token or claim_generation is None:
+            raise ValueError("claim_token and claim_generation are required to renew a distributed task")
+        stamp = self._local_task_time(now)
+        lease_until = stamp + max(5, int(lease_seconds))
+        if not math.isfinite(lease_until):
+            raise ValueError("Distributed task lease unavailable")
+        with self._task_transaction() as conn:
+            cur = conn.execute(
+                "UPDATE distributed_tasks SET lease_until=MAX(lease_until,?),updated_ts=? WHERE id=? AND state='CLAIMED' "
+                "AND claimed_by=? AND claim_token=? AND claim_generation=? AND lease_until>=? AND updated_ts<=?",
+                (lease_until, stamp, int(task_id), str(worker_id), str(claim_token), int(claim_generation), stamp, stamp))
+            if cur.rowcount != 1:
+                raise ValueError("distributed task lease is stale or no longer owned by this worker")
+            receipt = dict(conn.execute("SELECT * FROM distributed_tasks WHERE id=?", (int(task_id),)).fetchone())
+        return receipt
 
     def finish_distributed_task(self, task_id, worker_id, now, ok=True, result="", error="",
                                 claim_token=None, claim_generation=None):
         if not claim_token or claim_generation is None:
             raise ValueError("claim_token and claim_generation are required to finish a distributed task")
+        stamp = self._local_task_time(now)
         state = "DONE" if ok else "FAILED"
-        cur = self.conn.execute(
-            "UPDATE distributed_tasks SET state=?,result=?,error=?,lease_until=NULL,updated_ts=? "
-            "WHERE id=? AND state='CLAIMED' AND claimed_by=? AND claim_token=? "
-            "AND claim_generation=? AND lease_until>=?",
-            (state, result or "", error or "", float(now), int(task_id), str(worker_id),
-             str(claim_token), int(claim_generation), float(now)))
-        self.conn.commit()
-        if not cur.rowcount:
-            raise ValueError("distributed task finish rejected: stale/expired fencing token")
-        row = self.conn.execute("SELECT * FROM distributed_tasks WHERE id=?", (int(task_id),)).fetchone()
-        return dict(row) if row else None
+        with self._task_transaction() as conn:
+            cur = conn.execute(
+                "UPDATE distributed_tasks SET state=?,result=?,error=?,lease_until=NULL,updated_ts=? "
+                "WHERE id=? AND state='CLAIMED' AND claimed_by=? AND claim_token=? "
+                "AND claim_generation=? AND lease_until>=? AND updated_ts<=?",
+                (state, result or "", error or "", stamp, int(task_id), str(worker_id),
+                 str(claim_token), int(claim_generation), stamp, stamp))
+            if cur.rowcount != 1:
+                raise ValueError("distributed task finish rejected: stale/expired fencing token")
+            receipt = dict(conn.execute("SELECT * FROM distributed_tasks WHERE id=?", (int(task_id),)).fetchone())
+        return receipt
+
+    @staticmethod
+    def _validate_recovery_receipt(before, receipt, stamp, reason):
+        # Recovery may change only these four fields; preserve the original
+        # claim, payload and result evidence even when the row is terminal.
+        expected = dict(before)
+        expected.update(state="RECOVERY_REQUIRED", lease_until=None,
+                        recovery_reason=reason, updated_ts=stamp)
+        if receipt is None or dict(receipt) != expected:
+            raise RuntimeError("Distributed recovery receipt inconsistent")
+        return dict(receipt)
 
     def recover_expired_distributed_tasks(self, now, limit=100):
+        stamp = self._local_task_time(now)
         limit = min(5000, max(1, int(limit)))
-        with self._lock:
-            rows = self.conn.execute(
-                "SELECT id FROM distributed_tasks WHERE state='CLAIMED' AND lease_until<? ORDER BY id LIMIT ?",
-                (float(now), limit)).fetchall()
-            ids = [int(r["id"]) for r in rows]
-            for task_id in ids:
-                self.conn.execute(
+        receipts = []
+        with self._task_transaction() as conn:
+            rows = conn.execute(
+                "SELECT * FROM distributed_tasks WHERE state='CLAIMED' AND lease_until<? AND updated_ts<=? "
+                "ORDER BY id LIMIT ?", (stamp, stamp, limit)).fetchall()
+            for row in rows:
+                before = dict(row)
+                task_id = int(before["id"])
+                reason = "worker lease expired; automatic replay disabled"
+                cur = conn.execute(
                     "UPDATE distributed_tasks SET state='RECOVERY_REQUIRED',lease_until=NULL,"
-                    "recovery_reason=?,updated_ts=? WHERE id=? AND state='CLAIMED' AND lease_until<?",
-                    ("worker lease expired; automatic replay disabled", float(now), task_id, float(now)))
-            self.conn.commit()
-        return [dict(self.conn.execute("SELECT * FROM distributed_tasks WHERE id=?", (i,)).fetchone())
-                for i in ids]
+                    "recovery_reason=?,updated_ts=? WHERE id=? AND state='CLAIMED' AND lease_until<? AND updated_ts<=?",
+                    (reason, stamp, task_id, stamp, stamp))
+                if cur.rowcount != 1:
+                    raise RuntimeError("Distributed task recovery state changed")
+                receipt = conn.execute("SELECT * FROM distributed_tasks WHERE id=?", (task_id,)).fetchone()
+                receipts.append(self._validate_recovery_receipt(before, receipt, stamp, reason))
+            for receipt in receipts:
+                current = conn.execute("SELECT * FROM distributed_tasks WHERE id=?", (receipt["id"],)).fetchone()
+                if current is None or dict(current) != receipt:
+                    raise RuntimeError("Distributed recovery receipt inconsistent")
+        return receipts
 
     def requeue_distributed_task(self, task_id, now, reason=""):
-        row = self.conn.execute("SELECT * FROM distributed_tasks WHERE id=?", (int(task_id),)).fetchone()
-        if not row:
-            raise ValueError("unknown distributed task")
-        if str(row["state"]) != "RECOVERY_REQUIRED":
-            raise ValueError("only RECOVERY_REQUIRED distributed tasks can be requeued")
-        if not bool(row["replay_safe"]):
-            raise ValueError("distributed task is not declared replay-safe; manual recovery is required")
-        cur = self.conn.execute(
-            "UPDATE distributed_tasks SET state='PENDING',claimed_by='',claimed_instance='',claim_ts=NULL,"
-            "lease_until=NULL,claim_token='',available_ts=?,recovery_reason=?,updated_ts=? "
-            "WHERE id=? AND state='RECOVERY_REQUIRED'",
-            (float(now), str(reason or "explicit replay approved")[:500], float(now), int(task_id)))
-        self.conn.commit()
-        if not cur.rowcount:
-            raise ValueError("distributed task recovery state changed concurrently")
-        return dict(self.conn.execute("SELECT * FROM distributed_tasks WHERE id=?", (int(task_id),)).fetchone())
+        stamp = self._local_task_time(now)
+        with self._task_transaction() as conn:
+            row = conn.execute("SELECT * FROM distributed_tasks WHERE id=?", (int(task_id),)).fetchone()
+            if not row:
+                raise ValueError("unknown distributed task")
+            if str(row["state"]) != "RECOVERY_REQUIRED":
+                raise ValueError("only RECOVERY_REQUIRED distributed tasks can be requeued")
+            if row["replay_safe"] != 1:
+                raise ValueError("distributed task is not declared replay-safe; manual recovery is required")
+            cur = conn.execute(
+                "UPDATE distributed_tasks SET state='PENDING',claimed_by='',claimed_instance='',claim_ts=NULL,"
+                "lease_until=NULL,claim_token='',available_ts=?,recovery_reason=?,updated_ts=? "
+                "WHERE id=? AND state='RECOVERY_REQUIRED' AND replay_safe=1 AND claim_generation=? "
+                "AND claim_token=? AND updated_ts<=?",
+                (stamp, str(reason or "explicit replay approved")[:500], stamp, int(task_id),
+                 row["claim_generation"], row["claim_token"], stamp))
+            if cur.rowcount != 1:
+                raise ValueError("distributed task recovery state changed concurrently")
+            receipt = dict(conn.execute("SELECT * FROM distributed_tasks WHERE id=?", (int(task_id),)).fetchone())
+        return receipt
 
     def list_distributed_tasks(self, queue=None, limit=100):
         if queue:

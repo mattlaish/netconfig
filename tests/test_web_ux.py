@@ -225,7 +225,7 @@ def test_dashboard_is_network_first(console):
     _s, _h, text = console.request("GET", "/dashboard", token=console.session("viewer", "viewer1"))
     assert _s == 200
     assert "Devices reachable" in text and "0 / 1" in text
-    assert "Needs attention" in text and "core-sw1" in text and "timeout after 2.0s" in text
+    assert "Needs attention" in text and "core-sw1" in text and "Legacy SNMP diagnostic is unclassified" in text and "timeout after 2.0s" not in text
     assert "Recent configuration changes" in text and "4 lines changed" in text
     assert "No active incidents, impacted services" in text                  # empty sections collapsed
     assert '<details class="panel"><summary><b>Analysis service health</b>' in text
@@ -487,11 +487,26 @@ def test_device_page_shows_saved_checks_without_contacting_the_device(console, m
     assert "Check now" not in viewer_page
 
 
+def _stub_manual_worker(monkeypatch):
+    # Preserve existing controlled acquisition fixtures at the new Worker boundary.
+    from netconfig import monitor_schedule, monitor_worker
+    class Process:
+        expired=False
+        def __init__(self,job):
+            assert job.get("_local_claim_fds") and job.get("hard_deadline")
+            self.rows=monitor_worker.collect(job)
+        def done(self):return True
+        def result(self):return self.rows
+        def stop(self):pass
+    monkeypatch.setattr(monitor_schedule,"CheckProcess",Process)
+
+
 def test_check_now_runs_checks_saves_results_and_is_role_gated(console, monkeypatch):
     from netconfig import portmon
     calls = []
-    monkeypatch.setattr(portmon, "check_ports", lambda host, spec, timeout=1.5: calls.append(host) or
-                        [{"proto": "tcp", "port": 22, "state": "closed", "ms": None}])
+    _stub_manual_worker(monkeypatch)
+    monkeypatch.setattr(portmon, "check_tcp", lambda host, port, timeout=1.5: calls.append(host) or
+                        {"state": "closed", "ms": None})
     m = console.m
     _device(m, "srv1", "192.0.2.10", device_type="system", monitor_ports="tcp/22")
     code, _, _ = console.request("POST", "/device-monitor-check", {"csrf": "ux-csrf", "name": "srv1"},
@@ -675,7 +690,7 @@ def test_dashboard_reachability_ignores_old_polls(console):
     m.inv.set_facts("fresh", reachable=True, last_polled=_t.time() - 60)
     m.inv.set_facts("old", reachable=True, last_polled=_t.time() - 3 * 86400)
     _, _, page = console.request("GET", "/dashboard", token=console.session())
-    assert "1 / 2" in page and "1 not polled in the last 24 h" in page
+    assert "1 / 2" in page and "0 not polled · 1 out of date · 0 unknown" in page
 
 
 def test_devices_home_uses_light_drift_check_not_full_diff(console, monkeypatch):
@@ -767,3 +782,242 @@ def test_saved_history_test_reports_locked_vault_without_using_form_password(con
     code, _, body = console.request("POST", "/history-db-test",
                                     {"csrf": "ux-csrf"}, token=console.session())
     assert code == 200 and "Vault is locked" in body and "host=private" not in body
+
+
+def test_persisted_check_preview_route_is_csrf_gated_and_read_only(console,monkeypatch):
+    _device(console.m,'preview-fixture','service.example.test',device_type='application',monitor_urls='https://service.example.test/ 200')
+    before=console.m.inv.get('preview-fixture')
+    saved=[dict(r) for r in console.m.db.conn.execute('SELECT * FROM monitor_checks').fetchall()]
+    token=console.session()
+    status,_,body=console.request('GET','/device-new?name=preview-fixture',token=token)
+    assert status==200 and 'Stored configuration: CONSISTENT' in body and 'data-offline-check-preview' in body
+    def forbidden(*a,**kw):
+        raise AssertionError('preview used a credential or execution path')
+    monkeypatch.setattr(console.m.inv,'upsert',forbidden)
+    monkeypatch.setattr(console.m,'test_device_connection',forbidden)
+    monkeypatch.setattr(console.m.vault,'get_secret',forbidden)
+    form={'name':'preview-fixture','preview_checks':'1','device_type':'application','host':'service.example.test',
+          'monitor_urls':'https://service.example.test/?fixture=private-marker 204','ssh_password':'secret-fixture'}
+    status,_,_=console.request('POST','/device-save',form,token=token)
+    assert status==403
+    form['csrf']='ux-csrf'
+    status,_,body=console.request('POST','/device-save',form,token=token)
+    assert status==200 and 'Offline check preview' in body and '<td>http</td><td>1</td><td>1</td>' in body
+    assert 'private-marker' not in body and 'secret-fixture' not in body
+    assert console.m.inv.get('preview-fixture')==before
+    assert [dict(r) for r in console.m.db.conn.execute('SELECT * FROM monitor_checks').fetchall()]==saved
+
+
+def _offline_editor_form(console, name, *, copy=False):
+    import re
+    token=console.session()
+    query=urllib.parse.urlencode({'copy' if copy else 'name':name})
+    status,headers,body=console.request('GET','/device-new?'+query,token=token)
+    assert status==200
+    match=re.search(r'name=monitor_editor_token value="([0-9a-f]{64})"',body)
+    assert match and headers.get('Cache-Control')=='no-store'
+    form={'csrf':'ux-csrf','monitor_editor':'1','monitor_editor_token':match.group(1),
+          'orig_name':'' if copy else name,'copy_from':name if copy else '',
+          'name':'copy-fixture' if copy else name,'host':'new.example.test' if copy else 'service.example.test',
+          'device_type':['system','application'],'cred_mode':'saved','platform':'generic',
+          'enabled':'1','save_action':'return'}
+    return token,form,body
+
+
+def test_structured_editor_preview_save_and_history_identity(console,monkeypatch):
+    _device(console.m,'editor-fixture','service.example.test',device_type='system,application',
+            monitor_ports='25,dns-a=192.0.2.7',monitor_urls='https://service.example.test/?private=stored-marker 200')
+    db=console.m.db; db.record_result('editor-fixture','port','tcp/25','open',observed_at=123)
+    before=[dict(r) for r in db.conn.execute('SELECT * FROM monitor_results').fetchall()]
+    ids={r['kind']:r['id'] for r in db.conn.execute('SELECT * FROM monitor_checks').fetchall()}
+    token,form,body=_offline_editor_form(console,'editor-fixture')
+    assert 'stored-marker' not in body and '192.0.2.7' not in body
+    for kind in ('port','dns','ntp','sql','vcenter','hyperv','azure','cloud','http'):
+        assert f'name="monitor_edit_{kind}"' in body
+    form.update(monitor_replace=['dns'],monitor_edit_dns='dns-a=192.0.2.8')
+    def forbidden(*a,**kw):raise AssertionError('network or credential read')
+    monkeypatch.setattr(console.m,'test_device_connection',forbidden)
+    monkeypatch.setattr(console.m.vault,'get_secret',forbidden)
+    prior=console.m.inv.get('editor-fixture')
+    status,_,body=console.request('POST','/device-save',dict(form,preview_checks='1'),token=token)
+    assert status==200 and '<td>dns</td><td>1</td><td>1</td>' in body and '192.0.2.8' not in body
+    assert console.m.inv.get('editor-fixture')==prior
+    status,_,body=console.request('POST','/device-save',form,token=token)
+    assert status in (302,303), (status,body[:500])
+    after=console.m.inv.get('editor-fixture')
+    assert after['monitor_ports']=='25,dns-a=192.0.2.8' and after['monitor_urls']==prior['monitor_urls']
+    assert {r['kind']:r['id'] for r in db.conn.execute('SELECT * FROM monitor_checks').fetchall()}==ids
+    assert [dict(r) for r in db.conn.execute('SELECT * FROM monitor_results').fetchall()]==before
+    assert db.conn.execute("SELECT revision FROM monitor_checks WHERE kind='dns'").fetchone()['revision']==2
+
+
+def test_structured_editor_stale_preview_save_and_no_draft_echo(console):
+    _device(console.m,'editor-fixture','service.example.test',device_type='system,application',monitor_ports='25',monitor_urls='https://service.example.test/?private=stored-marker 200')
+    token,form,_=_offline_editor_form(console,'editor-fixture')
+    console.m.inv.upsert(name='editor-fixture',monitor_ports='25,443')
+    prior=console.m.inv.get('editor-fixture')
+    form.update(monitor_replace=['http'],monitor_edit_http='https://service.example.test/?secret=submitted-marker 204')
+    for extra in ({'preview_checks':'1'},{}):
+        status,_,body=console.request('POST','/device-save',dict(form,**extra),token=token)
+        assert status==400 and 'submitted-marker' not in body and 'stored-marker' not in body
+        assert console.m.inv.get('editor-fixture')==prior
+
+
+def test_structured_editor_live_test_and_save_check_remain_closed(console,monkeypatch):
+    _device(console.m,'editor-fixture','service.example.test',device_type='system',monitor_ports='25')
+    token,form,_=_offline_editor_form(console,'editor-fixture')
+    prior=console.m.inv.get('editor-fixture')
+    def forbidden(*a,**kw):raise AssertionError('unexpected execution')
+    monkeypatch.setattr(console.m,'test_device_connection',forbidden)
+    status,_,_=console.request('POST','/device-test',form,token=token)
+    assert status==400
+    status,_,_=console.request('POST','/device-save',dict(form,save_action='check'),token=token)
+    assert status==400 and console.m.inv.get('editor-fixture')==prior
+
+
+def test_structured_copy_preview_and_save_same_legacy_retarget(console):
+    _device(console.m,'editor-fixture','service.example.test',device_type='application',monitor_urls='https://service.example.test/ 200')
+    token,form,body=_offline_editor_form(console,'editor-fixture',copy=True)
+    form['device_type']=['application']
+    status,_,body=console.request('POST','/device-save',dict(form,preview_checks='1'),token=token)
+    assert status==200 and '<td>http</td><td>1</td><td>1</td>' in body
+    assert console.m.inv.get('copy-fixture') is None
+    status,_,body=console.request('POST','/device-save',form,token=token)
+    assert status in (302,303), (status,body[:500])
+    assert console.m.inv.get('copy-fixture')['monitor_urls']=='https://new.example.test/ 200'
+    ids=[r['id'] for r in console.m.db.conn.execute('SELECT * FROM monitor_checks').fetchall()]
+    assert len(ids)==len(set(ids))==2
+
+
+def test_structured_editor_refuses_catalog_drift_even_with_fresh_form(console):
+    _device(console.m,'editor-fixture','service.example.test',device_type='application',monitor_urls='https://service.example.test/ 200')
+    console.m.db.conn.execute("UPDATE monitor_checks SET expected_json='999' WHERE device='editor-fixture'")
+    console.m.db.conn.commit()
+    token,form,body=_offline_editor_form(console,'editor-fixture')
+    assert 'INCONSISTENT' in body
+    form['device_type']=['application']
+    before=console.m.inv.get('editor-fixture')
+    for extra in ({'preview_checks':'1'},{}):
+        status,_,body=console.request('POST','/device-save',dict(form,**extra),token=token)
+        assert status==400 and console.m.inv.get('editor-fixture')==before
+
+
+def test_typed_http_status_preview_save_preserves_history(console,monkeypatch):
+    spec='https://service.example.test/?private=typed-hidden 200,https://service.example.test/other 204'
+    _device(console.m,'editor-fixture','service.example.test',device_type='application',monitor_urls=spec)
+    db=console.m.db
+    db.record_result('editor-fixture','http','https://service.example.test/other','up',observed_at=123)
+    history=[dict(r) for r in db.conn.execute('SELECT * FROM monitor_results').fetchall()]
+    before={r['target']:dict(r) for r in db.conn.execute('SELECT * FROM monitor_checks').fetchall()}
+    token,form,body=_offline_editor_form(console,'editor-fixture')
+    assert 'name="monitor_edit_http_row"' in body and 'Saved row 2' in body and 'typed-hidden' not in body
+    form.update(device_type=['application'],monitor_edit_http_row='2',monitor_edit_http_status='206')
+    def forbidden(*a,**kw):raise AssertionError('unexpected external operation')
+    monkeypatch.setattr(console.m,'test_device_connection',forbidden)
+    monkeypatch.setattr(console.m.vault,'get_secret',forbidden)
+    status,_,body=console.request('POST','/device-save',dict(form,preview_checks='1'),token=token)
+    assert status==200 and 'typed-hidden' not in body and console.m.inv.get('editor-fixture')['monitor_urls']==spec
+    status,_,body=console.request('POST','/device-save',form,token=token)
+    assert status in (302,303), (status,body[:500])
+    after={r['target']:dict(r) for r in db.conn.execute('SELECT * FROM monitor_checks').fetchall()}
+    assert after.keys()==before.keys()
+    for target in before:
+        expected=dict(before[target])
+        if target.endswith('/other'):
+            expected['revision']+=1;expected['expected_json']='206'
+        assert after[target]==expected
+    assert [dict(r) for r in db.conn.execute('SELECT * FROM monitor_results').fetchall()]==history
+    status,_,body=console.request('POST','/device-save',form,token=token)
+    assert status==400 and 'typed-hidden' not in body
+    # Omitting the editor marker must not turn a typed request into a connection test.
+    form.pop('monitor_editor')
+    status,_,_=console.request('POST','/device-test',form,token=token)
+    assert status==400
+
+
+def test_typed_ntp_limit_preview_save_preserves_history(console,monkeypatch):
+    _device(console.m,'editor-fixture','192.0.2.10',device_type='system',monitor_ports='25, ntp-offset-ms=100')
+    db=console.m.db
+    db.record_result('editor-fixture','ntp','ntp/offset','within_limit',observed_at=123)
+    history=[dict(r) for r in db.conn.execute('SELECT * FROM monitor_results').fetchall()]
+    before={r['kind']:dict(r) for r in db.conn.execute('SELECT * FROM monitor_checks').fetchall()}
+    token,form,body=_offline_editor_form(console,'editor-fixture')
+    assert 'name="monitor_edit_ntp_limit"' in body and 'Saved expectation: 100 ms' in body
+    form.update(device_type=['system'],host='192.0.2.10',monitor_edit_ntp_limit='125')
+    def forbidden(*a,**kw):raise AssertionError('unexpected external operation')
+    monkeypatch.setattr(console.m,'test_device_connection',forbidden)
+    monkeypatch.setattr(console.m.vault,'get_secret',forbidden)
+    status,_,body=console.request('POST','/device-save',dict(form,preview_checks='1'),token=token)
+    assert status==200 and console.m.inv.get('editor-fixture')['monitor_ports']=='25, ntp-offset-ms=100'
+    status,_,body=console.request('POST','/device-save',form,token=token)
+    assert status in (302,303), (status,body[:500])
+    after={r['kind']:dict(r) for r in db.conn.execute('SELECT * FROM monitor_checks').fetchall()}
+    assert after['port']==before['port'] and after['ntp']==dict(before['ntp'],revision=2,expected_json='125')
+    assert [dict(r) for r in db.conn.execute('SELECT * FROM monitor_results').fetchall()]==history
+
+
+def test_offline_identity_evidence_redacted_and_preview_does_not_audit(console,monkeypatch):
+    host='https://service.example.test/?private=host-audit-fixture'
+    spec='https://service.example.test/health?private=check-audit-fixture 200'
+    _device(console.m,'editor-fixture',host,device_type='application',monitor_urls=spec)
+    db=console.m.db
+    uid=db.conn.execute('SELECT id FROM monitor_checks').fetchone()['id']
+    token,form,body=_offline_editor_form(console,'editor-fixture')
+    assert 'Configuration identity evidence' in body and uid in body
+    assert 'no historical attribution is asserted' in body and 'check-audit-fixture' not in body
+    form.update(device_type=['application'],host=host,monitor_edit_http_row='1',monitor_edit_http_status='204')
+    def forbidden(*a,**kw):raise AssertionError('unexpected external operation')
+    monkeypatch.setattr(console.m,'test_device_connection',forbidden)
+    monkeypatch.setattr(console.m.vault,'get_secret',forbidden)
+    before=[dict(r) for r in db.conn.execute('SELECT * FROM audit ORDER BY id').fetchall()]
+    status,_,body=console.request('POST','/device-save',dict(form,preview_checks='1'),token=token)
+    assert status==200 and 'host-audit-fixture' not in body and 'check-audit-fixture' not in body
+    assert [dict(r) for r in db.conn.execute('SELECT * FROM audit ORDER BY id').fetchall()]==before
+    status,_,body=console.request('POST','/device-save',form,token=token)
+    assert status in (302,303), (status,body[:500])
+    all_rows=[dict(r) for r in db.conn.execute('SELECT * FROM audit ORDER BY id').fetchall()]
+    new=all_rows[len(before):]
+    assert [r['action'] for r in new]==['monitor_config_identity','device_save']
+    event=json.loads(new[0]['detail'])
+    assert event=={'id':uid,'kind':'http','transition':'revised','before_revision':1,'after_revision':2}
+    assert new[1]['actor']=='tester' and new[1]['detail']=='Offline configuration editor'
+    assert 'host-audit-fixture' not in str(new) and 'check-audit-fixture' not in str(new)
+
+
+@pytest.mark.parametrize('race', ['edit', 'copy_source', 'copy_destination'])
+def test_offline_editor_rejects_independent_writer_at_save_boundary(console, monkeypatch, race):
+    from netconfig.db import Database
+    from netconfig.inventory import Inventory
+    _device(console.m, 'editor-fixture', 'service.example.test', device_type='application',
+            monitor_urls='https://service.example.test/ 200')
+    db = console.m.db
+    db.record_result('editor-fixture', 'http', 'https://service.example.test/', 'up', observed_at=123)
+    history = [dict(r) for r in db.conn.execute('SELECT * FROM monitor_results').fetchall()]
+    token, form, _ = _offline_editor_form(console, 'editor-fixture', copy=race != 'edit')
+    form.update(device_type=['application'], notes='stale form note')
+    other = Database(db.path)
+    second = Inventory(other.conn)
+    original = console.m.inv.upsert
+    captured = []
+    def competing_write(**kw):
+        if race == 'copy_destination':
+            second.upsert(name='copy-fixture', host='other.example.test', device_type='application', notes='winning note')
+        else:
+            second.upsert(name='editor-fixture', notes='winning note')
+        captured.append((second.get('editor-fixture'), second.get('copy-fixture'),
+                         [dict(r) for r in other.conn.execute('SELECT * FROM monitor_checks ORDER BY id').fetchall()],
+                         [dict(r) for r in other.conn.execute('SELECT * FROM audit ORDER BY id').fetchall()]))
+        return original(**kw)
+    monkeypatch.setattr(console.m.inv, 'upsert', competing_write)
+    try:
+        status, _, _ = console.request('POST', '/device-save', form, token=token)
+        assert captured, 'fixture did not reach final save boundary'
+        assert status == 400
+        source, dest, catalog, audit = captured[0]
+        assert console.m.inv.get('editor-fixture') == source
+        assert console.m.inv.get('copy-fixture') == dest
+        assert [dict(r) for r in db.conn.execute('SELECT * FROM monitor_checks ORDER BY id').fetchall()] == catalog
+        assert [dict(r) for r in db.conn.execute('SELECT * FROM audit ORDER BY id').fetchall()] == audit
+        assert [dict(r) for r in db.conn.execute('SELECT * FROM monitor_results').fetchall()] == history
+    finally:
+        other.close()

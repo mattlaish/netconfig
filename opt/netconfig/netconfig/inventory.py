@@ -14,6 +14,57 @@ import contextlib
 import json
 import time
 
+from .history_policy import history_space_available
+
+
+def _identity_write(fn):
+    """Serialize identity/assignment edits against site projection across nodes."""
+    from functools import wraps
+    @wraps(fn)
+    def wrapped(self, *args, **kwargs):
+        conn = self._conn
+        from .site_snmp_controller import write_transaction
+        from . import site_roster
+        with write_transaction(conn):
+            tracked = site_roster.recording_enabled(conn)
+            old_name = kwargs.get("name", args[0] if args else "")
+            new_name = args[1] if fn.__name__ == "rename" and len(args)>1 else kwargs.get("new", old_name)
+            if fn.__name__ == "rename":
+                old_name = kwargs.get("old", old_name)
+            prior_site = site_roster.owner(conn, old_name) if tracked else None
+            before = self.get(old_name)
+            prior_config_identity = None
+            if before and fn.__name__ in {"rename", "delete"}:
+                from .monitor_checks import identity_metadata
+                prior_config_identity = identity_metadata(conn, old_name)
+            result = fn(self, *args, **kwargs)
+            after = self.get(new_name)
+            if fn.__name__ == "upsert" and after:
+                from .monitor_checks import sync_inventory_config
+                sync_inventory_config(conn, before, after)
+            if prior_config_identity is not None:
+                from .monitor_checks import identity_metadata, record_identity_changes
+                if fn.__name__ == "rename":
+                    record_identity_changes(conn, old_name, prior_config_identity,
+                                            identity_metadata(conn, new_name), renamed_to=new_name)
+                else:
+                    remaining = identity_metadata(conn, old_name)
+                    if remaining != {}:
+                        raise ValueError("Deleted device retained monitor configuration identity.")
+                    record_identity_changes(conn, old_name, prior_config_identity, remaining)
+            if before and (old_name != new_name or not after or any(before.get(k)!=after.get(k) for k in ('host','enabled'))):
+                from .ping_observers import revoke_device
+                revoke_device(conn,old_name)
+                # A reviewed group-maintenance scope must not revive on name/host reuse.
+                conn.execute("UPDATE maintenance_windows SET cancelled_by='inventory-change',cancelled_ts=? "
+                             "WHERE device=? AND policy_batch<>'' AND cancelled_ts IS NULL",(time.time(),old_name))
+                if old_name != new_name:
+                    revoke_device(conn,new_name)
+            if tracked:
+                site_roster.inventory_changed(conn, fn.__name__, old_name, new_name, prior_site)
+            return result
+    return wrapped
+
 
 _FIELDS = ["name", "host", "port", "platform", "device_type", "secret_ref", "enable_ref",
            "use_key", "legacy", "scrub", "enabled", "tags", "notes",
@@ -26,8 +77,13 @@ class Inventory:
         self._conn = conn
 
     # ---- devices ---------------------------------------------------------
+    @_identity_write
     def upsert(self, **kw):
         name = kw["name"]
+        if kw.get("_editor_guard") is not None:
+            from .monitor_checks import require_editor_write_snapshot
+            require_editor_write_snapshot(self._conn, kw["_editor_guard"], name,
+                                          create_only=bool(kw.get("create_only")))
         now = time.time()
         existing = self.get(name)
         if existing and kw.get("create_only"):
@@ -48,9 +104,12 @@ class Inventory:
                 merged["tags"] = json.dumps(list(merged["tags"]))
             for b in ("use_key", "legacy", "scrub", "enabled", "netflow"):
                 merged[b] = int(bool(merged.get(b)))
-            cols = ", ".join(f"{k}=:{k}" for k in _FIELDS + ["updated"])
-            self._conn.execute(f"UPDATE devices SET {cols} WHERE name=:name",
-                               {k: merged[k] for k in _FIELDS + ["updated"]})
+            cols = ", ".join(f"{k}=?" for k in _FIELDS + ["updated"])
+            self._conn.execute(f"UPDATE devices SET {cols} WHERE name=?",
+                               tuple(merged[k] for k in _FIELDS + ["updated"]) + (name,))
+            if any(existing.get(k)!=merged.get(k) for k in ("host","enabled","snmp_version","snmp_ref")):
+                self._conn.execute("UPDATE channel_sensors SET result_revision='' "
+                    "WHERE device=? AND sensor_type='interface.status'",(name,))
         else:
             if data.get("host") is None:
                 raise ValueError("host is required for a new device")
@@ -78,10 +137,11 @@ class Inventory:
             data["created"] = now
             data["updated"] = now
             cols = ", ".join(_FIELDS + ["created", "updated"])
-            ph = ", ".join(f":{k}" for k in _FIELDS + ["created", "updated"])
-            self._conn.execute(f"INSERT INTO devices ({cols}) VALUES ({ph})", data)
+            ph = ", ".join("?" for k in _FIELDS + ["created", "updated"])
+            self._conn.execute(f"INSERT INTO devices ({cols}) VALUES ({ph})", tuple(data[k] for k in _FIELDS + ["created", "updated"]))
         self._conn.commit()
 
+    @_identity_write
     def update_operator_fields(self, name, *, enabled=None, add_tags=()):
         """Update only selected inventory fields; tag additions use compare-and-swap."""
         if enabled is not None:
@@ -114,6 +174,7 @@ class Inventory:
         r = self._conn.execute("SELECT * FROM devices WHERE name=?", (name,)).fetchone()
         return self._row(r) if r else None
 
+    @_identity_write
     def rename(self, old, new):
         """Rename a device and cascade to all current-state tables. Historical
         rows (job_results, change_requests) keep the old name on purpose."""
@@ -127,8 +188,47 @@ class Inventory:
                              ("interface_stats", "device"), ("interface_samples", "device"),
                              ("runs", "device"), ("group_members", "device_name")):
                 self._conn.execute(f"UPDATE {tbl} SET {col}=? WHERE {col}=?", (new, old))
+            # Inventory also runs without SensorEngine (CLI/selftest/low-level
+            # consumers); do not require the optional Sensor snapshot schema.
+            sensor_table = ("SELECT 1 FROM information_schema.tables WHERE table_schema=current_schema() AND table_name='sensors'"
+                            if getattr(self._conn,"dialect","sqlite")=="postgres" else
+                            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='sensors'")
+            if self._conn.execute(sensor_table).fetchone():
+                from .sensor import rename_scalar_history
+                rename_scalar_history(self._conn, old, new)
+                self._conn.execute("UPDATE sensors SET device=? WHERE device=?",(new,old))
+            self._conn.execute("UPDATE operational_alerts SET device=?,correlation_key=? WHERE correlation_key=?",
+                               (new,"sensor:network.ping|"+new+"|icmp","sensor:network.ping|"+old+"|icmp"))
+            for alert in self._conn.execute(
+                    "SELECT id,correlation_key FROM operational_alerts WHERE device=? AND state IN ('OPEN','ACKNOWLEDGED')",(old,)).fetchall():
+                key=alert["correlation_key"]
+                kinds=("service.port_state","application.http_status","application.response_time","application.tls_valid","application.tls_expiry")
+                observed_kind=key[len("sensor:"):].split("|",1)[0] if key.startswith("sensor:") else ""
+                vendor_kind=self._conn.execute(
+                    "SELECT 1 FROM sensors WHERE device=? AND sensor_type=? AND substr(source,1,15)='vendor-profile:' LIMIT 1",
+                    (new,observed_kind)).fetchone() if observed_kind else None
+                if observed_kind.startswith(("vendor.","snmp.host.","interface.")) or vendor_kind:
+                    kinds += (observed_kind,)
+                for kind in kinds:
+                    prefix="sensor:"+kind+"|"+old+"|"
+                    if key.startswith(prefix):
+                        self._conn.execute("UPDATE operational_alerts SET device=?,correlation_key=? WHERE id=?",
+                                           (new,"sensor:"+kind+"|"+new+"|"+key[len(prefix):],alert["id"]))
+                        break
+            site_table=("SELECT 1 FROM information_schema.tables WHERE table_schema=current_schema() AND table_name='site_device_assignments'"
+                        if getattr(self._conn,"dialect","sqlite")=="postgres" else
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='site_device_assignments'")
+            if self._conn.execute(site_table).fetchone():
+                self._conn.execute("UPDATE site_device_assignments SET device=? WHERE device=?",(new,old))
+                for tbl in ("site_snmp_projection","site_snmp_observations","site_snmp_pending"):
+                    sql = ("SELECT 1 FROM information_schema.tables WHERE table_schema=current_schema() AND table_name=?"
+                           if getattr(self._conn,"dialect","sqlite")=="postgres" else
+                           "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?")
+                    if self._conn.execute(sql,(tbl,)).fetchone():
+                        self._conn.execute(f"UPDATE {tbl} SET device=? WHERE device=?",(new,old))
             self._conn.commit()
 
+    @_identity_write
     def delete(self, name):
         self._conn.execute("DELETE FROM devices WHERE name=?", (name,))
         self._conn.execute("DELETE FROM group_members WHERE device_name=?", (name,))
@@ -155,16 +255,23 @@ class Inventory:
 
     # ---- groups ----------------------------------------------------------
     def add_group(self, name, description=""):
-        self._conn.execute(
-            "INSERT OR REPLACE INTO groups (name, description, created) VALUES "
-            "(?,?,COALESCE((SELECT created FROM groups WHERE name=?), ?))",
-            (name, description, name, time.time()))
-        self._conn.commit()
+        from .site_snmp_controller import write_transaction
+        with write_transaction(self._conn):
+            # UPDATE instead of REPLACE: SQLite REPLACE deletes the group and
+            # would cascade away its explicit inheritance policy.
+            self._conn.execute(
+                "INSERT INTO groups(name,description,created) VALUES(?,?,?) "
+                "ON CONFLICT(name) DO UPDATE SET description=excluded.description",
+                (name, description, time.time()))
 
     def delete_group(self, name):
-        self._conn.execute("DELETE FROM groups WHERE name=?", (name,))
-        self._conn.execute("DELETE FROM group_members WHERE group_name=?", (name,))
-        self._conn.commit()
+        from .site_snmp_controller import write_transaction
+        with write_transaction(self._conn):
+            if (self._conn.execute("SELECT 1 FROM monitor_group_policies WHERE name=? OR parent_name=?",(name,name)).fetchone()
+                    or self._conn.execute("SELECT 1 FROM monitor_device_policies WHERE group_name=?",(name,)).fetchone()):
+                raise ValueError("Detach explicit inheritance policies before deleting this group.")
+            self._conn.execute("DELETE FROM groups WHERE name=?", (name,))
+            self._conn.execute("DELETE FROM group_members WHERE group_name=?", (name,))
 
     def groups(self):
         rows = self._conn.execute("SELECT * FROM groups ORDER BY name").fetchall()
@@ -182,18 +289,24 @@ class Inventory:
         return [r["device_name"] for r in rows]
 
     def set_group_members(self, name, devices):
-        self._conn.execute("DELETE FROM group_members WHERE group_name=?", (name,))
-        for d in devices:
-            self._conn.execute(
-                "INSERT OR IGNORE INTO group_members (group_name, device_name) VALUES (?,?)",
-                (name, d))
-        self._conn.commit()
+        from .site_snmp_controller import write_transaction
+        with write_transaction(self._conn):
+            selected=set(devices)
+            bindings=self._conn.execute("SELECT device FROM monitor_device_policies WHERE group_name=?",(name,)).fetchall()
+            if any(r["device"] not in selected for r in bindings):
+                raise ValueError("Detach explicit inheritance policies before removing group membership.")
+            self._conn.execute("DELETE FROM group_members WHERE group_name=?", (name,))
+            for d in devices:
+                self._conn.execute(
+                    "INSERT OR IGNORE INTO group_members (group_name, device_name) VALUES (?,?)",
+                    (name, d))
 
     def add_to_group(self, name, device):
-        self._conn.execute(
-            "INSERT OR IGNORE INTO group_members (group_name, device_name) VALUES (?,?)",
-            (name, device))
-        self._conn.commit()
+        from .site_snmp_controller import write_transaction
+        with write_transaction(self._conn):
+            self._conn.execute(
+                "INSERT OR IGNORE INTO group_members (group_name, device_name) VALUES (?,?)",
+                (name, device))
 
     # ---- target resolution ----------------------------------------------
     def resolve_target(self, kind, value, only_enabled=True):
@@ -257,10 +370,10 @@ class Inventory:
                 vals[c] = ""
         vals["device"] = device
         placeholders = ", ".join(["device"] + cols)
-        binds = ", ".join(f":{c}" for c in ["device"] + cols)
+        binds = ", ".join("?" for _ in ["device"] + cols)
         self._conn.execute(
             f"INSERT OR REPLACE INTO device_facts ({placeholders}) VALUES ({binds})",
-            vals)
+            tuple(vals[c] for c in ["device"] + cols))
         self._conn.commit()
 
     def get_facts(self, device):
@@ -286,48 +399,90 @@ class Inventory:
         return self._row(r) if r else None
 
     # ---- SNMP interface stats -------------------------------------------
-    def set_interfaces(self, device, rows, history_seconds=1800):
-        """Replace a device's interface samples. Computes in/out bit-rates from
-        the previous sample's counters and elapsed time (skips on counter reset
-        or wrap, where the delta would be negative). Atomic under the DB lock so
-        a concurrent reader never sees the table mid-rebuild."""
-        now = time.time()
-        written = []
-        lock = getattr(self._conn, "lock", None)
+    def set_interfaces(self, device, rows, history_seconds=1800, *,
+                       observed_at=None, source_identity="", max_gap_seconds=900, prior_states=None, exact_identity=False, positive_only=False, history_report=None, history_allowed=True):
+        """Atomically save actual interface evidence and bounded derived rates."""
+        from .interface_counters import derive, integer
+        now=time.time() if observed_at is None else float(observed_at)
+        import math
+        if not math.isfinite(now) or now<0 or now>time.time()+30:
+            raise ValueError("Invalid interface observation time")
+        if not isinstance(max_gap_seconds,(int,float)) or not math.isfinite(max_gap_seconds) or not 1<=max_gap_seconds<=259200:
+            raise ValueError("Invalid interface interval budget")
+        rows=list(rows)
+        if len(rows)>4096 or len({str(r.get("ifindex")) for r in rows})!=len(rows):
+            raise ValueError("Interface collection is oversized or has duplicate indexes")
+        if positive_only:
+            from .site_snmp_quality import interface_core
+            if not exact_identity or not source_identity or not rows or not all(interface_core(r) for r in rows):
+                raise ValueError('Positive-only interface projection requires complete typed resource evidence')
+        written=[]
+        skipped_history=0
+        save_history=history_allowed and history_space_available(self._conn)
+        if not save_history and getattr(self._conn,"strict_site_projection",False):
+            raise RuntimeError("Site SNMP history reserve unavailable")
+        lock=getattr(self._conn,"lock",None)
         with (lock if lock is not None else contextlib.nullcontext()):
-            prior = {r["ifindex"]: r for r in self._conn.execute(
-                "SELECT * FROM interface_stats WHERE device=?", (device,)).fetchall()}
-            self._conn.execute("DELETE FROM interface_stats WHERE device=?", (device,))
-            for r in rows:
-                idx = str(r.get("ifindex"))
-                in_o = int(r.get("in_octets") or 0)
-                out_o = int(r.get("out_octets") or 0)
-                in_bps = out_bps = None
-                p = prior.get(idx)
-                if p and p["ts"]:
-                    dt = now - p["ts"]
-                    if dt > 0:
-                        if in_o >= p["in_octets"]:
-                            in_bps = (in_o - p["in_octets"]) * 8.0 / dt
-                        if out_o >= p["out_octets"]:
-                            out_bps = (out_o - p["out_octets"]) * 8.0 / dt
-                self._conn.execute(
-                    "INSERT INTO interface_stats (device, ifindex, descr, admin, oper, "
-                    "speed, in_octets, out_octets, in_errors, out_errors, in_bps, out_bps, ts) "
-                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (device, idx, r.get("descr", ""), r.get("admin", ""), r.get("oper", ""),
-                     int(r.get("speed") or 0), in_o, out_o,
-                     int(r.get("in_errors") or 0), int(r.get("out_errors") or 0),
-                     in_bps, out_bps, now))
-                if in_bps is not None or out_bps is not None:
+            previous={r["ifindex"]:json.loads(r["payload"]) for r in self._conn.execute(
+                "SELECT ifindex,payload FROM interface_counter_state WHERE device=?",(device,)).fetchall()}
+            if previous and now<=max(r["ts"] for r in previous.values()):
+                return []  # Never overwrite newer evidence or duplicate a batch.
+            if positive_only:
+                # A retained omitted row is evidence, never a predecessor for
+                # a new rate. Only the immediately preceding batch can qualify.
+                newest = max((r['ts'] for r in previous.values()), default=None)
+                if len(set(previous) | {str(r['ifindex']) for r in rows}) > 4096:
+                    raise RuntimeError('Retained interface inventory exceeds safe projection limit')
+                previous = {idx: state for idx, state in previous.items() if state['ts'] == newest}
+            if prior_states is not None:
+                previous = prior_states
+            prepared=[]
+            for row in rows:
+                idx=str(row.get("ifindex"))
+                if not idx.isdigit() or not 1<=int(idx)<=2**31-1:
+                    raise ValueError("Invalid interface index")
+                state=derive(row,previous.get(idx),now,source=source_identity,max_gap=max_gap_seconds,exact_identity=exact_identity)
+                prepared.append((idx,row,state))
+            self._conn.execute("SAVEPOINT interface_collection")
+            try:
+                if positive_only:
+                    for idx, _, _ in prepared:
+                        self._conn.execute("DELETE FROM interface_stats WHERE device=? AND ifindex=?",(device,idx))
+                        self._conn.execute("DELETE FROM interface_counter_state WHERE device=? AND ifindex=?",(device,idx))
+                else:
+                    self._conn.execute("DELETE FROM interface_stats WHERE device=?",(device,))
+                    self._conn.execute("DELETE FROM interface_counter_state WHERE device=?",(device,))
+                for idx,row,state in prepared:
+                    in_bps=state["rates"]["in_octets"]
+                    out_bps=state["rates"]["out_octets"]
                     self._conn.execute(
-                        "INSERT INTO interface_samples (device, ifindex, ts, in_bps, out_bps) "
-                        "VALUES (?,?,?,?,?)", (device, idx, now, in_bps, out_bps))
-                    written.append((idx, r.get("descr", ""), in_bps, out_bps, now))
-            # Independent maintenance summarizes old rows before removing detail.
+                        "INSERT INTO interface_stats(device,ifindex,descr,admin,oper,speed,"
+                        "in_octets,out_octets,in_errors,out_errors,in_bps,out_bps,ts) "
+                        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (device,idx,str(row.get("descr") or "")[:512],str(row.get("admin") or ""),
+                         str(row.get("oper") or ""),state["speed"],
+                         integer(row.get("in_octets"),32) or 0,integer(row.get("out_octets"),32) or 0,
+                         integer(row.get("in_errors"),32) or 0,integer(row.get("out_errors"),32) or 0,
+                         in_bps,out_bps,now))
+                    self._conn.execute(
+                        "INSERT INTO interface_counter_state(device,ifindex,ts,payload) VALUES(?,?,?,?)",
+                        (device,idx,now,json.dumps(state,separators=(",",":"),allow_nan=False)))
+                    if in_bps is not None or out_bps is not None:
+                        if save_history:
+                            self._conn.execute(
+                                "INSERT INTO interface_samples(device,ifindex,ts,in_bps,out_bps) VALUES(?,?,?,?,?)",
+                                (device,idx,now,in_bps,out_bps))
+                            written.append((idx,row.get("descr",""),in_bps,out_bps,now))
+                        else:
+                            skipped_history+=1
+            except Exception:
+                self._conn.execute("ROLLBACK TO SAVEPOINT interface_collection")
+                self._conn.execute("RELEASE SAVEPOINT interface_collection")
+                raise
+            self._conn.execute("RELEASE SAVEPOINT interface_collection")
             self._conn.commit()
-        # samples that got a computed rate this poll, for an optional long-term
-        # history backend (see manager.snmp_poll / ifhistory).
+        if history_report is not None:
+            history_report.update(available=bool(save_history),skipped=skipped_history)
         return written
 
     def get_samples(self, device, since=None, bucket_seconds=None):
@@ -357,14 +512,18 @@ class Inventory:
         return out
 
     def get_interfaces(self, device):
-        rows = self._conn.execute(
-            "SELECT * FROM interface_stats WHERE device=?", (device,)).fetchall()
-        def _key(r):
-            try:
-                return int(r["ifindex"])
-            except (ValueError, TypeError):
-                return 0
-        return [dict(r) for r in sorted(rows, key=_key)]
+        lock=getattr(self._conn,"lock",None)
+        with (lock if lock is not None else contextlib.nullcontext()):
+            rows = self._conn.execute(
+                "SELECT * FROM interface_stats WHERE device=?", (device,)).fetchall()
+            states={r["ifindex"]:json.loads(r["payload"]) for r in self._conn.execute(
+                "SELECT ifindex,payload FROM interface_counter_state WHERE device=?",(device,)).fetchall()}
+            def _key(r):
+                try:
+                    return int(r["ifindex"])
+                except (ValueError, TypeError):
+                    return 0
+            return [dict(r, counter_state=states.get(r["ifindex"])) for r in sorted(rows, key=_key)]
 
     def interface_counts(self):
         """Return {device: (up_count, total_count)} for the fleet."""

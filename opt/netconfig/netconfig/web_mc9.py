@@ -1,11 +1,15 @@
 """MC-9 Operations Correlation Console presentation mixin."""
 
 import html
+import json
 from . import workspaces
 import time
 import urllib.parse
 
 from .web_ui import _fmt_ts
+from .web_noc_layout import widget, dashboard_content, dashboard_shell
+from .web_dependencies import (dependency_evidence_cells, DEPENDENCY_EVIDENCE_HEADERS,
+                               DEPENDENCY_EVIDENCE_NOTE)
 
 
 def _q(value):
@@ -16,6 +20,75 @@ def _badge(value):
     value = str(value or "UNKNOWN").upper()
     css = "b-ok" if value in {"CONNECTED", "CONFIGURED", "OK", "FRESH"} else ("b-bad" if value in {"CRITICAL", "FAILED", "STALE", "UNKNOWN", "DEGRADED"} else "b-chg")
     return f'<span class="badge {css}">{html.escape(value)}</span>'
+
+
+def _dashboard_traffic_panel(data):
+    """Present the existing dashboard result only; never query or rank again."""
+    from .web_traffic import fmt_bytes
+
+    def timestamp(value):
+        if type(value) not in (int, float) or not value > 0:
+            return "Unknown"
+        try:
+            return time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(value))
+        except (ValueError, OverflowError, OSError):
+            return "Unknown"
+
+    def count(value):
+        return f"{value:,}" if type(value) is int and value >= 0 else "Unknown"
+
+    head = '<div class="panel"><h2>Top traffic · available records</h2>'
+    tail = '<p><a href="/traffic">Open Traffic Analytics</a></p></div>'
+    if not isinstance(data, dict) or not isinstance(data.get("analysis"), dict):
+        return head + '<p class="muted">Unknown — traffic evidence unavailable. Not proof of zero traffic.</p>' + tail
+
+    analysis = data["analysis"]
+    storage = data.get("storage") or {}
+    status = storage.get("status") or {}
+    collector = data.get("collector_status") or {}
+    summary = data.get("summary") or {}
+    source = {"postgres": "PostgreSQL history (may include pending records)",
+              "memory": "Available memory ring"}.get(storage.get("source"), "Unknown")
+    window = count(data.get("window_seconds"))
+    notes = [f'<p class="muted">Requested range: 3,600 s · Analyzed range: {window} s. '
+             f'Window start: {timestamp(data.get("cutoff_ts"))} · Analysis generated: {timestamp(data.get("generated_ts"))}.</p>',
+             f'<p class="muted">Data source: {source}. Latest returned record time (all returned records): '
+             f'{timestamp(summary.get("last_ts"))}. Analysis time is not record freshness; '
+             'individual host freshness is not established.</p>',
+             '<p class="muted">Up to five local-role hosts in the existing order, ranked by available-record byte totals '
+             '(sent + received; decimal B/kB/MB/GB/TB, not throughput). '
+             'Host roles use locality and service-port inference; service labels use protocol/port heuristics, not DPI or NBAR. '
+             'Device/name labels are existing associations, not verified identities. Complete coverage is not established.</p>']
+    if data.get("window_seconds") != 3600:
+        notes.append('<p class="err">Analyzed range differs from the requested range or is Unknown.</p>')
+    if storage.get("truncated"):
+        notes.append('<p class="err">Results are incomplete: saved-record query was truncated.</p>')
+    if analysis.get("ring_full_exporters"):
+        notes.append('<p class="err">Results are incomplete: memory ring does not cover the requested window.</p>')
+    if any(status.get(key) for key in ("read_error", "write_error", "maintenance_error", "exporter_error")):
+        notes.append('<p class="err">History reports a read, write, maintenance or exporter-listing problem; coverage may be incomplete.</p>')
+    if status.get("dropped") or status.get("expired"):
+        notes.append('<p class="err">History reports records lost before saving.</p>')
+    if collector.get("running") is not True:
+        notes.append('<p class="err">Collector running state: ' + ("Not running" if collector.get("running") is False else "Unknown") + '. Saved records may still be available.</p>')
+
+    rows = analysis.get("sources") or []
+    identities = analysis.get("identities") or {}
+    body = []
+    for r in rows[:5]:
+        ip = str(r["ip"])
+        identity = identities.get(ip) or {}
+        device = identity.get("device") or identity.get("name") or "Unknown"
+        value = r.get("bytes")
+        volume = fmt_bytes(value) if type(value) is int and 0 <= value and value.bit_length() <= 1023 else "Unknown"
+        services = ", ".join((r.get("services") or [])[:2]) or "Unknown"
+        body.append(f'<tr><td><a href="/traffic?view=destinations&q={_q(ip)}">{html.escape(ip)}</a></td>'
+                    f'<td>{html.escape(str(device))}</td><td>{html.escape(volume)}</td>'
+                    f'<td>{html.escape(services)}</td></tr>')
+    result = ('<table><tr><th>Local-role host</th><th>Reported device/name</th><th>Traffic volume</th>'
+              '<th>Top inferred services</th></tr>' + "".join(body) + '</table>' if body else
+              '<p class="muted">Unknown traffic volume — no matching flow records available. Not proof of zero traffic.</p>')
+    return head + "".join(notes) + result + tail
 
 
 class WebMC9Mixin:
@@ -48,11 +121,15 @@ class WebMC9Mixin:
         # Only recent polls count; an old "reachable" result is not current status.
         from .monitor import snmp_availability, status_max_age
         max_age = status_max_age(m.settings.get("snmp_poll_interval"))
-        states = {d["name"]: snmp_availability(facts.get(d["name"]), m.settings, now)
+        states = {d["name"]: snmp_availability(facts.get(d["name"]), m.settings, now, manager=m, device=d["name"])
                   for d in polled}
         down = [d for d in polled if states[d["name"]] == "unreachable"]
         up = sum(state == "up" for state in states.values())
-        not_polled = len(polled) - up - len(down)
+        # Present the existing authority's classifications; do not re-evaluate facts.
+        unobserved = len(polled) - up - len(down)
+        not_polled = sum(state == "not polled" for state in states.values())
+        outdated = sum(state == "out of date" for state in states.values())
+        unknown = unobserved - not_polled - outdated
         runs = m.inv.recent_runs(500)
         day = [r for r in runs if float(r.get("ts") or 0) >= now - 86400]
         changes = [r for r in day if r.get("changed")]
@@ -66,14 +143,32 @@ class WebMC9Mixin:
                 pending = []
         comp = m.db.conn.execute("SELECT * FROM compliance_runs ORDER BY ts DESC LIMIT 1").fetchone()
         comp = dict(comp) if comp else None
+        from .compliance import saved_report_summary
+        try:
+            comp_summary = saved_report_summary(json.loads(comp["report"])) if comp else None
+        except (ValueError, TypeError):
+            comp_summary = None
+        ct = comp_summary["totals"] if comp_summary else None
+        if ct and ct["failed"]:
+            comp_state, comp_value = "bad", f'{ct["failed"]} failed'
+        elif ct and ct["passing_devices"] and not ct["incomplete_devices"]:
+            comp_state, comp_value = "ok", "Passed saved checks"
+        elif ct and (ct["passing_devices"] or ct["unknown"] or any(row["inconsistent"] for row in comp_summary["rows"])):
+            comp_state, comp_value = "dim", "Not fully evaluated"
+        else:
+            comp_state, comp_value = "dim", "Not evaluated" if comp else "—"
         from .web_ux import drift_flags
         drifted = []
+        unavailable = []
         for d in devices[:500]:
             try:
-                if drift_flags(m.store, d["name"]).get("drifted"):
+                state = drift_flags(m.store, d["name"]).get("comparison_state")
+                if state == "DRIFTED":
                     drifted.append(d["name"])
+                elif state == "UNAVAILABLE":
+                    unavailable.append(d["name"])
             except Exception:
-                pass
+                unavailable.append(d["name"])
         critical = (data.get("critical_alerts") or []) if show_alerts else []
 
         def _span(seconds):
@@ -82,21 +177,31 @@ class WebMC9Mixin:
         def card(state, title, value, detail):
             return (f'<div class="sensor-card {state}"><div class="sensor-head"><span class="sensor-dot"></span>{html.escape(title)}</div>'
                     f'<div class="sensor-value">{value}</div><div class="sensor-detail">{detail}</div></div>')
+        if polled:
+            reach_state = "bad" if down else ("dim" if unobserved else "ok")
+            reach_value = "Unknown" if unobserved == len(polled) else f'{up} / {len(polled)}'
+            reach_detail = (f'{up} reachable · {len(down)} unreachable · {not_polled} not polled · '
+                            f'{outdated} out of date · {unknown} unknown. '
+                            f'{len(polled)} SNMP-configured / {len(devices)} inventory devices. '
+                            f'Central saved-poll age limit: {_span(max_age)}. '
+                            'Uses existing SNMP status rules; not proof of current overall health.')
+            reach_card = card(reach_state, "Devices reachable (saved SNMP status)", reach_value, reach_detail)
+        else:
+            reach_card = card("dim", "Inventory devices", len(devices),
+                              '<a href="/">no SNMP polling configured</a> · Reachability: Unknown.')
         cards = ('<div class="sensor-grid dash-kpis">'
-                 + card("bad" if down else ("ok" if polled else "dim"), "Devices reachable",
-                        f'{up} / {len(polled)}' if polled else f'{len(devices)}',
-                        (f'{len(down)} unreachable · {not_polled} not polled in the last {_span(max_age)}' if polled
-                         else '<a href="/">no SNMP polling configured</a>'))
+                 + reach_card
                  + card("warn" if changes else "ok", "Config changes (24 h)", len(changes),
                         f'<a href="/runs">{len(failed)} failed collection(s)</a>')
-                 + card("bad" if comp and comp.get("failed") else ("ok" if comp else "dim"), "Compliance",
-                        (f'{int(comp["failed"])} failed' if comp else "—"),
-                        (f'<a href="/compliance">{int(comp.get("passed") or 0)} passed · {_fmt_ts(comp.get("ts"))}</a>' if comp
+                 + card(comp_state, "Compliance", comp_value,
+                        (f'<a href="/compliance">{ct["passing_devices"]}/{ct["device_count"]} devices with passing saved checks · {_fmt_ts(comp.get("ts"))}</a>' if ct
+                         else '<a href="/compliance">saved report unavailable</a>' if comp
                          else '<a href="/compliance">not run yet</a>')))
+        approval = ""
         if show_changes or pending_total:
             detail = ('<a href="/requests">change requests</a>' if show_changes else
                       'Changes is off. Requests are retained.')
-            cards += card("warn" if pending_total else "ok", "Waiting for approval", pending_total, detail)
+            approval = '<div class="sensor-grid dash-kpis">' + card("warn" if pending_total else "ok", "Waiting for approval", pending_total, detail) + '</div>'
         if show_alerts or show_incidents:
             alert_detail = ((f'<a href="/alerts?view=active">open alerts</a>' if show_alerts else "")
                             + (" · " if show_alerts and show_incidents else "")
@@ -107,15 +212,18 @@ class WebMC9Mixin:
                           alert_detail)
         cards += '</div>'
         items = []
+        from .monitor_diagnostics import snmp_public_error
         for d in down[:10]:
             items.append(f'<li><span class="badge b-bad">unreachable</span> <a href="/snmp?device={_q(d["name"])}">{html.escape(d["name"])}</a> '
-                         f'<span class="muted">{html.escape((facts.get(d["name"]) or {}).get("error") or "did not answer the last SNMP poll")}</span></li>')
+                         f'<span class="muted">{html.escape(snmp_public_error(facts.get(d["name"])) or "did not answer the last SNMP poll")}</span></li>')
         for r in (pending[:10] if show_changes else []):
             items.append(f'<li><span class="badge b-chg">approval</span> <a href="/request?id={_q(r.get("id"))}">{html.escape(r.get("title") or "Change request")}</a> '
                          f'<span class="muted">requested by {html.escape(r.get("requested_by") or "")} · {_fmt_ts(r.get("requested_ts"))}</span></li>')
         for a in (critical[:10] if show_alerts else []):
             items.append(f'<li><span class="badge b-bad">critical</span> <a href="/alerts?view=active">{html.escape(a.get("message") or a.get("event_type") or "alert")}</a> '
                          f'<span class="muted">{html.escape(a.get("device") or "")}</span></li>')
+        if unavailable:
+            items.append(f'<li><span class="badge b-dim">Unable to compare</span> {len(unavailable)} saved baseline comparison(s) unavailable in the existing dashboard scan.</li>')
         for name in drifted[:10]:
             items.append(f'<li><span class="badge b-chg">drift</span> <a href="/device?name={_q(name)}#tab-config">{html.escape(name)}</a> '
                          '<span class="muted">configuration differs from its baseline</span></li>')
@@ -124,6 +232,8 @@ class WebMC9Mixin:
                          f'<span class="muted">{html.escape((r.get("message") or "")[:160])} · {_fmt_ts(r.get("ts"))}</span></li>')
         attention = ('<div class="panel"><h2>Needs attention</h2>'
                      + (f'<ul class="attention">{"".join(items)}</ul>' if items else
+                        '<p class="muted">No listed attention items; SNMP reachability is not fully established.</p>'
+                        if unobserved or not polled or len(polled) < len(devices) else
                         '<p><span class="badge b-ok">all clear</span> Nothing needs attention right now.</p>')
                      + '</div>')
         change_rows = "".join(
@@ -134,24 +244,16 @@ class WebMC9Mixin:
                      else '<p class="muted">No configuration changes were collected in the last 24 hours.</p>')
                   + '<p><a href="/runs">Open the run log</a></p></div>')
         traffic = ""
-        if m.settings.get("netflow_enabled") and getattr(self, "netflow", None) is not None:
+        if m.settings.get("netflow_enabled"):
             try:
-                from .web_traffic import fmt_bytes
-                t = m.operations_console.traffic(self.netflow, window_seconds=3600, bucket_seconds=300, view_limit=5)
-                rows = t["analysis"]["sources"][:5]
-                ids = t["analysis"].get("identities") or {}
-                body = "".join(
-                    f'<tr><td><a href="/traffic?view=destinations&q={_q(r["ip"])}">{html.escape(r["ip"])}</a></td>'
-                    f'<td>{html.escape((ids.get(r["ip"]) or {}).get("device") or (ids.get(r["ip"]) or {}).get("name") or "")}</td>'
-                    f'<td>{html.escape(fmt_bytes(r["bytes"]))}</td><td>{html.escape(", ".join(r["services"][:2]))}</td></tr>'
-                    for r in rows)
-                traffic = ('<div class="panel"><h2>Top traffic · last hour</h2>'
-                           + (f'<table><tr><th>Local host</th><th>Device</th><th>Bytes</th><th>Top services</th></tr>{body}</table>'
-                              if body else '<p class="muted">No flow records in the last hour.</p>')
-                           + '<p><a href="/traffic">Open Traffic Analytics</a></p></div>')
+                t = None
+                if getattr(self, "netflow", None) is not None:
+                    t = m.operations_console.traffic(self.netflow, window_seconds=3600, bucket_seconds=300, view_limit=5)
+                traffic = _dashboard_traffic_panel(t)
             except Exception:
-                traffic = ""
-        return cards + '<div class="row">' + f'<div>{attention}</div><div>{recent}{traffic}</div></div>'
+                # Missing evidence is not a zero result. Do not expose exception details.
+                traffic = _dashboard_traffic_panel(None)
+        return approval + attention, widget("overview", cards) + widget("changes", recent) + widget("traffic", traffic)
 
     def _mc9_dashboard_page(self, sess):
         data = self.manager.operations_console.dashboard()
@@ -192,7 +294,7 @@ class WebMC9Mixin:
             f'<tr><td><a href="/incident?ref={_q(x["incident"])}">{html.escape(x["incident"])}</a></td><td>{html.escape(x["hypothesis_type"])}</td><td><code>{html.escape(x["source_ref"])}</code></td><td>{html.escape(x["summary"])}</td></tr>'
             for x in data["correlated_changes"])
         dep_rows = ''.join(
-            f'<tr><td>{html.escape(x.get("source_key") or "")}</td><td>{html.escape(x.get("relationship") or "")}</td><td>{html.escape(x.get("target_key") or "")}</td><td>{_badge(x.get("console_state"))}</td><td>{html.escape(x.get("evidence_state") or "")}</td></tr>'
+            f'<tr><td>{html.escape(x.get("source_key") or "")}</td><td>{html.escape(x.get("relationship") or "")}</td><td>{html.escape(x.get("target_key") or "")}</td><td>{_badge(x.get("console_state"))}</td><td>{html.escape(x.get("evidence_state") or "UNKNOWN")} {_badge(x.get("freshness"))}</td>{dependency_evidence_cells(x)}</tr>'
             for x in data["unhealthy_dependencies"][:100])
         connector_rows = ''.join(
             f'<tr><td>{html.escape(x.get("display_name") or x.get("source_key") or "")}</td><td>{html.escape(x.get("source_type") or "")}</td><td>{_badge(x.get("status"))}</td><td>{_badge(x.get("auth_state"))}</td><td>{_fmt_ts(x.get("last_event_ts"))}</td></tr>'
@@ -213,16 +315,20 @@ class WebMC9Mixin:
             + section("Services impacted", ("Type", "Service / entity", "Key"), service_rows)
             + section("Recent changes correlated to active hypotheses", ("Incident", "Hypothesis", "Change evidence", "Summary"), change_rows)
             + section("Critical operational alerts", ("ID", "Severity", "Device", "Event", "Message"), alert_rows)
-            + section("Unhealthy dependency evidence", ("Source", "Relationship", "Target", "Console state", "Evidence"), dep_rows,
-                      '<p class="muted">UNKNOWN and STALE are evidence states, not proof of service failure.</p>')
+            + section("Unhealthy dependency evidence", ("Source", "Relationship", "Target", "Console state", "Evidence", *DEPENDENCY_EVIDENCE_HEADERS), dep_rows,
+                      DEPENDENCY_EVIDENCE_NOTE)
             + section("External source health", ("Source", "Type", "Status", "Auth", "Last evidence"), connector_rows))
         if not sections and workspaces.visible(self.manager, "incidents"):
             sections = ('<div class="panel"><h2>Incidents &amp; correlation</h2><p class="muted">No active incidents, '
                         'impacted services, unhealthy dependencies or external sources to show. '
                         '<a href="/incidents">Open incidents</a></p></div>')
-        body = (self._correlation_workspace_tabs("dashboard") + self._network_glance(data) + sections
-                + correlation_health_panel)
-        return self._send(self._page("Dashboard", body, sess))
+        tabs = self._correlation_workspace_tabs("dashboard")
+        required, optional = self._network_glance(data)
+        content = dashboard_content(sess, tabs, required, optional + widget("correlation", sections)
+                                    + widget("analysis", correlation_health_panel))
+        if self.headers.get("X-NetConfig-Dashboard") == "refresh":
+            return self._send(content)
+        return self._send(self._page("Dashboard", dashboard_shell(content), sess))
 
     def _mc9_traffic_page(self, q, sess):
         from .web_traffic import render_traffic_body, TRAFFIC_CSS, TRAFFIC_JS

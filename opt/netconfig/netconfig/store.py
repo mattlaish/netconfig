@@ -41,9 +41,13 @@ class ConfigStore:
     def __init__(self, root, keep_versions=30):
         self.root = root
         self.keep_versions = keep_versions
+        from .r8_hold import require_unheld
+        require_unheld()
         os.makedirs(root, exist_ok=True)
 
     def _dir(self, device):
+        from .r8_hold import require_unheld
+        require_unheld()
         d = os.path.join(self.root, _safe_name(device))
         os.makedirs(d, exist_ok=True)
         return d
@@ -167,6 +171,8 @@ class ConfigStore:
 
     def rename(self, old, new):
         """Move a device's config archive directory old -> new."""
+        from .r8_hold import require_unheld
+        require_unheld()
         src = os.path.join(self.root, _safe_name(old))
         dst = os.path.join(self.root, _safe_name(new))
         if os.path.isdir(src) and not os.path.exists(dst):
@@ -246,3 +252,104 @@ class ConfigStore:
         diff = self._unified(base, cur, device, "baseline", "current") if drifted else ""
         return {"baselined": True, "drifted": drifted, "diff": diff,
                 "baseline_stamp": b["stamp"]}
+
+
+
+    def verified_current_config(self, device):
+        """Read a bounded saved snapshot, not live device identity or freshness proof.
+
+        Unlike the ordinary archive accessors, absence does not create a directory.
+        Require current text and latest retained version to agree with metadata.
+        """
+        from pathlib import Path
+        from .r8_hold import require_unheld
+        require_unheld()
+        limit = 4 * 1024 * 1024
+        try:
+            root = Path(self.root).resolve()
+            directory = root / _safe_name(device)
+            if directory.parent != root or directory.is_symlink() or not directory.is_dir():
+                return None
+
+            def read(name):
+                path = directory / name
+                if path.is_symlink() or not path.is_file() or path.resolve().parent != directory:
+                    raise ValueError("Invalid saved evidence file")
+                with path.open("rb") as stream:
+                    data = stream.read(limit + 1)
+                if len(data) > limit:
+                    raise ValueError("Saved evidence exceeds audit limit")
+                return data
+
+            meta_bytes = read("meta.json")
+            meta = json.loads(meta_bytes)
+            if meta.get("device") != device:
+                return None
+            versions = meta.get("versions")
+            if not isinstance(versions, list) or not versions:
+                return None
+            latest = versions[-1]
+            stamp = latest.get("stamp")
+            if not isinstance(stamp, str) or not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z(?:-[0-9]+)?\.cfg", stamp):
+                return None
+            current = read("current.cfg")
+            snapshot = read(stamp)
+            text = current.decode("utf-8")
+            digest = hashlib.sha256(current).hexdigest()
+            if (not text.strip() or current != snapshot or digest != latest.get("hash")
+                    or digest != meta.get("last_hash") or read("meta.json") != meta_bytes
+                    or read("current.cfg") != current or read(stamp) != snapshot):
+                return None
+            return {"text": text, "sha256": digest, "version": stamp}
+        except (OSError, UnicodeError, ValueError, TypeError, AttributeError, RecursionError):
+            return None
+
+    def saved_comparison(self, device, include_diff=False):
+        """Management evidence, not drift/remediation authority. No archive writes.
+
+        Read the selected baseline and current saved text, and compare only when
+        both match their recorded digests. Do not infer live device state.
+        """
+        result = {"baselined": False, "drifted": False, "comparison_state": "NOT_BASELINED",
+                  "baseline_stamp": None, "baseline_ts": None, "reason": "No baseline selected.", "diff": ""}
+        try:
+            meta = self._load_meta(device)
+            b = meta.get("baseline")
+            if not b:
+                return result
+            result.update(baselined=True, comparison_state="UNAVAILABLE", reason="Baseline metadata unavailable.")
+            if not isinstance(b, dict):
+                return result
+            stamp = b.get("stamp")
+            if not isinstance(stamp, str) or not stamp:
+                return result
+            result.update(baseline_stamp=stamp, baseline_ts=b.get("ts"))
+            try:
+                base = self.read_version(device, stamp)
+            except (OSError, UnicodeError, ValueError):
+                result["reason"] = "Baseline snapshot unavailable."
+                return result
+            cur = self.current(device)
+            if cur is None:
+                result["reason"] = "Current saved configuration unavailable."
+                return result
+            if not base.strip() or not cur.strip():
+                result["reason"] = "Saved configuration evidence is empty."
+                return result
+            bh, ch = _sha256(base), _sha256(cur)
+            if bh != b.get("hash") or ch != meta.get("last_hash"):
+                result["reason"] = "Saved configuration digest does not match recorded metadata."
+                return result
+            # Detect a changed metadata selection during these existing file reads.
+            if self._load_meta(device) != meta:
+                result["reason"] = "Saved configuration metadata changed during comparison."
+                return result
+            drifted = bh != ch
+            result.update(drifted=drifted, comparison_state="DRIFTED" if drifted else "IN_SYNC",
+                          reason="Compared saved snapshots; not live device proof.")
+            if include_diff and drifted:
+                result["diff"] = self._unified(base, cur, device, "baseline", "current")
+            return result
+        except (OSError, UnicodeError, ValueError, AttributeError, TypeError):
+            result.update(comparison_state="UNAVAILABLE", reason="Saved comparison evidence unavailable.")
+            return result

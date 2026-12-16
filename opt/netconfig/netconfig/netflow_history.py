@@ -6,6 +6,8 @@ or exporter-time/sampling correction. No credentials appear in status/errors.
 """
 from collections import deque
 import math
+from decimal import Decimal
+import json
 import threading
 import time
 import uuid
@@ -19,6 +21,35 @@ QUERY_LIMIT = 200000
 COLUMNS = ("record_id", "ts", "exporter", "src", "dst", "sport", "dport",
            "proto", "packets", "bytes")
 TABLE = "netconfig_flow_history"
+PROVENANCE = "ipfix_provenance"
+
+
+def _provenance(flow):
+    from .ipfix_runtime import validated_provenance
+    value = flow.get(PROVENANCE)
+    if value is not None:
+        return validated_provenance(value, flow["exporter"])
+    if str(flow["exporter"]).startswith("ipfix:"):
+        raise ValueError("IPFIX source lacks provenance")
+    return None
+
+
+def _ipfix_integer(value, maximum):
+    """Never coerce rounded, fractional or string values into IPFIX counts."""
+    if type(value) is int:
+        number = value
+    elif isinstance(value, Decimal) and value.is_finite() and value == value.to_integral_value():
+        number = int(value)
+    else:
+        raise ValueError("IPFIX counter/port is not an exact integer")
+    if not 0 <= number <= maximum:
+        raise ValueError("IPFIX counter/port out of range")
+    return number
+
+
+def _ipfix_numbers(flow):
+    return {key: _ipfix_integer(flow[key], 65535 if key in ("sport", "dport") else (1 << 64) - 1)
+            for key in ("sport", "dport", "packets", "bytes")}
 
 
 class PgFlowHistory(ifhistory.PgHistory):
@@ -54,12 +85,32 @@ class PgFlowHistory(ifhistory.PgHistory):
 
     @staticmethod
     def _insert(c, flows):
-        rows = [tuple(f[k] for k in COLUMNS) for f in flows]
+        legacy, ipfix = [], []
+        for f in flows:
+            row = tuple(f[k] for k in COLUMNS)
+            provenance = _provenance(f)
+            if provenance is None:
+                legacy.append(row)
+            else:
+                checked = dict(f, **_ipfix_numbers(f))
+                ipfix.append((*(checked[k] for k in COLUMNS), json.dumps(provenance, sort_keys=True, allow_nan=False)))
+        # D01 schema increment is lazy, only on an accepted IPFIX write; no
+        # read-path DDL or change to legacy rows/retention/queue policy.
+        if ipfix:
+            columns = [d[0] for d in c.execute(f"SELECT * FROM {TABLE} LIMIT 0").description]
+            if PROVENANCE not in columns:
+                c.execute(f"ALTER TABLE {TABLE} ADD COLUMN IF NOT EXISTS {PROVENANCE} text")
         with c.cursor() as cur:
-            cur.executemany(
-                f"INSERT INTO {TABLE} ({','.join(COLUMNS)}) "
-                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
-                "ON CONFLICT (record_id) DO NOTHING", rows)
+            if legacy:
+                cur.executemany(
+                    f"INSERT INTO {TABLE} ({','.join(COLUMNS)}) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                    "ON CONFLICT (record_id) DO NOTHING", legacy)
+            if ipfix:
+                cur.executemany(
+                    f"INSERT INTO {TABLE} ({','.join(COLUMNS)},{PROVENANCE}) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                    "ON CONFLICT (record_id) DO NOTHING", ipfix)
 
     def check_flow_ready(self):
         """Verify the actual flow table permissions without leaving test traffic."""
@@ -135,12 +186,24 @@ class PgFlowHistory(ifhistory.PgHistory):
             args.append(str(exporter))
         args.append(limit + 1)
         with self._connect() as c:
-            rows = c.execute(f"SELECT {','.join(COLUMNS)} FROM {TABLE} WHERE {where} "
+            # Old tables without D01's optional column remain readable. The
+            # fixed table schema is inspected without DDL or external data.
+            columns = [d[0] for d in c.execute(f"SELECT * FROM {TABLE} LIMIT 0").description]
+            selected = (*COLUMNS, PROVENANCE) if PROVENANCE in columns else COLUMNS
+            rows = c.execute(f"SELECT {','.join(selected)} FROM {TABLE} WHERE {where} "
                              "ORDER BY ts DESC, record_id DESC LIMIT %s", args).fetchall()
-        flows = [dict(zip(COLUMNS, row, strict=True)) for row in rows[:limit]]
+        flows = [dict(zip(selected, row, strict=True)) for row in rows[:limit]]
         for f in flows:
             f["ts"] = float(f["ts"])
-            f["packets"], f["bytes"] = int(f["packets"]), int(f["bytes"])
+            raw = f.pop(PROVENANCE, None)
+            if raw is not None:
+                f[PROVENANCE] = json.loads(raw)
+            provenance = _provenance(f)
+            if provenance is not None:
+                f.update(_ipfix_numbers(f))
+                f[PROVENANCE] = provenance
+            else:
+                f["packets"], f["bytes"] = int(f["packets"]), int(f["bytes"])
         return flows, len(rows) > limit
 
 
@@ -213,6 +276,10 @@ class FlowHistory:
             for f in flows:
                 try:
                     row = {k: f[k] for k in COLUMNS if k != "record_id"}
+                    provenance = _provenance(f)
+                    if provenance is not None:
+                        row.update(_ipfix_numbers(row))
+                        row[PROVENANCE] = provenance
                     row["ts"] = float(row["ts"])
                     if not math.isfinite(row["ts"]):
                         raise ValueError("invalid timestamp")

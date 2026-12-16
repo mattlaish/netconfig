@@ -1,6 +1,6 @@
 {
   "schema": "netconfig-product-capabilities-1",
-  "updated": "2026-12-04",
+  "updated": "2026-12-08",
   "scope": "原始 1–10 全部，加上網路、流量、設定、IPAM 與平台能力；是正式開發範圍，不限最近三項。",
   "status_meanings": {
     "source_present": "已有來源功能，不等於全廠牌或實機資格驗證完成",
@@ -8,7 +8,7 @@
     "planned": "待實作，不是已提供功能",
     "review_required": "須重新核對來源，未認定完成"
   },
-  "runtime_changed": false,
+  "runtime_changed": true,
   "rpm_rebuilt": false,
   "activation_rule": "新增選配模組預設 Off，保留既有設定；core 正確性修正不提供保留錯誤的開關。",
   "groups": [
@@ -27,22 +27,55 @@
           "evidence": [
             "opt/netconfig/netconfig/sensor.py",
             "opt/netconfig/netconfig/web_history.py",
-            "opt/netconfig/netconfig/vendor_measurements.py"
+            "opt/netconfig/netconfig/vendor_measurements.py",
+            "opt/netconfig/netconfig/service_channels.py",
+            "tests/test_service_channels.py",
+            "opt/netconfig/netconfig/snmp_channels.py",
+            "tests/test_snmp_channels.py",
+            "opt/netconfig/netconfig/interface_channels.py",
+            "opt/netconfig/netconfig/interface_counters.py",
+            "tests/test_interface_channels.py"
           ]
         },
         {
           "id": "SEN-02",
           "title": "單一 Sensor 多 Channel",
-          "status": "planned",
+          "status": "source_present",
           "acceptance": "Ping 的延遲、最小、最大、丟包及抖動共用同一 Sensor。",
-          "evidence": []
+          "evidence": [
+            "opt/netconfig/netconfig/sensor_channels.py",
+            "opt/netconfig/netconfig/icmp.py",
+            "opt/netconfig/netconfig/ping_monitor.py",
+            "opt/netconfig/netconfig/web_channels.py",
+            "tests/test_sensor_channels_ping.py",
+            "opt/netconfig/netconfig/service_channels.py",
+            "tests/test_service_channels.py",
+            "opt/netconfig/netconfig/snmp_channels.py",
+            "tests/test_snmp_channels.py",
+            "opt/netconfig/netconfig/interface_channels.py",
+            "opt/netconfig/netconfig/interface_counters.py",
+            "tests/test_interface_channels.py"
+          ]
         },
         {
           "id": "SEN-03",
           "title": "主 Channel",
-          "status": "planned",
+          "status": "partial",
           "acceptance": "卡片、清單、API 及通知使用同一選定主值。",
-          "evidence": []
+          "evidence": [
+            "opt/netconfig/netconfig/sensor_channels.py",
+            "opt/netconfig/netconfig/icmp.py",
+            "opt/netconfig/netconfig/ping_monitor.py",
+            "opt/netconfig/netconfig/web_channels.py",
+            "tests/test_sensor_channels_ping.py",
+            "opt/netconfig/netconfig/service_channels.py",
+            "tests/test_service_channels.py",
+            "opt/netconfig/netconfig/snmp_channels.py",
+            "tests/test_snmp_channels.py",
+            "opt/netconfig/netconfig/interface_channels.py",
+            "opt/netconfig/netconfig/interface_counters.py",
+            "tests/test_interface_channels.py"
+          ]
         },
         {
           "id": "SEN-04",
@@ -52,7 +85,14 @@
           "evidence": [
             "opt/netconfig/netconfig/sensor.py",
             "opt/netconfig/netconfig/web_history.py",
-            "opt/netconfig/netconfig/vendor_measurements.py"
+            "opt/netconfig/netconfig/vendor_measurements.py",
+            "opt/netconfig/netconfig/service_channels.py",
+            "tests/test_service_channels.py",
+            "opt/netconfig/netconfig/snmp_channels.py",
+            "tests/test_snmp_channels.py",
+            "opt/netconfig/netconfig/interface_channels.py",
+            "opt/netconfig/netconfig/interface_counters.py",
+            "tests/test_interface_channels.py"
           ]
         },
         {
@@ -63,15 +103,33 @@
           "evidence": [
             "opt/netconfig/netconfig/sensor.py",
             "opt/netconfig/netconfig/web_history.py",
-            "opt/netconfig/netconfig/vendor_measurements.py"
+            "opt/netconfig/netconfig/vendor_measurements.py",
+            "opt/netconfig/netconfig/interface_channels.py",
+            "opt/netconfig/netconfig/interface_counters.py",
+            "tests/test_interface_channels.py"
           ]
         },
         {
           "id": "SEN-06",
           "title": "每 Channel 上下限、遲滯與持續時間",
-          "status": "planned",
+          "status": "source_present",
           "acceptance": "各通道可分別觸發 Warning/Critical 並定義恢復條件。",
-          "evidence": []
+          "evidence": [
+            "opt/netconfig/netconfig/sensor_channels.py",
+            "opt/netconfig/netconfig/icmp.py",
+            "opt/netconfig/netconfig/ping_monitor.py",
+            "opt/netconfig/netconfig/web_channels.py",
+            "tests/test_sensor_channels_ping.py",
+            "opt/netconfig/netconfig/channel_conditions.py",
+            "tests/test_channel_conditions.py",
+            "opt/netconfig/netconfig/service_channels.py",
+            "tests/test_service_channels.py",
+            "opt/netconfig/netconfig/snmp_channels.py",
+            "tests/test_snmp_channels.py",
+            "opt/netconfig/netconfig/interface_channels.py",
+            "opt/netconfig/netconfig/interface_counters.py",
+            "tests/test_interface_channels.py"
+          ]
         },
         {
           "id": "SEN-07",
@@ -81,7 +139,9 @@
           "evidence": [
             "opt/netconfig/netconfig/sensor.py",
             "opt/netconfig/netconfig/web_history.py",
-            "opt/netconfig/netconfig/vendor_measurements.py"
+            "opt/netconfig/netconfig/vendor_measurements.py",
+            "opt/netconfig/netconfig/snmp_channels.py",
+            "tests/test_snmp_channels.py"
           ]
         },
         {
@@ -92,22 +152,55 @@
           "evidence": [
             "opt/netconfig/netconfig/sensor.py",
             "opt/netconfig/netconfig/web_history.py",
-            "opt/netconfig/netconfig/vendor_measurements.py"
+            "opt/netconfig/netconfig/vendor_measurements.py",
+            "opt/netconfig/netconfig/service_channels.py",
+            "tests/test_service_channels.py",
+            "opt/netconfig/netconfig/snmp_channels.py",
+            "tests/test_snmp_channels.py",
+            "opt/netconfig/netconfig/interface_channels.py",
+            "opt/netconfig/netconfig/interface_counters.py",
+            "tests/test_interface_channels.py"
           ]
         },
         {
           "id": "SEN-09",
           "title": "舊資料與身份遷移",
-          "status": "planned",
+          "status": "partial",
           "acceptance": "可重入、保留既有歷史和告警身份，無聲資料遺失不算成功。",
-          "evidence": []
+          "evidence": [
+            "opt/netconfig/netconfig/sensor_channels.py",
+            "opt/netconfig/netconfig/icmp.py",
+            "opt/netconfig/netconfig/ping_monitor.py",
+            "opt/netconfig/netconfig/web_channels.py",
+            "tests/test_sensor_channels_ping.py",
+            "opt/netconfig/netconfig/service_channels.py",
+            "tests/test_service_channels.py",
+            "opt/netconfig/netconfig/snmp_channels.py",
+            "tests/test_snmp_channels.py",
+            "opt/netconfig/netconfig/interface_channels.py",
+            "opt/netconfig/netconfig/interface_counters.py",
+            "tests/test_interface_channels.py"
+          ]
         },
         {
           "id": "SEN-10",
           "title": "共用 Adapter 結果契約",
-          "status": "planned",
+          "status": "partial",
           "acceptance": "新增協定不再另造一套歷史、狀態、通知和圖表。",
-          "evidence": []
+          "evidence": [
+            "opt/netconfig/netconfig/sensor_channels.py",
+            "opt/netconfig/netconfig/icmp.py",
+            "opt/netconfig/netconfig/ping_monitor.py",
+            "opt/netconfig/netconfig/web_channels.py",
+            "tests/test_sensor_channels_ping.py",
+            "opt/netconfig/netconfig/service_channels.py",
+            "tests/test_service_channels.py",
+            "opt/netconfig/netconfig/snmp_channels.py",
+            "tests/test_snmp_channels.py",
+            "opt/netconfig/netconfig/interface_channels.py",
+            "opt/netconfig/netconfig/interface_counters.py",
+            "tests/test_interface_channels.py"
+          ]
         }
       ]
     },
@@ -564,16 +657,46 @@
         {
           "id": "SITE-03",
           "title": "遠端 ICMP 與 Channel",
-          "status": "planned",
-          "acceptance": "使用和中央相同契約，不以 TCP 成功假裝 ICMP。",
-          "evidence": []
+          "status": "source_present",
+          "acceptance": "分站 Collector 執行 IPv4/IPv6 ICMP；驗證完整多值結果，沿用 network.ping Sensor/Channel、原始觀測時間、來源世代／安裝身份、既有告警與歷史；離線重播去重且不得把過期結果當成目前 Up。",
+          "evidence": [
+            "opt/netconfig/netconfig/icmp.py",
+            "opt/netconfig/netconfig/monitor_worker.py",
+            "opt/netconfig/netconfig/ping_monitor.py",
+            "opt/netconfig/netconfig/monitor.py",
+            "opt/netconfig/netconfig/site_collectors.py",
+            "opt/netconfig/netconfig/site_agent.py",
+            "opt/netconfig/netconfig/sensor_channels.py",
+            "opt/netconfig/netconfig/web_channels.py",
+            "opt/netconfig/netconfig/web_optional.py",
+            "tests/test_sensor_channels_ping.py",
+            "tests/test_site_collectors.py"
+          ]
         },
         {
           "id": "SITE-04",
           "title": "遠端 SNMP／Vendor／介面／鄰居",
-          "status": "planned",
+          "status": "partial",
           "acceptance": "隔離子網可收集，憑證限站點與設備範圍。",
-          "evidence": []
+          "evidence": [
+            "opt/netconfig/netconfig/site_snmp.py",
+            "opt/netconfig/netconfig/snmp.py",
+            "opt/netconfig/netconfig/site_agent.py",
+            "opt/netconfig/netconfig/monitor_worker.py",
+            "opt/netconfig/netconfig/monitor_schedule.py",
+            "tests/test_site_snmp.py",
+            "opt/netconfig/netconfig/site_snmp_controller.py",
+            "opt/netconfig/netconfig/site_collectors.py",
+            "opt/netconfig/netconfig/postgres_core.py",
+            "opt/netconfig/netconfig/sensor_channels.py",
+            "tests/test_site_snmp_controller.py",
+            "tests/test_r62_postgres_hardening.py",
+            "tests/integration/test_site_snmp_postgres_live.py",
+            "opt/netconfig/netconfig/vault.py",
+            "opt/netconfig/netconfig/web_optional.py",
+            "opt/netconfig/netconfig/web.py",
+            "tests/test_site_collectors.py"
+          ]
         },
         {
           "id": "SITE-05",
@@ -991,16 +1114,28 @@
         {
           "id": "ADP-01",
           "title": "ICMP Ping 多值檢查",
-          "status": "planned",
+          "status": "source_present",
           "acceptance": "IPv4/IPv6，封包數、超時、平均/最小/最大/丟包；權限錯誤不能當 Down。",
-          "evidence": []
+          "evidence": [
+            "opt/netconfig/netconfig/sensor_channels.py",
+            "opt/netconfig/netconfig/icmp.py",
+            "opt/netconfig/netconfig/ping_monitor.py",
+            "opt/netconfig/netconfig/web_channels.py",
+            "tests/test_sensor_channels_ping.py"
+          ]
         },
         {
           "id": "ADP-02",
           "title": "Ping jitter 與多站觀測",
-          "status": "planned",
+          "status": "partial",
           "acceptance": "抖動定義、樣本數及觀測來源可查。",
-          "evidence": []
+          "evidence": [
+            "opt/netconfig/netconfig/sensor_channels.py",
+            "opt/netconfig/netconfig/icmp.py",
+            "opt/netconfig/netconfig/ping_monitor.py",
+            "opt/netconfig/netconfig/web_channels.py",
+            "tests/test_sensor_channels_ping.py"
+          ]
         },
         {
           "id": "ADP-03",
@@ -1801,7 +1936,8 @@
         "ADP-01",
         "ADP-02"
       ],
-      "status": "planned"
+      "status": "partial",
+      "progress": "中央 Ping、服務、SNMP/Vendor、介面 Channel 與分站 IPv4/IPv6 Ping 已有來源實作；SITE-03 針對性回歸通過。仍待真實分站網路、AlmaLinux ICMP 權限、PostgreSQL、完整裝置覆蓋及平台資格驗證，整段維持 partial。"
     },
     {
       "id": "PARITY-02",
@@ -1871,7 +2007,8 @@
         "SITE"
       ],
       "focus": [],
-      "status": "planned"
+      "status": "partial",
+      "progress": "SITE-03 已有來源功能；SITE-04 部分實作，已加入 PG 後端、有限空表／歷史語意、唯讀歷史證據及受控手動 Vault 權威接管；其餘語意及原生驗收仍開放。SITE-05 及其他 SITE 項目未提升。"
     },
     {
       "id": "PARITY-08",
@@ -2007,6 +2144,8 @@
     "外部 DB 容錯、負載平衡及 SIEM 必須有整合／部署驗收，不能列成已內建。",
     "修改不能只修表面，底層與 API、Web、通知結果必須同步。"
   ],
-  "source_status_note": "已有來源功能不否認使用者多年現場使用；來源能力、實機測試及完整產品驗收是不同事實。",
-  "planned_switch_note": "尚未實作的開關只是開發規劃，不新增空殼 checkbox；目前三個新增選配開關保持原狀。"
+  "source_status_note": "SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段、交易投影、PG 後端、有限離線歷史、IF-MIB 明確空表、唯讀拓撲歷史與受控手動權威接管。來源實作與實機資格分開；SITE-04 保持 PARTIAL / Production NO-GO。",
+  "planned_switch_note": "目前實作的五個新增選配是 ICMP Ping、Device templates、Site collectors、Site SNMP collection 及 HA，皆預設 Off；未實作的開關不增加空殼。",
+  "current_progress": "PARITY-01：SITE-03 已有來源功能。PARITY-07：SITE-04 Semantics-Authority 仍部分實作，已加入有限空表證明、亂序歷史修正、型別化 Unknown、歷史證據頁及受控手動 Vault 權威接管。原生 PostgreSQL／HA 尚未執行。下一步仍為 SITE-04 剩餘語意及來源隔離缺口；不取代 PARITY-02～06。67.16 RPM 未重建。",
+  "source_delivery_note": "2026-12-08 SITE-04 Semantics-Authority；測試以獨立驗證報告為準。未執行原生 PostgreSQL、HA、RPM 或部署，不宣稱全回歸／平台資格。"
 }

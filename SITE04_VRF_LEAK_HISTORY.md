@@ -1,0 +1,42 @@
+# SITE-04 approved R6/R8 integration — 2026-12-09
+
+PARTIAL / IMPLEMENTED_TESTING_DEFERRED / Production NO-GO. Sole parent: 687 files, SHA-256 `169a7d8f7b41a04850e7e3cb0b71c8831c272fa18d224d768ccbdc5530de5b9b`.
+
+Owner explicitly approved R6-D1, D2, D3 and R8-D1, D2, D3 for source design/development only. No live enrollment, equipment access, installation, fencing, credential rotation or deployment authorization. See SITE04_APPROVED_R6_R8.md for the preserved decision review and exact implementation limits. All 160 capabilities, 15 groups, 11 phases/gate, original acceptance and known defects are retained. R1/R2 corrected; R3/R4/R5/R7 PARTIAL unchanged; R6/R8 OPEN with partial implementation; SITE-05 NOT_STARTED. SITE-04 acceptance remains 「隔離子網可收集，憑證限站點與設備範圍。」 unqualified. Native gates 0/16 PASS, NOT_RUN; scope_complete=false, full_regression_green=false, installation_approved=false, release_eligible=false.
+
+## Delivered source
+
+- R6: opt-in `NETCONFIG_SITE04_NXAPI=1` and negotiated collector capability `nxapi_reports=1`. Existing site assignment, Vault, worker, spool and archive. `vault nxapi-set` dedicated per-device enrollment requires operator-confirmed restricted read-only account; exact site, managed ID, host, serial, leaf certificate pin, and explicit IPv4 VRF/prefix pairs. Reference N9K-C93180YC-FX3 / NX-OS 10.4(8)M. Fixed port 443; at most four scopes, 300-second interval and existing worker 30-second hard deadline. No SSH, arbitrary command, redirect or configuration operation. CA/hostname verification and leaf pin before sending credentials. Fixed show version (before/after), inventory, module, forwarding and BGP diagnostic queries. Validate reported identity, uptime bracket, slots, exact command completion. Archive bounded scope and envelope hashes only, no raw report or credential material; same-job nonce dedup within retained archive. Administrator history through existing site SNMP history, scope all. Unsupported/failed responses Unknown. This is authenticated diagnostic acquisition, NOT qualified ASIC-installed forwarding, imported-path provenance, packet behavior or negative authority. Existing N7K offline decoder not applied to FX3; sanitized actual model/release hardware fixtures and qualified decoding remain required. Device AAA/ACL and credential rotation require separate real configuration and qualification; local enrollment confirmation is not proof of device RBAC. No production capacity or full native device support claim.
+- R8: `python -m netconfig.r8_custody` read-only inspector, fixed etcd v3 `/v3/kv/range`, non-serializable (linearizable) lookup of exact `/netconfig/custody/v1/committed` key, mTLS, endpoint pin, expected cluster ID, key revision/lineage, nonleased key and strict schema. Compare canonical record digest and epoch to independently provisioned protected high-water checkpoint, plus expected owner, current Linux boot ID, database/storage/recovery plan identities. No cached fallback. Result custody match or HOLD; writer_admission, fencing_verified and ha_rejoin_authorized always false. Single configured endpoint, no automatic failover. Local file protection is necessary but does not prove independent custody; operator must provision checkpoint outside the restorable host/state. Socket timeout is not a total operation deadline. Use bounded external invocation for diagnostics. No etcd writes, epoch publisher, Pacemaker integration, physical fencing, all-writer admission or explicit rejoin executor delivered. Approved external architecture retains Pacemaker/Corosync/QDevice/IPMI/HA-LVM/XFS and independent three-member etcd custody; no duplicate authority engine. `NETCONFIG_R8_EXTERNAL_PROFILE` nonzero/invalid refuses Manager bootstrap until complete admission integration exists; this is NOT a universal fence against direct DB/older binary writers. Existing standalone and same-cluster cutover unchanged. The external profile is not activatable.
+
+## Verification and outstanding work
+
+Initial focused 54 PASS/2 FAIL (strict TLS fixture CA missing key usage), corrected test certificate extensions only; final 56 PASS. Actual local TLS/mTLS, synthetic protocol envelopes, SQLite spool/archive and custody validation. Earlier failures retained. See detached verification and raw logs for fresh selected regression; do not infer native qualification. Remaining R6 actual model-specific report capture/decoding and provenance; R8 external custodian publication/high-water protection, real quorum/fencing/storage integration, all-writer exclusion, controlled rejoin and native evidence; R3–R5/R7 remaining original scope unchanged. No new roadmap stage. No deployment.
+
+All preceding historical text retained verbatim below.
+
+---
+
+# SITE-04 — VRF leaked-prefix reports and historical context comparison
+
+Status: PARTIAL / IMPLEMENTED_TESTING_DEFERRED / Production NO-GO.
+
+## Evidence boundaries
+
+The fixed standard SNMP RIB and RFC 4382 RT policy do not identify an actual imported prefix's original exporter. Cisco document 213908 documents an NX-OS IPv4 `show ip route` output with `%VRF` on a BGP next hop. That suffix denotes a referenced next-hop VRF, not necessarily the original route exporter, RT or forwarding path. Reference: https://www.cisco.com/c/en/us/support/docs/ios-nx-os-software/nx-os-software/213908-configure-vrf-route-leak-on-nexus.html . No new remote command, OID, automatic mapping, acquisition or admission is implemented.
+
+## Read-only history UI
+
+In the existing administrator-only, feature-gated Site SNMP history graph, set as-of UTC, source device, destination IP, exact named context and optional distinct peer context. Both contexts must be on the same archived device. The existing graph controls epoch, scope admission, freshness, retirement, conflicting timestamps and budgets. Compare requires the same longest prefix and observations within 60 seconds of each other, preserves sequence and observation timestamps, and returns separate bounded L3 candidate paths. The 60-second threshold is a conservative implementation choice, not atomicity or continuous availability. No RT-to-context alias inference, no cross-VRF edge, no claim of leak origin. IPv4/IPv6 comparison uses existing route support. A missing/stale/unavailable context, different longest prefix, or overflow returns no comparison paths. The original single-context path remains available. No new settings or scheduled work.
+
+## Local offline decoder
+
+From the installed Python source path, with a local report body (no prompt or command echo):
+
+```sh
+PYTHONPATH=opt/netconfig python -m netconfig.site_vrf_leak --prefix 192.168.2.0/24 --importing-vrf BLUE < report.txt
+```
+
+Strict supported layout: exactly one IPv4 prefix, documented header and legend, declared positive unicast best path count, only `*via` BGP rows with an explicit different native next-hop VRF and interface. Only ASCII, LF/CRLF, at most 64 KiB and 32 rows. Unsupported layouts fail closed. Report hash identifies bytes only; source, observation time, original exporter, ASIC and traffic forwarding remain unverified. No report is persisted or admitted to the live graph.
+
+Local Python function `correlate_report(graph, raw, prefix=..., importing_vrf=..., next_hop_vrf=..., device=..., destination=..., ingress_context=..., peer_context=...)` combines a graph produced by the existing `historical_topology.graph` with caller-supplied explicit context/native-name bindings and a raw report. Both selected exact longest-prefix row sets must match all reported next-hop addresses and be indirect routes. Report origin/time and mapping are unverified. It preserves separate destination path hypotheses and may evaluate a bounded historical lookup of each reported next-hop address in the peer context (maximum eight next hops, 32 candidate paths total for resolution). This is an offline hypothetical next-hop resolution leg, not a stitched packet path. A match does not prove route import, physical identity, packet forwarding or an ASIC entry. The result never mutates the graph. No report upload UI, API, device collection, new credential mechanism or database writes. No new PostgreSQL contract; V5 remains. Native mapping and report trust/temporal binding, actual leaked-prefix import provenance, trusted cross-VRF transitions, actual packet forwarding, additional vendors and native qualification remain open. Do not start SITE-05 or promote statuses.

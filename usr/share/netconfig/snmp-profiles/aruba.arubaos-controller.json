@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "id": "aruba.arubaos-controller",
+  "version": "1.0.0",
+  "vendor": "Aruba",
+  "product": "ArubaOS Mobility Controller (WLSX system telemetry)",
+  "match": {
+    "sysobject_prefixes": [
+      "1.3.6.1.4.1.14823.1.1"
+    ]
+  },
+  "collection_prefixes": [
+    "1.3.6.1.4.1.14823.2.2.1.2.1"
+  ],
+  "collections": [
+    {
+      "id": "cpu",
+      "root": "1.3.6.1.4.1.14823.2.2.1.2.1.30",
+      "max_values": 1
+    },
+    {
+      "id": "memory",
+      "root": "1.3.6.1.4.1.14823.2.2.1.2.1.31",
+      "max_values": 1
+    },
+    {
+      "id": "software",
+      "root": "1.3.6.1.4.1.14823.2.2.1.2.1.28",
+      "max_values": 1
+    },
+    {
+      "id": "hardware",
+      "root": "1.3.6.1.4.1.14823.2.2.1.2.1.27",
+      "max_values": 1
+    },
+    {
+      "id": "serial",
+      "root": "1.3.6.1.4.1.14823.2.2.1.2.1.29",
+      "max_values": 1
+    },
+    {
+      "id": "processors",
+      "root": "1.3.6.1.4.1.14823.2.2.1.2.1.13.1.3",
+      "max_values": 64
+    }
+  ],
+  "metrics": [
+    {
+      "id": "cpu",
+      "oid": "1.3.6.1.4.1.14823.2.2.1.2.1.30.0",
+      "sensor_type": "vendor.aruba.cpu",
+      "status": "UNKNOWN",
+      "message": "Device-reported WLSX cpu; no hardware forwarding authority",
+      "unit": "%",
+      "numeric": {
+        "minimum": 0,
+        "maximum": 100,
+        "integer": true
+      }
+    },
+    {
+      "id": "memory",
+      "oid": "1.3.6.1.4.1.14823.2.2.1.2.1.31.0",
+      "sensor_type": "vendor.aruba.memory",
+      "status": "UNKNOWN",
+      "message": "Device-reported WLSX memory; no hardware forwarding authority",
+      "unit": "%",
+      "numeric": {
+        "minimum": 0,
+        "maximum": 100,
+        "integer": true
+      }
+    },
+    {
+      "id": "software",
+      "oid": "1.3.6.1.4.1.14823.2.2.1.2.1.28.0",
+      "sensor_type": "vendor.aruba.firmware",
+      "status": "UNKNOWN",
+      "message": "Device-reported WLSX software; no hardware forwarding authority"
+    },
+    {
+      "id": "hardware",
+      "oid": "1.3.6.1.4.1.14823.2.2.1.2.1.27.0",
+      "sensor_type": "vendor.aruba.hardware_version",
+      "status": "UNKNOWN",
+      "message": "Device-reported WLSX hardware; no hardware forwarding authority"
+    },
+    {
+      "id": "serial",
+      "oid": "1.3.6.1.4.1.14823.2.2.1.2.1.29.0",
+      "sensor_type": "vendor.aruba.serial_number",
+      "status": "UNKNOWN",
+      "message": "Device-reported WLSX serial; no hardware forwarding authority"
+    }
+  ],
+  "tables": [
+    {
+      "id": "processor_load",
+      "columns": {
+        "load": "1.3.6.1.4.1.14823.2.2.1.2.1.13.1.3"
+      },
+      "sensors": [
+        {
+          "sensor_type": "vendor.aruba.processor_cpu",
+          "resource": "processor-{index}",
+          "value_from": "load",
+          "unit": "%",
+          "status": "UNKNOWN",
+          "numeric": {
+            "minimum": 0,
+            "maximum": 100,
+            "integer": true
+          },
+          "required_fields": [
+            "load"
+          ]
+        }
+      ],
+      "index_type": "int32_nonnegative"
+    }
+  ]
+}

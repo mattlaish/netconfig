@@ -75,7 +75,7 @@ class CollectionOperations:
                 dev = self.manager.inv.get(name) or {}
                 tab = {"collect": "config", "snmp": "snmp"}.get(kind)
                 if tab is None:
-                    tab = "monitoring" if monitor.saved_check_targets(dev) else "snmp" if dev.get("snmp_version") else "overview"
+                    tab = "monitoring" if monitor.saved_check_targets(dev) or self.manager.ping.active(name) else "snmp" if dev.get("snmp_version") else "overview"
                 results.append({"device": name, "state": "queued", "ok": None, "message": "", "target_tab": tab})
             now = time.time()
             self.manager.db.conn.execute(
@@ -103,6 +103,22 @@ class CollectionOperations:
         if kind == "collect":
             result = self.manager.collect(name)
             return result.ok, result.message
+        if kind == "check":
+            from .site_collectors import assigned_devices
+
+            if name in assigned_devices(self.manager):
+                return False, (
+                    "This device is assigned to a site collector. Ping and service checks run on its saved site schedule; "
+                    "manual checks are not run from the central controller."
+                )
+        ping_result = None
+        if kind == "check" and self.manager.ping.active(name):
+            ping_result = self.manager.ping.run_now(name)
+            item = ping_result["item"]
+            ping_ok = ping_result["state"]=="up" and item and item["status"]=="OK"
+            ping_message = item["message"] if item else "Ping result unavailable."
+            if not monitor.saved_check_targets(dev):
+                return bool(ping_ok), ping_message
         if kind == "snmp" or (kind == "check" and not monitor.saved_check_targets(dev)):
             if not dev.get("snmp_version"):
                 return False, "No SNMP monitoring configured. Edit the device to set up checks."
@@ -110,14 +126,15 @@ class CollectionOperations:
             return bool(result.get("ok")), ("SNMP poll completed." if result.get("ok") else
                                            monitor.safe_check_detail(result.get("error") or "No SNMP response."))
         results = monitor.run_device_checks(self.manager, dev)
-        monitor.normalize_results(self.manager, dev, results)
         if not results:
             return False, "No monitoring checks configured. Edit the device to add ports or URLs."
-        failed = [r for r in results if r["status"] not in {"open", "valid"} and
+        failed = [r for r in results if r["status"] not in {"open", "valid", "match", "normal", "within_limit"} and
                   not (r["kind"] == "http" and monitor.check_availability(
                       "http", r["status"], monitor.saved_check_targets(dev).get(("http", r["target"]))) == "up")]
+        if ping_result is not None and not ping_ok:
+            failed.append({"detail":ping_message,"target":"icmp","status":ping_result["state"]})
         return not failed, ("All configured checks passed." if not failed else
-                            "; ".join(r.get("detail") or f'{r["target"]}: {r["status"]}' for r in failed))
+                            "; ".join(r.get("reason_summary") or r.get("detail") or f'{r["target"]}: {r["status"]}' for r in failed))
 
     def _save(self, task_id, state, results):
         self.manager.db.conn.execute(

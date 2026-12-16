@@ -40,17 +40,35 @@
   "release_promotion": "NOT_PERFORMED",
   "sbom": {
     "artifact": "SBOM.spdx.json",
-    "files_analyzed": 525,
+    "files_analyzed": 543,
     "format": "SPDX-2.3",
-    "package_verification_code": "64e31345ae7c5778056eb0cca874eafe73bf6f8f"
+    "package_verification_code": "ec1e6dafd4aad6dcaf6027f6a1a0dacbae216949"
   },
   "schema_revision": "mc11-topology-change-planning-1",
   "source_update": {
+    "channel_confirmation": {
+      "live_qualification": "NOT_RUN: AlmaLinux service and real PostgreSQL; not a full suite",
+      "retention": "No timer history; one overwritten current state row per Sensor, existing 7/30 sampling budget preserved",
+      "rpm_rebuilt": false,
+      "scope": "Per-channel trigger/recovery confirmation, numeric hysteresis, bounded durable current state, shared canonical alert lifecycle, Web/API controls",
+      "status": "SOURCE_IMPLEMENTED_SEN06",
+      "validation": "123 related regressions PASS; headless Edge save/pending/type controls and theme toggle PASS; no page-script errors"
+    },
     "console": "Compact Devices cards; Combined device network details and persistent next-hop lines; packaged in 67.16",
-    "date": "2026-12-04",
+    "date": "2026-12-07",
     "endpoint_port_filter": "Source-only after 67.16: explicit saved trunk recognition, per-device exclude/include rules, shared API/CLI candidate classification and reversible Web/CSV visibility",
     "endpoint_port_filter_validation": "154 related regressions; final 22 trunk cases and 6 Edge workflows PASS (overlapping checks); legacy selftest ALL PASS",
     "fortigate_routes": "Normalize default VRF 0, preserve nonzero VRFs, parse outgoing interface and selected-route markers; only enabled fixed forwarding config can prove active static routes",
+    "interface_channels": {
+      "live_qualification": "NOT_RUN: live SNMP devices, actual PostgreSQL upgrade/locking, AlmaLinux/systemd/SELinux",
+      "not_completed": "Remote-site Ping and live qualification; PARITY-02 role/dependency noise policy remains separate",
+      "rpm_rebuilt": false,
+      "scope": "HC/preferential counters, capacity/continuity/gap-safe rates, error/discard increments, one typed interface bundle, scalar alert compatibility and saved-data UI",
+      "status": "SOURCE_IMPLEMENTED_PARITY01_PARTIAL",
+      "storage": "Bounded overwritten interface_counter_state; current interface_stats PostgreSQL fields widened to BIGINT; no history backfill or production operation",
+      "validation": "270 integrated related PASS; final affected subset 157 PASS (overlap); selftest and Edge workflow PASS; PostgreSQL DDL/source only",
+      "write_budget": "One bundle plus four existing scalar observations and at most one existing rate history row per actual interface observation; cache reads deduplicated; 7/30 retention and local 2 GiB reserve"
+    },
     "live_database_modified": false,
     "monitoring_history": {
       "daily_calendar_days": 30,
@@ -60,6 +78,15 @@
     "optional_feature_live_qualification": "NOT_RUN: AlmaLinux site service, actual PostgreSQL/node failover and cross-host shared storage; DB failover/load balancer external",
     "optional_features": "Source-only after 67.16: default-off device templates, service-check site collectors and PostgreSQL scheduler HA; service-check cadence repair; real multi-node/site qualification NOT_RUN",
     "optional_features_validation": "144 final focused feature/SSH/Web/HA/retention/hygiene tests PASS; full Windows attempt 999 PASS, 24 SKIP, 31 FAIL before three repairs; 26 POSIX limitations and two stale baseline expectations remain separately documented",
+    "ping_channels": {
+      "not_completed": "Remote-site Ping",
+      "qualification": "Windows source/HTTP/loopback evidence only; AlmaLinux service and real PostgreSQL NOT_RUN",
+      "retention": "Seven-day detail, thirty-calendar-day daily summaries, one bundled row plus one scalar compatibility row per check",
+      "rpm_rebuilt": false,
+      "scope": "Single-controller IPv4/IPv6 ICMP Ping, typed bundled channels, primary/limits, shared canonical alerts, compact saved-data charts and Web/API/CLI settings",
+      "status": "SOURCE_IMPLEMENTED_PARITY01_PARTIAL",
+      "validation": "243 related regressions PASS; final affected Sensor/API subset 81 PASS (overlapping), Windows IPv4/IPv6 loopback and actual worker PASS; headless Edge compact charts/passive refresh PASS; legacy selftest ALL PASS; not a full suite or live Linux/PG qualification"
+    },
     "product_capability_catalogue": {
       "approved_scope": "All original 1-10, plus network, flow, configuration, IPAM and reliability coverage",
       "next": "PARITY-01 Sensor/Channel and ICMP Ping",
@@ -70,6 +97,28 @@
     },
     "real_postgresql": "SKIPPED without isolated NETCONFIG_TEST_FLOW_PG_DSN",
     "rpm_rebuilt": false,
+    "service_channels": {
+      "compatibility": "Existing scalar IDs, units, alert correlation keys and raw/scalar history retained; legacy rules remain active",
+      "live_qualification": "NOT_RUN: AlmaLinux service, actual PostgreSQL, actual remote sites and live devices",
+      "not_completed": "Remote-site Ping",
+      "retry_recovery": "Stable sample tokens plus fresh-source validation; initial fault, recovery and severity projection repairs without duplicate observations",
+      "rpm_rebuilt": false,
+      "scope": "Configured central/site TCP/UDP, HTTP and TLS typed channels, primary/policies, saved-data compact charts, original observation times and source ownership",
+      "status": "SOURCE_IMPLEMENTED_PARITY01_PARTIAL",
+      "validation": "See TESTING.md service-channel checkpoint; source tests and isolated browser evidence only",
+      "write_budget": "One additional bundled row per check result, not per channel; existing raw/scalar writes retained, 7/30 retention and 2 GiB guard unchanged"
+    },
+    "snmp_channels": {
+      "compatibility": "Existing scalar values/units/IDs/correlation/history retained; schema changes require explicit migration review",
+      "live_qualification": "NOT_RUN: actual PostgreSQL, AlmaLinux/systemd/SELinux and live devices",
+      "not_completed": "Remote-site Ping",
+      "provenance": "Original MIB timestamps, oldest necessary table evidence, cached-batch deduplication and failed/partial-poll identity safety",
+      "rpm_rebuilt": false,
+      "scope": "Typed Vendor numeric/state/hardware measurements, HOST-RESOURCES CPU/RAM/fixed disks, shared Channel policies/API and grouped charts",
+      "status": "SOURCE_IMPLEMENTED_PARITY01_PARTIAL",
+      "validation": "261 related PASS; failure subset 149 PASS and final custom-profile/API/alert subset 112 PASS (overlap); one Windows/POSIX mode test deselected; Edge and selftest PASS",
+      "write_budget": "One additional bundled row per genuinely new mapped measurement, existing scalar row retained; not per Channel; 7/30 retention and 2 GiB guard"
+    },
     "topology_validation": "107 targeted regressions and 7 headless Edge interaction cases PASS; no live device qualification",
     "validation": "119 existing workflow regressions and 4 new compact-card HTTP cases passed; 10 headless Edge workflow cases passed with zero page-script errors; legacy selftest ALL PASS; final hygiene and metadata checks PASS"
   },

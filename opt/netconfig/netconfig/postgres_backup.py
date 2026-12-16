@@ -29,8 +29,10 @@ _DB_NAME = re.compile(r"^[^\x00\r\n]{1,63}$")
 
 def _validate_dbname(value: str) -> str:
     value = str(value or "").strip()
-    if not _DB_NAME.fullmatch(value):
-        raise PostgresBackupError("PostgreSQL database name must be 1-63 characters without control newlines")
+    if not _DB_NAME.fullmatch(value) or "=" in value or value.startswith(("postgresql://", "postgres://")):
+        # libpq expands a dbname argument that looks like a connection string.
+        # It must never override the exact separate restore target or host.
+        raise PostgresBackupError("PostgreSQL database name must be a literal 1-63 character name, not a connection string")
     return value
 
 
@@ -137,6 +139,8 @@ def _run(argv: list[str], *, env: dict, timeout: int, runner=None) -> subprocess
 def backup_core_database(settings: dict, password: str | None, output: str, *, timeout: int = 600,
                          overwrite: bool = False, runner=None) -> dict:
     """Create an atomic custom-format pg_dump of the configured core database."""
+    from .r8_hold import require_unheld
+    require_unheld()
     if str(settings.get("core_db_backend") or "sqlite").lower() != "postgres":
         raise PostgresBackupError("core PostgreSQL backup requires core_db_backend=postgres")
     params = postgres_params(settings, password=None)
@@ -218,6 +222,8 @@ def restore_core_database(settings: dict, password: str | None, backup: str, *, 
     """
     if str(settings.get("core_db_backend") or "sqlite").lower() != "postgres":
         raise PostgresBackupError("core PostgreSQL restore requires core_db_backend=postgres")
+    from .r8_hold import require_unheld
+    require_unheld()
     if confirm != "RESTORE_DATABASE":
         raise PostgresBackupError("restore requires --confirm RESTORE_DATABASE")
     params = postgres_params(settings, password=None)
@@ -243,6 +249,7 @@ def restore_core_database(settings: dict, password: str | None, backup: str, *, 
     pg_restore = _tool("pg_restore")
     argv = [
         pg_restore,
+        "--single-transaction",
         "--exit-on-error",
         "--no-password",
         "--clean",

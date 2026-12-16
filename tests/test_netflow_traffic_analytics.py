@@ -193,9 +193,9 @@ def test_raw_records_require_a_filter_and_use_a_separate_tab(traffic_console):
     assert all(label in body for label in (">Now<", ">5 min<", ">1 hour<", ">24 hours<"))
     assert ">15 min<" not in body and ">6 hours<" not in body
     status, body = get("/traffic?q=8.8.8.8")
-    assert status == 200 and ">Raw records<" in body and "Raw records · latest 200 matches" not in body
+    assert status == 200 and ">Raw records<" in body and "Raw records · up to 100 latest matches" not in body
     status, body = get("/traffic?view=raw&q=8.8.8.8")
-    assert status == 200 and "Raw records · latest 200 matches" in body
+    assert status == 200 and "Raw records · up to 100 latest matches" in body
     assert "8.8.8.8" in body and "1.1.1.1" not in body
 
 
@@ -265,13 +265,21 @@ def test_traffic_history_alerts_distinguish_unconfigured_and_failed_storage(traf
     Console.netflow.history = h
     status, body = get("/traffic")
     assert status == 200 and "Records are held in memory" in body
-    assert "Saved traffic could not be read" not in body and "New traffic could not be saved" not in body
+    assert "Saved traffic could not be read" not in body and "History reports a write problem; pending records may remain buffered." not in body
     h.current = {"enabled": True, "configured": True, "read_error": "backend read error",
                  "write_error": "backend write error", "dropped": 1}
     status, body = get("/traffic")
     assert status == 200
-    assert "Saved traffic could not be read" in body and "New traffic could not be saved" in body
-    assert "traffic records were lost" in body and "backend write error" not in body
+    assert "Saved traffic could not be read" in body and "History reports a write problem; pending records may remain buffered." in body
+    assert "History is incomplete: records were rejected or expired before saving." in body
+    assert "Not admitted to save queue: 1" in body and "Write errors are status, not a count of lost records." in body
+    assert "backend write error" not in body
+    assert "backend read error" not in body and "New traffic could not be saved" not in body
+    h.current["dropped"] = 0
+    status, body = get("/traffic")
+    assert status == 200 and "History reports a write problem; pending records may remain buffered." in body
+    assert "History is incomplete: records were rejected or expired before saving." not in body
+    assert "Zero counters do not establish complete coverage." in body
     from netconfig.history_diagnostics import failure_verdict
     error = RuntimeError("password=private-value")
     error.sqlstate = "42501"
@@ -322,7 +330,7 @@ def test_throughput_panel_always_renders_with_a_reason_when_no_chart_is_possible
     from netconfig.web_traffic import throughput_chart
     now = 1_000_000.0
     empty = nf.analyze_traffic([], now=now, bucket_seconds=120)
-    assert "No traffic was recorded" in throughput_chart(empty, now)
+    assert "No matching traffic records are available" in throughput_chart(empty, now)
     one = nf.analyze_traffic(_pair(now - 5, "192.168.1.10", "8.8.8.8", 50001, 443, "TCP", 10, 20),
                              now=now, bucket_seconds=120)
     html = throughput_chart(one, now)

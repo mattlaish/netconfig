@@ -1,0 +1,133 @@
+{
+  "schema_version": 1,
+  "id": "aruba.instant-ap",
+  "version": "1.1.0",
+  "vendor": "HPE Aruba",
+  "product": "Aruba Instant virtual-controller reported AP telemetry",
+  "match": {
+    "sysobject_prefixes": [
+      "1.3.6.1.4.1.14823.1.2"
+    ]
+  },
+  "collection_prefixes": [
+    "1.3.6.1.4.1.14823.2.3.3.1.2.1.1"
+  ],
+  "collections": [
+    {
+      "id": "cpu",
+      "root": "1.3.6.1.4.1.14823.2.3.3.1.2.1.1.7",
+      "max_values": 32
+    },
+    {
+      "id": "memory_free",
+      "root": "1.3.6.1.4.1.14823.2.3.3.1.2.1.1.8",
+      "max_values": 32
+    },
+    {
+      "id": "memory_total",
+      "root": "1.3.6.1.4.1.14823.2.3.3.1.2.1.1.10",
+      "max_values": 32
+    },
+    {
+      "id": "ap_status",
+      "root": "1.3.6.1.4.1.14823.2.3.3.1.2.1.1.11",
+      "max_values": 32
+    },
+    {
+      "id": "ap_uptime",
+      "root": "1.3.6.1.4.1.14823.2.3.3.1.2.1.1.9",
+      "max_values": 32
+    }
+  ],
+  "tables": [
+    {
+      "id": "accesspoints",
+      "index_type": "macaddress",
+      "columns": {
+        "cpu": "1.3.6.1.4.1.14823.2.3.3.1.2.1.1.7",
+        "memory_free": "1.3.6.1.4.1.14823.2.3.3.1.2.1.1.8",
+        "memory_total": "1.3.6.1.4.1.14823.2.3.3.1.2.1.1.10",
+        "ap_status": "1.3.6.1.4.1.14823.2.3.3.1.2.1.1.11",
+        "ap_uptime": "1.3.6.1.4.1.14823.2.3.3.1.2.1.1.9"
+      },
+      "sensors": [
+        {
+          "sensor_type": "vendor.aruba.instant_cpu",
+          "resource": "ap-{index}",
+          "value_from": "cpu",
+          "status": "UNKNOWN",
+          "numeric": {
+            "minimum": 0,
+            "maximum": 2147483647,
+            "integer": true
+          },
+          "required_fields": [
+            "cpu"
+          ],
+          "message": "Reported AI-AP-MIB cpu in device units; no threshold or physical identity authority"
+        },
+        {
+          "sensor_type": "vendor.aruba.instant_memory_free",
+          "resource": "ap-{index}",
+          "value_from": "memory_free",
+          "status": "UNKNOWN",
+          "numeric": {
+            "minimum": 0,
+            "maximum": 2147483647,
+            "integer": true
+          },
+          "required_fields": [
+            "memory_free"
+          ],
+          "message": "Reported AI-AP-MIB memory_free in device units; no threshold or physical identity authority"
+        },
+        {
+          "sensor_type": "vendor.aruba.instant_memory_total",
+          "resource": "ap-{index}",
+          "value_from": "memory_total",
+          "status": "UNKNOWN",
+          "numeric": {
+            "minimum": 0,
+            "maximum": 2147483647,
+            "integer": true
+          },
+          "required_fields": [
+            "memory_total"
+          ],
+          "message": "Reported AI-AP-MIB memory_total in device units; no threshold or physical identity authority"
+        },
+        {
+          "sensor_type": "vendor.aruba.instant_ap_status",
+          "resource": "ap-{index}",
+          "value_from": "ap_status",
+          "status": "UNKNOWN",
+          "numeric": {
+            "minimum": 1,
+            "maximum": 2,
+            "integer": true
+          },
+          "required_fields": [
+            "ap_status"
+          ],
+          "message": "Reported AP status: 1=up, 2=down; not direct AP reachability"
+        },
+        {
+          "sensor_type": "vendor.aruba.instant_ap_uptime",
+          "resource": "ap-{index}",
+          "value_from": "ap_uptime",
+          "unit": "centiseconds",
+          "status": "UNKNOWN",
+          "numeric": {
+            "minimum": 0,
+            "maximum": 4294967295,
+            "integer": true
+          },
+          "required_fields": [
+            "ap_uptime"
+          ],
+          "message": "Reported AI-AP-MIB TimeTicks (hundredths of a second); no reboot, reachability or permanent identity inference"
+        }
+      ]
+    }
+  ]
+}

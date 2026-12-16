@@ -50,6 +50,35 @@ class WebApiMixin:
                 "campaign_wave": "campaign:write",
             }.get(kind, "automation:write")
 
+        if path.startswith("/api/v1/sensor-channels/") and path.endswith("/policy"):
+            if "analytics:write" not in token["scopes"] or token.get("role")!="admin":
+                self._api_json({"error":"insufficient_scope","required":"analytics:write+admin"},403)
+                return True
+            ident=path[len("/api/v1/sensor-channels/"):-len("/policy")]
+            try:
+                self.manager.channels.save_policy(ident,(form.get("revision") or [""])[0],
+                    (form.get("primary") or [""])[0],_form_json("limits",{}),actor)
+            except ValueError as exc:
+                self._api_json({"error":"channel_policy_rejected","detail":str(exc)},409)
+                return True
+            self._api_json(self.manager.channels.presentation(self.manager.channels.get(ident)))
+            return True
+        if path == "/api/v1/ping-settings":
+            if "analytics:write" not in token["scopes"] or token.get("role")!="admin":
+                self._api_json({"error":"insufficient_scope","required":"analytics:write+admin"},403)
+                return True
+            try:
+                raw=(form.get("enabled") or [""])[0]
+                if raw not in {"true","false","1","0"}:
+                    raise ValueError("enabled must be true or false")
+                result=self.manager.ping.configure((form.get("device") or [""])[0],enabled=raw in {"true","1"},
+                    packets=int((form.get("packets") or ["4"])[0]),
+                    interval_seconds=int((form.get("interval_seconds") or ["60"])[0]),timeout_ms=int((form.get("timeout_ms") or ["1000"])[0]),actor=actor)
+            except ValueError as exc:
+                self._api_json({"error":"ping_settings_rejected","detail":str(exc)},400)
+                return True
+            self._api_json(result)
+            return True
         if path == "/api/v1/external-sources":
             if "external:manage" not in token["scopes"] or token.get("role") != "admin":
                 self._api_json({"error": "insufficient_scope", "required": "external:manage+admin"}, 403); return True
@@ -949,6 +978,32 @@ class WebApiMixin:
             self._api_json({"error": "workspace_off", "workspace": area}, 403)
             return True
         scopes = token["scopes"]
+        if path == "/api/v1/sensor-channels" or path.startswith("/api/v1/sensor-channels/"):
+            if not {"analytics:read","inventory:read"}.intersection(scopes):
+                self._api_json({"error":"insufficient_scope","required":"analytics:read or inventory:read"},403)
+                return True
+            service=self.manager.channels
+            tail=path[len("/api/v1/sensor-channels"):].strip("/")
+            if not tail:
+                device=(query.get("device") or [None])[0]
+                self._api_json({"items":[service.presentation(x) for x in service.list(device)],
+                                "limit":200,"retention":{"detail_days":7,"daily_days":30}})
+                return True
+            ident=tail.split("/")[0]
+            item=service.get(ident)
+            if not item:
+                self._api_json({"error":"sensor_not_found"},404)
+            elif tail==ident:
+                self._api_json(service.presentation(item))
+            elif tail==ident+"/history":
+                try:
+                    result=service.history(ident,limit=int((query.get("limit") or ["240"])[0]))
+                    self._api_json(result)
+                except ValueError as exc:
+                    self._api_json({"error":"invalid_history_query","detail":str(exc)},400)
+            else:
+                self._api_json({"error":"not_found"},404)
+            return True
         if path == "/api/v1/supportability":
             if "debug:read" not in scopes:
                 self._api_json({"error": "insufficient_scope", "required": "debug:read"}, 403)
@@ -1011,6 +1066,9 @@ class WebApiMixin:
                     before=(float(before_raw) if before_raw not in (None, "") else None))
             except Exception as exc:
                 self._api_json({"error":"sensor_history_query_failed","detail":str(exc)},400); return True
+            from .monitor_diagnostics import public_sensor_diagnostic
+            value=dict(value,observations=[public_sensor_diagnostic(row) for row in value["observations"]],
+                       transitions=[public_sensor_diagnostic(row) for row in value["transitions"]])
             self._api_json(value); return True
         if path == "/api/v1/sensor-transitions":
             if "analytics:read" not in scopes and "inventory:read" not in scopes:
@@ -1028,7 +1086,8 @@ class WebApiMixin:
                     limit=int((query.get("limit") or [200])[0]))
             except Exception as exc:
                 self._api_json({"error":"sensor_transition_query_failed","detail":str(exc)},400); return True
-            self._api_json(value); return True
+            from .monitor_diagnostics import public_sensor_diagnostic
+            self._api_json([public_sensor_diagnostic(row) for row in value]); return True
         if path == "/api/v1/sensors":
             if "analytics:read" not in scopes and "inventory:read" not in scopes:
                 self._api_json({"error":"insufficient_scope","required":"analytics:read or inventory:read"},403); return True
@@ -1041,7 +1100,8 @@ class WebApiMixin:
                     limit=int((query.get("limit") or [200])[0]))
             except Exception as exc:
                 self._api_json({"error":"sensor_query_failed","detail":str(exc)},400); return True
-            self._api_json(value); return True
+            from .monitor_diagnostics import public_sensor_diagnostic
+            self._api_json([public_sensor_diagnostic(row) for row in value]); return True
         if path == "/api/v1/dependencies/entities":
             if "analytics:read" not in scopes:
                 self._api_json({"error":"insufficient_scope","required":"analytics:read"},403); return True
@@ -1711,6 +1771,8 @@ class WebApiMixin:
             except Exception as exc:
                 self._api_json({"error":"event_query_failed","detail":str(exc)},400); return True
             self.manager.db.audit("api:"+token["name"],"api_read",path,"events:read")
+            from .monitor_diagnostics import public_sensor_event
+            value["events"]=[public_sensor_event(row) for row in value["events"]]
             self._api_json(value); return True
         if path.startswith("/api/v1/events/"):
             if "events:read" not in scopes:
@@ -1722,7 +1784,8 @@ class WebApiMixin:
             if not event:
                 self._api_json({"error":"event_not_found"},404); return True
             self.manager.db.audit("api:"+token["name"],"api_read",path,"events:read")
-            self._api_json({"event":event,"related_sensor":self.manager.events.related_sensor(event)}); return True
+            from .monitor_diagnostics import public_sensor_event
+            self._api_json({"event":public_sensor_event(event),"related_sensor":self.manager.events.related_sensor(event)}); return True
         if path in {"/api/v1/operational-alerts", "/api/v1/alerts"}:
             if "alerts:read" not in scopes:
                 self._api_json({"error":"insufficient_scope","required":"alerts:read"},403); return True
@@ -1734,7 +1797,8 @@ class WebApiMixin:
             except (ValueError,TypeError) as exc:
                 self._api_json({"error":"alert_query_failed","detail":str(exc)},400); return True
             self.manager.db.audit("api:"+token["name"],"api_read",path,"alerts:read")
-            self._api_json({"alerts":alerts,"maintenance":self.manager.alert_lifecycle.maintenance(active_only=True),"deliveries":self.manager.alert_lifecycle.notifications(100),"authoritative":"operational_alerts"}); return True
+            from .monitor_diagnostics import public_alerts
+            self._api_json({"alerts":public_alerts(self.manager,alerts),"maintenance":self.manager.alert_lifecycle.maintenance(active_only=True),"deliveries":self.manager.alert_lifecycle.notifications(100),"authoritative":"operational_alerts"}); return True
         if path == "/api/v1/maintenance-windows":
             if "alerts:read" not in scopes:
                 self._api_json({"error":"insufficient_scope","required":"alerts:read"},403); return True
@@ -1756,7 +1820,7 @@ class WebApiMixin:
             self._api_json({"summary":_ni.summary(rows),"endpoints":rows}); return True
         routes = {
             "/api/v1/inventory": ("inventory:read", lambda: self.manager.inv.all()),
-            "/api/v1/topology": ("topology:read", lambda: self.manager.db.get_neighbors()),
+            "/api/v1/topology": ("topology:read", lambda: self.manager.topology()),
             "/api/v1/drift": ("drift:read", lambda: [dict(device=d["name"], **self.manager.store.drift(d["name"])) for d in self.manager.inv.all()]),
             "/api/v1/compliance/latest": ("compliance:read", lambda: self.manager.db.conn.execute("SELECT * FROM compliance_runs ORDER BY id DESC LIMIT 1").fetchone()),
             "/api/v1/audit": ("audit:read", lambda: self.manager.db.recent_audit(200)),

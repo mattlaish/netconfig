@@ -347,6 +347,7 @@ def build_rpm(repo_root: Path, output: Path, dist: str, source_date_epoch: int) 
         ("/usr/bin/python3.12", "", 0),
         ("/usr/bin/ssh", "", 0),
         ("/usr/bin/openssl", "", 0),
+        ("iputils", "", 0),
         ("python3-paramiko", "3.5", RPMSENSE_GREATER | RPMSENSE_EQUAL),
         ("python3-paramiko", "5", RPMSENSE_LESS),
         ("shadow-utils", "", 0),

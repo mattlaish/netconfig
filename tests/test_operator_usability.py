@@ -5,7 +5,7 @@ import time
 import uuid
 from types import SimpleNamespace
 
-from test_web_ux import console as console_fixture, _device
+from test_web_ux import console as console_fixture, _device, _stub_manual_worker
 from netconfig import appmon, monitor, web
 from netconfig.collection_operations import operations_for, CollectionOperations
 
@@ -30,11 +30,12 @@ def wait_task(console, task_id):
 
 def test_failed_http_tls_reasons_survive_storage_sensors_and_page(console, monkeypatch):
     _device(console.m, "web", "192.0.2.10", device_type="application", monitor_urls="https://app.example/health 200")
-    monkeypatch.setattr(appmon, "check_all", lambda *a, **kw: [{
+    _stub_manual_worker(monkeypatch)
+    monkeypatch.setattr(appmon, "check_http", lambda *a, **kw: {
         "url": "https://app.example/health", "status": None, "ok": False,
         "error": "connection timed out https://user:password@app.example/?token=private",
         "tls": {"valid": False, "error": "unable to get local issuer certificate <bad>"},
-    }])
+    })
     token = console.session()
     assert console.request("POST", "/device-monitor-check",
                            {"csrf": "ux-csrf", "name": "web"}, token=token)[0] == 303
@@ -339,8 +340,9 @@ def test_copy_application_test_uses_same_new_target_as_save(console, monkeypatch
 def test_manual_udp_ambiguity_remains_unknown_in_normalized_sensors(console, monkeypatch):
     from netconfig import portmon
     _device(console.m, "udp", "192.0.2.33", device_type="system", monitor_ports="udp/53")
-    monkeypatch.setattr(portmon, "check_ports", lambda *args, **kw: [
-        {"proto": "udp", "port": 53, "state": "open|filtered", "ms": None}])
+    _stub_manual_worker(monkeypatch)
+    monkeypatch.setattr(portmon, "check_udp", lambda *args, **kw:
+        {"state": "open|filtered", "ms": None})
     code, _, _ = console.request("POST", "/device-monitor-check", {
         "csrf": "ux-csrf", "name": "udp",
     }, token=console.session())

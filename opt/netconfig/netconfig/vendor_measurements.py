@@ -1,8 +1,9 @@
 """Declarative numeric conversion and health rules. Never evaluate expressions."""
-from decimal import Decimal, DecimalException
+from decimal import Decimal, DecimalException, localcontext
 import math
+import re
 
-FIELDS = {"scale", "offset", "minimum", "maximum", "warning_above", "critical_above", "warning_below", "critical_below"}
+FIELDS = {"scale", "offset", "minimum", "maximum", "warning_above", "critical_above", "warning_below", "critical_below", "integer"}
 
 
 def validate_numeric(raw):
@@ -11,6 +12,10 @@ def validate_numeric(raw):
     if not isinstance(raw, dict) or not raw or set(raw) - FIELDS:
         raise ValueError("numeric must be a non-empty object containing supported conversion/threshold fields")
     for key, value in raw.items():
+        if key == "integer":
+            if type(value) is not bool:
+                raise ValueError("numeric.integer must be boolean")
+            continue
         if isinstance(value, bool) or not isinstance(value, (int, float)) or abs(value) > 1e12 or not math.isfinite(value):
             raise ValueError(f"numeric.{key} must be a finite number within +/- 1e12")
     if raw.get("scale", 1) <= 0:
@@ -50,17 +55,33 @@ def reading(spec, value, status):
             return value, "UNKNOWN", "No numeric health policy in this profile; update the profile before judging this measurement.", rule_text(None)
         return value, status, "", ""
     policy = rule_text(rule)
+    raw_text = ""
     try:
-        raw = Decimal(str(value).strip())
-        converted = raw * Decimal(str(rule.get("scale", 1))) + Decimal(str(rule.get("offset", 0)))
-        if not raw.is_finite() or not converted.is_finite() or abs(converted) > Decimal("1e18"):
+        # Avoid huge exponent expansion, malformed numeric separators and
+        # ambient Decimal precision affecting a declared threshold boundary.
+        raw_text = str(value).strip()
+        if len(raw_text) > 128 or not re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]{1,3})?", raw_text):
+            raise ValueError
+        raw = Decimal(raw_text)
+        scale = Decimal(str(rule.get("scale", 1)))
+        offset = Decimal(str(rule.get("offset", 0)))
+        if any(not d.is_finite() or abs(d.as_tuple().exponent) > 128 or abs(d.adjusted()) > 128
+               for d in (raw, scale, offset)):
+            raise ValueError
+        if rule.get("integer") and raw != raw.to_integral_value():
+            raise ValueError
+        with localcontext() as ctx:
+            ctx.prec = 640
+            converted = raw * scale + offset
+        if (not converted.is_finite() or converted.copy_abs() > Decimal("1e18") or
+                abs(converted.as_tuple().exponent) > 128):
             raise ValueError
         if "minimum" in rule and converted < Decimal(str(rule["minimum"])):
             raise ValueError
         if "maximum" in rule and converted > Decimal(str(rule["maximum"])):
             raise ValueError
     except (DecimalException, ValueError, OverflowError):
-        return value, "UNKNOWN", "Invalid or out-of-range numeric reading; health could not be assessed.", policy
+        return ("" if rule.get("integer") or not raw_text or len(raw_text) > 128 else value), "UNKNOWN", "Invalid or out-of-range numeric reading; health could not be assessed.", policy
     text = format(converted, "f")
     if "." in text:
         text = text.rstrip("0").rstrip(".")

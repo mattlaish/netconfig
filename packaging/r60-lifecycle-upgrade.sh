@@ -5,8 +5,9 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PYTHON=${NETCONFIG_R60_PYTHON:-/usr/bin/python3.12}
 TARGET_RPM=""
 ROLLBACK_RPM=""
-SNAPSHOT_ROOT=/var/lib/netconfig/lifecycle-snapshots
+SNAPSHOT_ROOT=/var/lib/netconfig-lifecycle-snapshots
 ALLOW_DESTRUCTIVE=0
+OFFLINE_CONFIRM=""
 PG_ROLLBACK_DB=""
 PG_READY_MARKER=""
 CONFIG_PATH=/etc/default/netconfig
@@ -16,8 +17,8 @@ usage() {
 usage: sudo ./packaging/r60-lifecycle-upgrade.sh \
   --target-rpm ./netconfig-2.0.0-60.el10.noarch.rpm \
   --rollback-rpm ./netconfig-2.0.0-59.el10.noarch.rpm \
-  --allow-destructive \
-  [--snapshot-root /var/lib/netconfig/lifecycle-snapshots] \
+  --allow-destructive --offline-confirm ALL_NETCONFIG_WRITERS_STOPPED \
+  [--snapshot-root /var/lib/netconfig-lifecycle-snapshots] \
   [--postgres-rollback-db netconfig_r60_rollback \
    --postgres-ready-marker /root/netconfig-r60-postgres-ready.json]
 
@@ -41,6 +42,7 @@ while [[ $# -gt 0 ]]; do
     --rollback-rpm) ROLLBACK_RPM=${2:-}; shift 2 ;;
     --snapshot-root) SNAPSHOT_ROOT=${2:-}; shift 2 ;;
     --allow-destructive) ALLOW_DESTRUCTIVE=1; shift ;;
+    --offline-confirm) OFFLINE_CONFIRM=${2:-}; shift 2 ;;
     --postgres-rollback-db) PG_ROLLBACK_DB=${2:-}; shift 2 ;;
     --postgres-ready-marker) PG_READY_MARKER=${2:-}; shift 2 ;;
     -h|--help) usage; exit 0 ;;
@@ -50,6 +52,7 @@ done
 
 [[ $EUID -eq 0 ]] || { echo "R60 lifecycle upgrade must run as root" >&2; exit 2; }
 [[ $ALLOW_DESTRUCTIVE -eq 1 ]] || { echo "refusing destructive lifecycle operation without --allow-destructive" >&2; exit 21; }
+[[ $OFFLINE_CONFIRM == ALL_NETCONFIG_WRITERS_STOPPED ]] || { echo "explicit offline writer-stop confirmation required" >&2; exit 21; }
 [[ -n $TARGET_RPM && -f $TARGET_RPM && ! -L $TARGET_RPM ]] || { echo "target RPM missing/unsafe" >&2; exit 2; }
 [[ -n $ROLLBACK_RPM && -f $ROLLBACK_RPM && ! -L $ROLLBACK_RPM ]] || { echo "rollback RPM missing/unsafe" >&2; exit 2; }
 [[ -x $PYTHON ]] || { echo "required Python not found: $PYTHON" >&2; exit 20; }
@@ -98,6 +101,13 @@ print(home)
 PY
 )
 [[ $NETCONFIG_HOME = /* ]] || { echo "NETCONFIG_HOME must be absolute" >&2; exit 1; }
+"$PYTHON" - "$NETCONFIG_HOME" "$SNAPSHOT" <<'PY_CHECK'
+from pathlib import Path
+import sys
+home, snapshot = (Path(x).resolve() for x in sys.argv[1:])
+if snapshot == home or home in snapshot.parents:
+    raise SystemExit('snapshot must be outside restored home')
+PY_CHECK
 
 BACKEND=$(PYTHONPATH="$ROOT/opt/netconfig" "$PYTHON" - "$NETCONFIG_HOME" <<'PY'
 import sys
@@ -171,7 +181,7 @@ rollback() {
   fi
   systemctl daemon-reload >/dev/null 2>&1 || :
   if ! PYTHONPATH="$ROOT/opt/netconfig" "$PYTHON" "$ROOT/usr/bin/netconfig" --home "$NETCONFIG_HOME" \
-       lifecycle restore-local "$SNAPSHOT" --config-path "$CONFIG_PATH" --confirm RESTORE_LOCAL_STATE >/dev/null; then
+       lifecycle restore-local "$SNAPSHOT" --config-path "$CONFIG_PATH" --confirm RESTORE_LOCAL_STATE --offline-confirm "$OFFLINE_CONFIRM" >/dev/null; then
     echo "RECOVERY_REQUIRED: local-state restore failed; snapshot retained at $SNAPSHOT" >&2
     exit 71
   fi
@@ -182,7 +192,7 @@ rollback() {
   fi
   if [[ $BACKEND == postgres ]]; then
     if ! PYTHONPATH="$ROOT/opt/netconfig" "$PYTHON" "$ROOT/usr/bin/netconfig" --home "$NETCONFIG_HOME" \
-         lifecycle switch-postgres-rollback --target-dbname "$PG_ROLLBACK_DB" --confirm SWITCH_POSTGRES_ROLLBACK >/dev/null; then
+         lifecycle switch-postgres-rollback --target-dbname "$PG_ROLLBACK_DB" --confirm SWITCH_POSTGRES_ROLLBACK --offline-confirm "$OFFLINE_CONFIRM" >/dev/null; then
       echo "RECOVERY_REQUIRED: failed to switch to pre-restored PostgreSQL rollback database" >&2
       exit 73
     fi

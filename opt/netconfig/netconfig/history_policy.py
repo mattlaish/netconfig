@@ -10,10 +10,12 @@ HISTORY_SECONDS = HISTORY_DAYS * 86400
 # Disposable monitoring history only. Current state, users, credentials,
 # configuration archives, incidents, approvals and audit evidence are excluded.
 CORE_HISTORY = (
+    ("sensor_channel_samples", "observed_at", ("sample_id",)),
     ("sensor_observations", "observed_at", ("id",)),
     ("sensor_transitions", "observed_at", ("id",)),
     ("interface_samples", "ts", ("device", "ifindex", "ts")),
     ("monitor_results", "ts", ("id",)),
+    ("ping_observer_samples", "observed_at", ("sample_id",)),
     ("telemetry_samples", "observed_ts", ("id",)),
     ("telemetry_points", "observed_ts", ("id",)),
 )

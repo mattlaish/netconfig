@@ -10,6 +10,7 @@ from email.message import EmailMessage
 from email.utils import formatdate
 
 SMTP_SECRET = "__smtp__"
+PARTIAL_ACCEPTANCE = "SMTP partial recipient acceptance; automatic retry suppressed"
 
 
 def smtp_config(settings):
@@ -52,43 +53,80 @@ def resolve_auth(manager):
     return pw, None
 
 
-def send_mail(settings, subject, body, password=None, oauth_token=None,
-              timeout=10, _smtp=smtplib.SMTP):
-    """Send a plain-text email using the SMTP settings. Returns (ok, message).
-    Authentication: XOAUTH2 with `oauth_token` (Office 365 modern auth) if given,
-    otherwise LOGIN with `user`+`password`, otherwise unauthenticated (open relay).
-    `_smtp` is injectable for testing."""
-    cfg = smtp_config(settings)
-    if not cfg["host"]:
-        return False, "no SMTP host configured"
+def _send_message(cfg, subject, body, password, oauth_token, timeout, factory):
     to = _recipients(cfg)
-    if not to:
-        return False, "no recipients configured"
     msg = EmailMessage()
     msg["Subject"] = subject
     msg["From"] = cfg["from"] or (cfg["user"] or "netconfig@localhost")
     msg["To"] = ", ".join(to)
     msg["Date"] = formatdate(localtime=True)
     msg.set_content(body)
+    server = factory(cfg["host"], cfg["port"], timeout=timeout)
     try:
-        server = _smtp(cfg["host"], cfg["port"], timeout=timeout)
-        try:
+        server.ehlo()
+        if cfg["starttls"]:
+            server.starttls(context=ssl.create_default_context())
             server.ehlo()
-            if cfg["starttls"]:
-                server.starttls(context=ssl.create_default_context())
-                server.ehlo()
-            if oauth_token and cfg["user"]:
-                from . import oauth
-                server.auth("XOAUTH2",
-                            lambda: oauth.xoauth2_string(cfg["user"], oauth_token))
-            elif cfg["user"] and password:
-                server.login(cfg["user"], password)
-            server.send_message(msg)
-        finally:
-            try:
-                server.quit()
-            except Exception:
-                pass
+        if oauth_token and cfg["user"]:
+            from . import oauth
+            server.auth("XOAUTH2",lambda: oauth.xoauth2_string(cfg["user"], oauth_token))
+        elif cfg["user"] and password:
+            server.login(cfg["user"], password)
+        return server.send_message(msg)
+    finally:
+        try:
+            server.quit()
+        except Exception:
+            pass
+
+
+def send_mail(settings, subject, body, password=None, oauth_token=None,
+              timeout=10, _smtp=smtplib.SMTP):
+    """Legacy transport result. Keep existing whole-batch retry semantics."""
+    cfg = smtp_config(settings)
+    if not cfg["host"]:
+        return False, "no SMTP host configured"
+    to = _recipients(cfg)
+    if not to:
+        return False, "no recipients configured"
+    try:
+        refused = _send_message(cfg,subject,body,password,oauth_token,timeout,_smtp)
+        if refused:
+            return False, PARTIAL_ACCEPTANCE
         return True, f"sent to {', '.join(to)}"
     except Exception as e:
         return False, f"{type(e).__name__}: {e}"
+
+
+def send_mail_receipts(settings,subject,body,password=None,oauth_token=None,
+                       timeout=10,_smtp=smtplib.SMTP):
+    """One SMTP envelope with exact per-RCPT outcomes; no retry on ambiguity.
+
+    ACCEPTED is submission-server acceptance, not final mailbox delivery.
+    Do not retain arbitrary remote response text or exception contents.
+    """
+    cfg=smtp_config(settings)
+    to=_recipients(cfg)
+    unknown={a:("UNKNOWN",None) for a in to}
+    if not cfg["host"] or not to or len(to)!=len(set(to)):
+        return unknown
+    all_refused=False
+    try:
+        refused=_send_message(cfg,subject,body,password,oauth_token,timeout,_smtp)
+    except smtplib.SMTPRecipientsRefused as exc:
+        refused=exc.recipients
+        all_refused=True
+    except Exception:
+        return unknown
+    if not isinstance(refused,dict) or set(refused)-set(to) or (all_refused and set(refused)!=set(to)):
+        return unknown
+    result={}
+    for a in to:
+        if a not in refused:
+            result[a]=("ACCEPTED",None)
+            continue
+        v=refused[a]
+        if not isinstance(v,(list,tuple)) or len(v)!=2 or type(v[0]) is not int or not 400<=v[0]<600:
+            return unknown
+        result[a]=("RETRY" if v[0]<500 else "REJECTED",v[0])
+    return result

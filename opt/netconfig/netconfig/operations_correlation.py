@@ -9,6 +9,7 @@ from collections import defaultdict
 import time
 
 from .netflow import REVERSE_DNS, analyze_traffic, flow_matches_query, summarize_flows
+from .topology_snapshot import atomic_read
 
 
 _ACTIVE_INCIDENT_STATES = {"OPEN", "INVESTIGATING"}
@@ -79,7 +80,8 @@ class OperationsCorrelationConsole:
                         }
 
         alerts = self.manager.alert_lifecycle.list(limit=max(1, min(int(alert_limit), 500)))
-        critical_alerts = [a for a in alerts
+        from .monitor_diagnostics import public_alerts
+        critical_alerts = [a for a in public_alerts(self.manager,alerts)
                            if a.get("state") in {"OPEN", "ACKNOWLEDGED"}
                            and str(a.get("severity") or "").upper() in _CRITICAL_SEVERITIES]
 
@@ -235,12 +237,13 @@ class OperationsCorrelationConsole:
         }
 
 
+@atomic_read
 def traffic_host_context(manager):
     """({host_ip: inventory device name}, {ip: newest ARP row}) for labelling
     traffic hosts. Two queries total; no per-row lookups, no device I/O."""
     inventory = manager.inv.all()
     host_to_device = {str(d.get("host") or ""): d["name"] for d in inventory if d.get("host")}
-    return host_to_device, manager.db.arp_index()
+    return host_to_device, manager.current_arp_index()
 
 
 def traffic_identities(analysis, host_to_device, arp, endpoints=None, *, resolve_names=False, now=None):

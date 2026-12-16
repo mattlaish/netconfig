@@ -13,6 +13,7 @@ BuildRequires:  systemd-rpm-macros
 Requires:       /usr/bin/python3.12
 Requires:       /usr/bin/ssh
 Requires:       /usr/bin/openssl
+Requires:       iputils
 Requires:       python3-paramiko >= 3.5
 Requires:       python3-paramiko < 5
 Suggests:       python3.12dist(psycopg) >= 3

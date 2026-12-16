@@ -180,6 +180,18 @@ class SupportabilityService:
         collectors = self._collectors()
         retention = self._retention(now)
         disk = self._disk()
+        from .monitor_persistence import sqlite_history_capacity, HISTORY_RESERVE_BYTES
+        page_capacity=sqlite_history_capacity(self.conn)
+        if page_capacity is not None:
+            disk["sqlite_history_capacity"]=page_capacity
+            disk["history_filesystem_reserve_bytes"]=HISTORY_RESERVE_BYTES
+            path=getattr(self.conn,"history_space_path",None)
+            try:
+                free=shutil.disk_usage(path).free if path else None
+            except OSError:
+                free=None
+            disk["history_filesystem_free_bytes"]=free
+            disk["history_filesystem_reserve_available"]=None if free is None else free>=HISTORY_RESERVE_BYTES
         correlation = self.manager.correlation_hardening.health(window_seconds=900, now=now)
         nodes = self.manager.ha.nodes(90)
         node = self.manager.ha.node() or {}
@@ -208,6 +220,11 @@ class SupportabilityService:
             issues.append("diagnostic retention last run failed")
         if disk.get("free_bytes", 0) < 512 * 1024 * 1024 or disk.get("free_percent", 0) < 5.0:
             issues.append("runtime filesystem free space is low")
+        if page_capacity is not None:
+            if not page_capacity["history_allowed"]:
+                issues.append("SQLite history page reserve unavailable")
+            if disk["history_filesystem_reserve_available"] is not True:
+                issues.append("central history filesystem reserve unavailable or unobserved")
         return {
             "schema": SCHEMA,
             "generated_ts": now,

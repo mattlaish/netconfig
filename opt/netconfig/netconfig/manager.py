@@ -23,6 +23,7 @@ from . import automation as _auto
 from . import snmp as _snmp
 from . import ifhistory as _ifhistory
 from .inventory import Inventory
+from .topology_snapshot import atomic_read
 from .users import Users
 from .incidents import Incidents
 from .caseexport import SupportCaseExporter
@@ -105,6 +106,10 @@ def _dtypes_m(dev):
 
 class Manager:
     def __init__(self, home=None):
+        # Approved external custody reader does not yet establish all-writer
+        # fencing or rejoin. Do not interpret its record match as startup authority.
+        from .r8_hold import require_unheld
+        require_unheld()
         self.paths = _cfg.Paths(home)
         self.settings = _cfg.load_settings(self.paths)
         from .credentials import postgres_core_password
@@ -124,23 +129,62 @@ class Manager:
         self.cluster_instance_id = _uuid.uuid4().hex
         self.cluster_failure_domain = str(os.environ.get("NETCONFIG_FAILURE_DOMAIN") or self.settings.get("cluster_failure_domain") or "").strip()[:256]
         self.cluster_identity_lock = f"netconfig:cluster-node:{self.cluster_node_id}"
+        def register_node():
+            self.db.register_cluster_node(
+                self.cluster_node_id, _socket.gethostname(), os.getpid(), time.time(),
+                failure_domain=self.cluster_failure_domain, instance_id=self.cluster_instance_id)
+
         try:
             if getattr(self.db, "dialect", "sqlite") == "postgres":
                 if not self.db.try_advisory_lock(self.cluster_identity_lock):
                     raise RuntimeError(
                         f"cluster node id {self.cluster_node_id!r} is already owned by another live PostgreSQL session"
                     )
-            self.db.register_cluster_node(
-                self.cluster_node_id, _socket.gethostname(), os.getpid(), time.time(),
-                failure_domain=self.cluster_failure_domain, instance_id=self.cluster_instance_id)
+                from .site_snmp_controller import write_transaction
+                from .site_contract import register
+                # Roll back node identity metadata together with a refused or
+                # failed guard upgrade; do not strand an incompatible ACTIVE
+                # registration if the old controller must be restarted.
+                with write_transaction(self.db.conn):
+                    register_node()
+                    register(self)
+            else:
+                register_node()
         except Exception:
             # PostgreSQL selection itself is fail-closed at connection/schema time;
             # heartbeat metadata must not block SQLite development startup.
             if getattr(self.db, "dialect", "sqlite") == "postgres":
+                try:
+                    self.db.close()
+                except Exception:
+                    pass  # preserve the startup failure
                 raise
         self.inv = Inventory(self.storage.conn)
         from .sensor import SensorEngine
         self.sensors = SensorEngine(self.storage.conn)
+        self.sensors.topology_row_filter = self.current_evidence
+        self.sensors.topology_neighbor_filter = self.topology
+        from .sensor_channels import SensorChannels
+        self.channels = SensorChannels(self)
+        from .ping_monitor import PingMonitor
+        self.ping = PingMonitor(self)
+        self.sensors.ping_current = self.ping.current
+        from .site_snmp_controller import system_state
+        self.sensors.site_snmp_state = lambda device: system_state(self, device)
+        from .service_channels import current as service_current
+        self.sensors.service_current = lambda device,kind,target: service_current(self,device,kind,target)
+        from .snmp_channels import SnmpChannels
+        self.snmp_channels = SnmpChannels(self)
+        from .site_snmp_controller import vendor_current_rows
+        self.sensors.vendor_row_filter = lambda device, rows: vendor_current_rows(self, device, rows)
+        self.sensors.vendor_project = self.snmp_channels.project
+        self.sensors.vendor_complete = self.snmp_channels.complete
+        self.sensors.vendor_prune = self.snmp_channels.can_prune
+        self.sensors.snmp_current = self.snmp_channels.current
+        from .interface_channels import InterfaceChannels
+        self.interface_channels = InterfaceChannels(self)
+        self.sensors.interface_refresh = self.interface_channels.refresh
+        self.sensors.interface_current = self.interface_channels.current
         self.users = Users(self.storage.conn)
         self.vault = Vault(self.paths.vault_file)
         self.store = ConfigStore(self.paths.configs_dir,
@@ -177,6 +221,8 @@ class Manager:
         self.ha = HAService(self)
         self.analytics = AnalyticsService(self)
         self.dependencies = ServiceDependencyGraph(self)
+        from .sensor_dependencies import SensorDependencies
+        self.sensor_dependencies = SensorDependencies(self)
         self.l3_topology = L3TopologyService(self)
         self.correlation_hardening = CorrelationHardeningService(self)
         self.correlation = CorrelationEngine(self)
@@ -218,7 +264,14 @@ class Manager:
             self._vault_unlocked = True
 
     def vault_ready(self):
-        return self._vault_unlocked or not self.vault.exists()
+        if not self.vault.exists():
+            return True
+        if not self._vault_unlocked:
+            return False
+        try:
+            return self.vault.is_unlocked()
+        except (OSError,RuntimeError,ValueError):
+            return False
 
     def _creds_for(self, device):
         """Return (password, key_path, key_passphrase, enable_password)."""
@@ -261,6 +314,8 @@ class Manager:
         bulk facts query instead of one get_facts() call per device (avoids N+1
         on topology/graph rendering)."""
         facts_by = self.inv.all_facts()
+        facts_by = {row["device"]: row for row in self.current_evidence(
+            [dict(facts, device=name, ts=facts.get("last_polled")) for name, facts in facts_by.items()], "system")}
         out = []
         for item in self.inv.all():
             enriched = dict(item)
@@ -268,15 +323,52 @@ class Manager:
             out.append(enriched)
         return out
 
-    def topology(self):
-        return self.db.get_neighbors()
+    def current_evidence(self, rows, category=None):
+        from .site_snmp_controller import current_topology_rows
+        from .monitor_persistence import central_network_current
+        return central_network_current(self,current_topology_rows(self, rows, category),category)
 
-    def topology_identities(self):
+    @atomic_read
+    def current_arp_index(self):
+        return {r["ip"]: r for r in self.current_evidence(self.db.arp_observations(), "ip_neighbors")}
+
+    @atomic_read
+    def current_arp(self, device):
+        return self.current_evidence(self.db.get_arp(device), "ip_neighbors")
+
+    @atomic_read
+    def mac_endpoint_context(self, device):
+        return (self.current_evidence(self.db.get_mac_table(device), "vlan_fdb"),
+                self.current_arp(device), self.endpoint_inventory(device=device))
+
+    @atomic_read
+    def address_search_context(self, query):
+        return self.inv.all(), self.endpoint_inventory(query=query), self.current_arp_index()
+
+    @atomic_read
+    def physical_topology_context(self):
+        return self.topology(), self.topology_identities(include_source=True), self.topology_graph()
+
+    @atomic_read
+    def current_interface_identities(self, device):
+        return self.current_evidence(self.db.get_topology_interfaces(device), "interfaces")
+
+    @atomic_read
+    def topology(self, device=None):
+        from .site_snmp_controller import current_neighbors
+        from .monitor_persistence import central_network_current
+        return central_network_current(self,current_neighbors(self, self.db.get_neighbors(device)))
+
+    @atomic_read
+    def topology_identities(self, *, include_source=False):
         inventory = self._inventory_with_sysname()
+        from .site_snmp_controller import current_topology_rows
         return _topology.identity_view(
-            inventory, self.db.get_topology_device_identities(),
-            self.db.get_topology_interfaces())
+            inventory, current_topology_rows(self,self.db.get_topology_device_identities(),"identity"),
+            current_topology_rows(self,self.db.get_topology_interfaces(),"interfaces"),
+            include_source=include_source)
 
+    @atomic_read
     def topology_graph(self):
         """Return a read-only managed topology graph from persisted evidence.
 
@@ -285,13 +377,14 @@ class Manager:
         evidence only.  Every managed inventory device is represented.
         """
         inventory = self._inventory_with_sysname()
-        fdb_rows = list(self.db.get_vlan_fdb())
+        from .site_snmp_controller import current_topology_rows
+        fdb_rows = self.current_evidence(self.db.get_vlan_fdb(),"vlan_fdb")
         seen = {(r.get("device", ""), str(r.get("mac", "")).lower(),
                  str(r.get("ifindex", "")), str(r.get("bridge_port", ""))) for r in fdb_rows}
         # Preserve compatibility with older databases that have only the legacy
         # mac_table populated.  This is persisted evidence reuse, not extra I/O.
         for dev in inventory:
-            for row in self.db.get_mac_table(dev["name"]):
+            for row in self.current_evidence(self.db.get_mac_table(dev["name"]),"vlan_fdb"):
                 key = (dev["name"], str(row.get("mac", "")).lower(),
                        str(row.get("ifindex", "")), str(row.get("port", "")))
                 if key in seen:
@@ -304,14 +397,16 @@ class Manager:
                 })
                 seen.add(key)
         return _topology.build_graph(
-            self.db.get_neighbors(), inventory,
-            self.db.get_topology_device_identities(),
-            self.db.get_topology_interfaces(), fdb_rows)
+            self.topology(), inventory,
+            current_topology_rows(self,self.db.get_topology_device_identities(),"identity"),
+            current_topology_rows(self,self.db.get_topology_interfaces(),"interfaces"), fdb_rows)
 
+    @atomic_read
     def l3_topology_graph(self, include_stale=False):
         """Return persisted Layer-3 routing topology without device I/O."""
         return self.l3_topology.graph(include_stale=bool(include_stale))
 
+    @atomic_read
     def combined_topology_graph(self, include_stale=False):
         """Overlay physical L2 evidence and persisted L3 routing evidence."""
         return self.l3_topology.combined_graph(
@@ -320,20 +415,23 @@ class Manager:
     def l3_collection_status(self, device=None):
         return self.l3_topology.collection_status(device=device)
 
+    @atomic_read
     def downstream_impact(self, device, port=None, max_depth=16):
         if not self.inv.get(device):
             raise ValueError("unknown root device")
         return _topology.downstream_impact(
-            self.db.get_neighbors(), device, root_port=port, max_depth=max_depth)
+            self.topology(), device, root_port=port, max_depth=max_depth)
 
     def _refresh_topology_identity(self, dev, version, community, v3, port, facts=None,
-                                   interfaces=None):
+                                   interfaces=None, credential_proof=None, collect_only=False):
         """Best-effort bounded local identity collection for NI-2.
 
         Missing LLDP/ENTITY-MIB support never fails the parent SNMP poll.  The
         inventory/facts identity remains available, while unsupported fields
         stay empty instead of being guessed from arbitrary components.
         """
+        from .monitor_diagnostics import snmp_reason
+        observed_at = time.time()
         timeout = self.settings.get("snmp_timeout", 2.0)
         trace_cb = self.protocol_traces.callback(dev["name"], "snmp")
         local_pairs = []
@@ -345,7 +443,7 @@ class Manager:
                     version=version, community=community, v3=v3, port=port,
                     timeout=timeout)
         except Exception as exc:
-            _obs_event("topology_local_identity_lldp_failed", device=dev["name"], error=str(exc))
+            _obs_event("topology_local_identity_lldp_failed", device=dev["name"], error=snmp_reason(exc))
         try:
             with _snmp.trace_capture(trace_cb):
                 entity_rows = _snmp.walk_table(
@@ -353,19 +451,42 @@ class Manager:
                     version=version, community=community, v3=v3, port=port,
                     timeout=timeout, max_rows=256)
         except Exception as exc:
-            _obs_event("topology_local_identity_entity_failed", device=dev["name"], error=str(exc))
+            _obs_event("topology_local_identity_entity_failed", device=dev["name"], error=snmp_reason(exc))
         identity = _topology.parse_device_identity(
             local_pairs, entity_rows, facts or self.inv.get_facts(dev["name"]) or {})
-        self.db.set_topology_device_identity(dev["name"], identity)
-        if interfaces is not None:
-            self.db.set_topology_interfaces(dev["name"], interfaces)
+        if collect_only:
+            return identity,observed_at
+        from .monitor_persistence import central_raw_write, persist_snmp_raw
+        if getattr(self.db,"dialect","sqlite")=="sqlite":
+            from .monitor_persistence import bound_snmp_snapshot
+            snapshot=bound_snmp_snapshot(self,dev,"topology",{"identity":identity,"interfaces":interfaces},observed_at,credential_proof)
+            persist_snmp_raw(self,dev,snapshot[0],snapshot[1],observed_at=snapshot[2],sample_token=snapshot[3],credential_proof=snapshot[4])
+        else:
+            with central_raw_write(self,dev["name"]):
+                self.db.set_topology_device_identity(dev["name"], identity)
+                if interfaces is not None:
+                    self.db.set_topology_interfaces(dev["name"], interfaces)
         return identity
 
+    @atomic_read
     def endpoint_inventory(self, device=None, query=None):
+        import os
+        from .site_snmp_controller import ownership
+        inventory = self.inv.all()
+        # Positive-only adjacency cannot classify an unseen neighbor as absent.
+        unknown_adjacency = {d['name'] for d in inventory if ownership(self,d['name'])} if os.environ.get('NETCONFIG_SITE04_POSITIVE_NETWORK_RESOURCES') == '1' else set()
+        if getattr(self.db,"dialect",None)=="sqlite":
+            for d in inventory:
+                if ownership(self,d["name"]):
+                    continue
+                results=self.db.latest_monitor_results(d["name"],[("snmp_raw","lldp"),("snmp_raw","cdp")])
+                if any(r.get("quality")=="unknown" for r in results.values()):
+                    unknown_adjacency.add(d["name"])
         rows = _network_intelligence.correlate(
-            self.db, device, inventory=self.inv.all(),
+            self.db, device, inventory=inventory,
             max_age=self.settings.get("network_intelligence_max_age_seconds", 1800),
-            port_filters=self.endpoint_port_filters.rules())
+            port_filters=self.endpoint_port_filters.rules(),
+            row_filter=self.current_evidence, neighbor_filter=self.topology, unknown_adjacency_devices=unknown_adjacency)
         needle = str(query or "").strip().lower()
         if not needle:
             return rows
@@ -375,10 +496,122 @@ class Manager:
         return _network_intelligence.summary(self.endpoint_inventory(device))
 
     def discover_neighbors(self, device_name):
+        """Existing read-only discovery under the central SNMP admission claim."""
+        from .stop_checks import local, SNMP_BUNDLE_KEY
+        from .site_snmp_controller import ownership
+        if ownership(self,device_name):
+            return self.topology(device_name)
+        if not local(self):
+            return self._discover_neighbors_legacy(device_name)
+        from .monitor_schedule import claim_check, release_check
+        if not claim_check(self,device_name,SNMP_BUNDLE_KEY):
+            return []
+        try:
+            return self._discover_neighbors_admitted(device_name)
+        finally:
+            release_check(self,device_name,SNMP_BUNDLE_KEY)
+
+    def _discover_neighbors_admitted(self, device_name, *, snapshot_sink=None, staged_facts=None, staged_topology=None):
+        """Existing discovery, with central per-protocol sample receipts.
+
+        No new network acquisition. Legacy empty walks cannot prove absence.
+        """
+        dev=self.inv.get(device_name)
+        if not dev or not dev.get("enabled"):
+            return []
+        from .site_snmp_controller import ownership, SiteOwnershipChanged
+        if ownership(self,device_name):
+            if snapshot_sink is not None:
+                raise SiteOwnershipChanged("SNMP ownership changed during collection")
+            return self.topology(device_name)
+        if getattr(self.db,"dialect","sqlite")!="sqlite":
+            if snapshot_sink is not None:
+                raise ValueError("Staged central discovery requires SQLite")
+            return self._discover_neighbors_legacy(device_name)
+        from .monitor_persistence import persist_snmp_bundle, central_credential_proof
+        from .monitor_diagnostics import snmp_reason
+        import uuid
+        entries=[]
+        snapshots=[]
+        topology_snapshot=staged_topology
+        if dev.get("snmp_version"):
+            try:
+                stamp=time.time()
+                params,proof=self._central_snmp_params(dev)
+                version,community,v3,port=params
+                trace_cb=self.protocol_traces.callback(device_name,"snmp")
+                with _snmp.trace_capture(trace_cb):
+                    remote=_snmp.walk_subtree(dev["host"],_topology.LLDP_REM_BASE,version=version,
+                        community=community,v3=v3,port=port,timeout=self.settings.get("snmp_timeout",2.0),max_vars=512)
+                    local=_snmp.walk_subtree(dev["host"],_topology.LLDP_LOC_PORT_DESC,version=version,
+                        community=community,v3=v3,port=port,timeout=self.settings.get("snmp_timeout",2.0),max_vars=256)
+                entries=_topology.parse_lldp_walk(remote,local)
+            except Exception as exc:
+                _obs_event("topology_lldp_failed",device=device_name,error=snmp_reason(exc))
+            else:
+                # Acquisition identity is captured before the walk, not at save.
+                snapshots.append(("lldp",entries,stamp,proof))
+                # The enclosing poll already acquired its local identity. Do
+                # not walk the same target again or introduce a second category.
+                if snapshot_sink is None:
+                    identity_sample=self._refresh_topology_identity(dev,version,community,v3,port,
+                        facts=self.inv.get_facts(device_name) or {},credential_proof=proof,collect_only=True)
+                    if identity_sample is not None:
+                        identity,identity_stamp=identity_sample
+                        topology_snapshot=("topology",{"identity":identity,"interfaces":None},identity_stamp,uuid.uuid4().hex,proof)
+        if not entries and dev.get("secret_ref") and self.vault_ready():
+            tp=None
+            try:
+                stamp=time.time()
+                proof=central_credential_proof(self,dev,("secret_ref","enable_ref"))
+                tp,enable_pw=self._connect(dev)
+                driver=get_driver(dev["platform"])
+                tp.discover_prompt(); driver.initialize(tp,enable_password=enable_pw)
+                out=driver.run(tp,"show cdp neighbors detail")
+                entries=_topology.parse_cdp_detail(out)
+            except Exception as exc:
+                entries=[]
+                _obs_event("topology_cdp_failed",device=device_name,error=snmp_reason(exc))
+            else:
+                snapshots.append(("cdp",entries,stamp,proof))
+            finally:
+                if tp is not None:
+                    tp.close()
+        inventory=self._inventory_with_sysname()
+        if staged_facts is not None:
+            inventory=[dict(row,sysname=staged_facts.get("sysname", "")) if row["name"]==device_name else row for row in inventory]
+        identities=self.current_evidence(self.db.get_topology_device_identities(),"identity")
+        if topology_snapshot is not None:
+            identities=[row for row in identities if row["device"]!=device_name]
+            identities.append(dict(topology_snapshot[1]["identity"],device=device_name,ts=topology_snapshot[2]))
+        entries=_topology.analyze(entries,inventory,identities)
+        try:
+            # Stage all acquired protocol categories and local identity before
+            # writing. A failure in one member rolls back every member.
+            batch=[topology_snapshot] if topology_snapshot is not None and snapshot_sink is None else []
+            for protocol,rows,stamp,proof in snapshots:
+                analyzed=_topology.analyze(rows,inventory,identities)
+                batch.append((protocol,analyzed,stamp,uuid.uuid4().hex,proof))
+            if snapshot_sink is not None:
+                snapshot_sink.extend(batch)
+                return entries
+            if batch:
+                from .monitor_persistence import bound_snmp_snapshot
+                persist_snmp_bundle(self,dev,[bound_snmp_snapshot(self,dev,a,b,c,e) for a,b,c,d,e in batch])
+        except SiteOwnershipChanged:
+            return self.topology(device_name)
+        unmanaged=sum(1 for e in entries if e.get("unmanaged"))
+        METRICS.set("netconfig_topology_unmanaged_neighbors",unmanaged)
+        return entries
+
+    def _discover_neighbors_legacy(self, device_name):
         """Discover LLDP over SNMP, with read-only CDP CLI fallback."""
         dev = self.inv.get(device_name)
         if not dev:
             return []
+        from .site_snmp_controller import ownership
+        if ownership(self,device_name):
+            return self.topology(device_name)
         entries = []
         if dev.get("snmp_version"):
             try:
@@ -398,7 +631,8 @@ class Manager:
                     dev, version, community, v3, port,
                     facts=self.inv.get_facts(device_name) or {})
             except Exception as exc:
-                _obs_event("topology_lldp_failed", device=device_name, error=str(exc))
+                from .monitor_diagnostics import snmp_reason
+                _obs_event("topology_lldp_failed", device=device_name, error=snmp_reason(exc))
         if not entries and dev.get("secret_ref") and self.vault_ready():
             tp = None
             try:
@@ -414,8 +648,14 @@ class Manager:
                     tp.close()
         inventory = self._inventory_with_sysname()
         entries = _topology.analyze(
-            entries, inventory, self.db.get_topology_device_identities())
-        self.db.set_neighbors(device_name, entries)
+            entries, inventory, self.current_evidence(self.db.get_topology_device_identities(), "identity"))
+        from .site_snmp_controller import SiteOwnershipChanged
+        from .monitor_persistence import central_raw_write
+        try:
+            with central_raw_write(self,device_name):
+                self.db.set_neighbors(device_name, entries)
+        except SiteOwnershipChanged:
+            return self.topology(device_name)
         unmanaged = sum(1 for e in entries if e.get("unmanaged"))
         METRICS.set("netconfig_topology_unmanaged_neighbors", unmanaged)
         return entries
@@ -901,6 +1141,14 @@ class Manager:
         community = sec.get("community") or sec.get("snmp_community") or "public"
         return version, community, None, port
 
+    def _central_snmp_params(self, dev):
+        from .monitor_persistence import central_credential_proof
+        from contextlib import nullcontext
+        with self.vault.guard() if dev.get("snmp_ref") else nullcontext():
+            params=self._snmp_params_for(dev)
+            proof=central_credential_proof(self,dev,("snmp_ref",))
+        return params,proof
+
     def snmp_walk(self, device_name, root="1.3.6.1.2.1.1", max_vars=400):
         """Walk an OID subtree and resolve each OID to a name via the MIB automap.
         Returns list of {oid, name, value}."""
@@ -921,12 +1169,28 @@ class Manager:
                         "mib_source": mapped["source"], "mapped": mapped["mapped"]})
         return out
 
-    def _poll_vendor_mibs(self, device_name, dev, facts, version, community, v3, port, force=False):
+    def _poll_vendor_mibs(self, device_name, dev, facts, version, community, v3, port, force=False, credential_proof=None, *, snapshot_sink=None):
         from .vendor_profiles import collection_specs, is_excluded
+        from .monitor_persistence import central_raw_write, persist_snmp_raw
+        from .monitor_diagnostics import snmp_reason
+        observed_at=time.time()
+        def save_vendor(entries,roots,error=""):
+            if getattr(self.db,"dialect","sqlite")=="sqlite":
+                import uuid
+                snapshot=("vendor",{"entries":entries,"roots":roots,"error":error},observed_at,uuid.uuid4().hex,credential_proof)
+                if snapshot_sink is not None:
+                    snapshot_sink.append(snapshot)
+                else:
+                    from .monitor_persistence import bound_snmp_snapshot
+                    snapshot=bound_snmp_snapshot(self,dev,snapshot[0],snapshot[1],snapshot[2],snapshot[4])
+                    persist_snmp_raw(self,dev,snapshot[0],snapshot[1],observed_at=snapshot[2],sample_token=snapshot[3],credential_proof=snapshot[4])
+            else:
+                with central_raw_write(self,device_name):
+                    self.db.set_mib_values(device_name,entries,roots=roots,error=error)
         profile=self.vendor_profiles.match(facts.get("sysobjectid", ""))
         roots=collection_specs(profile) if profile else self.mibindex.collection_roots(facts.get("sysobjectid", ""), max_roots=12)
         if not roots:
-            self.db.set_mib_values(device_name, [], roots=0)
+            save_vendor([],0)
             return {"objects": 0, "roots": 0, "skipped": "no matching vendor profile or MIB objects"}
         previous = self.db.get_mib_poll_status(device_name)
         min_interval = max(300, int(self.settings.get("snmp_poll_interval", 0) or 0) * 10)
@@ -950,8 +1214,9 @@ class Manager:
                         else spec.get("source", "Uploaded MIB"))
                     found[oid]={"oid":oid,"name":detail["name"],"value":value,"mib_source":source}
             except Exception as exc:
-                errors.append(f"{spec.get('id') or spec.get('source')} {spec['root']}: {exc}")
-        error='; '.join(errors[:5]); self.db.set_mib_values(device_name,list(found.values()),roots=len(roots),error=error)
+                errors.append(snmp_reason(exc))
+        error='; '.join(errors[:5])
+        save_vendor(list(found.values()),len(roots),error)
         return {"objects":len(found),"roots":len(roots),"error":error,"profile":profile.id if profile else ""}
 
     def storage_status(self):
@@ -1012,7 +1277,7 @@ class Manager:
             self._ifhist = _ifhistory.get_backend(self.settings, password=pw)
         return self._ifhist
 
-    def _refresh_sensors_and_bridge_events(self, device_name):
+    def _refresh_sensors_and_bridge_events(self, device_name, *, refresh_aggregate=True):
         """Refresh canonical Sensors and bridge only newly durable transitions.
 
         The high-water mark is captured before the DB-only Sensor refresh.  This
@@ -1021,48 +1286,155 @@ class Manager:
         """
         before_id = self.sensors.latest_transition_id()
         facts=self.inv.get_facts(device_name) or {}
-        self.sensors.refresh_vendor_profile(device_name, self.vendor_profiles.match(facts.get("sysobjectid", "")))
+        if facts and not facts.get("reachable"):
+            self.snmp_channels.invalidate(device_name)
+            self.interface_channels.invalidate(device_name)
+        else:
+            self.sensors.refresh_vendor_profile(device_name, self.vendor_profiles.match(facts.get("sysobjectid", "")))
         self.sensors.refresh_device_health(device_name)
-        self.sensors.refresh_endpoint_evidence("")
+        if refresh_aggregate:
+            self.sensors.refresh_endpoint_evidence("")
         bridged = []
+        transitioned_links = set()
         for transition in self.sensors.transitions_after_id(before_id, device=device_name):
+            if transition.get("sensor_type") == "interface.status":
+                transitioned_links.add(transition["resource"])
             row = self.events.record_sensor_transition(transition)
             if row is not None:
                 bridged.append(row)
+        self.events.refresh_poll_suppressions(device_name, transitioned_links)
         self.alert_lifecycle.reconcile_sensor_conditions(device=device_name)
         return bridged
 
-    def snmp_poll(self, device_name, interfaces=True, vendor_force=False):
+    def snmp_poll(self, device_name, interfaces=True, vendor_force=False, *, refresh_aggregate=True):
+        # Both scheduled and explicit monitoring polls use the same admission
+        # claim; a reviewed Stop-check cannot activate during this bundle.
+        # Retain the previous nonlocal execution path (not qualified for holds).
+        from .stop_checks import local, SNMP_BUNDLE_KEY
+        if not local(self):
+            return self._snmp_poll_admitted(device_name, interfaces, vendor_force,
+                                            refresh_aggregate=refresh_aggregate)
+        from .monitor_schedule import claim_check, release_check
+        if not claim_check(self, device_name, SNMP_BUNDLE_KEY):
+            return {"ok": False, "skipped": "monitor-admission",
+                    "error": "Monitoring poll is held or an overlapping check has not drained."}
+        try:
+            return self._snmp_poll_admitted(device_name, interfaces, vendor_force,
+                                            refresh_aggregate=refresh_aggregate)
+        finally:
+            release_check(self, device_name, SNMP_BUNDLE_KEY)
+
+    def _snmp_poll_admitted(self, device_name, interfaces=True, vendor_force=False, *, refresh_aggregate=True):
         dev = self.inv.get(device_name)
         if not dev:
             return {"ok": False, "error": "unknown device"}
+        from .site_snmp_controller import ownership, central_write, SiteOwnershipChanged
+        if ownership(self,device_name):
+            return {"ok":False,"error":"SNMP is assigned to a site collector","skipped":"site-owned"}
+        local = getattr(self.db,"dialect","sqlite")=="sqlite"
+        recovery_flags=(bool(interfaces),bool(vendor_force),bool(refresh_aggregate))
+        if local:
+            from . import snmp_recovery as recovery
+            try:
+                resumed=recovery.apply(self,dev,recovery_flags)
+            except recovery.StageInvalid as exc:
+                return {"ok":False,"reason_code":"DEFERRED_AUTHORITY","error":str(exc)}
+            except Exception:
+                # A temporarily unavailable Vault or failed DB commit must
+                # not turn a retained acquisition into a new Down observation.
+                return {"ok":False,"reason_code":"PERSISTENCE_PENDING",
+                        "error":"Stored SNMP acquisition could not be resumed; review Vault and storage."}
+            if resumed is not None:
+                snapshots,saved=resumed
+                try:
+                    samples=next((value for snapshot,value in zip(snapshots,saved) if snapshot[0]=="interfaces"),None)
+                    if samples:
+                        backend=self._history_backend()
+                        if backend is not None:
+                            backend.write(device_name,samples)
+                except Exception:
+                    pass
+                facts=self.inv.get_facts(device_name) or {}
+                return {"ok":True,"recovered":True,"interfaces":next((len(x[1]) for x in snapshots if x[0]=="interfaces"),None),
+                        **{key:facts.get(key,"") for key in ("sysname","sysdescr","uptime","sysobjectid","reachable")}}
+        # Capture the effective definitions before acquisition; changing them
+        # while collecting must not mint a new authority for the old payload.
         try:
-            version, community, v3, port = self._snmp_params_for(dev)
+            recovery_request = recovery._request(self,dev,recovery_flags) if local else None
+        except Exception:
+            return {"ok":False,"reason_code":"DEFERRED_AUTHORITY",
+                    "error":"SNMP acquisition definitions unavailable; no check executed."}
+        system_acquired = False
+        system_saved = False
+        preflight = True
+        credential_proof=None
+        try:
+            if local:
+                params,credential_proof=self._central_snmp_params(dev)
+            else:
+                params=self._snmp_params_for(dev)
+            version,community,v3,port=params
+            preflight = False
+            system_stamp=time.time()
             trace_cb = self.protocol_traces.callback(device_name, "snmp")
             with _snmp.trace_capture(trace_cb):
                 facts = _snmp.poll_system(dev["host"], port=port, version=version,
                                           community=community, v3=v3,
                                           timeout=self.settings.get("snmp_timeout", 2.0))
-            self.inv.set_facts(device_name, **facts)
-            self._refresh_topology_identity(
-                dev, version, community, v3, port, facts=facts)
+            system_acquired = True
+            # Stage local observations in memory. No monitoring DB transaction
+            # spans network I/O, and no external history is published precommit.
+            batch=[]
+            topology_snapshot=None
+            if local:
+                import uuid
+                batch.append(("system",facts,system_stamp,uuid.uuid4().hex,credential_proof))
+                identity_sample=self._refresh_topology_identity(
+                    dev,version,community,v3,port,facts=facts,credential_proof=credential_proof,collect_only=True)
+                if identity_sample is not None:
+                    identity,identity_stamp=identity_sample
+                    topology_snapshot=("topology",{"identity":identity,"interfaces":None},identity_stamp,uuid.uuid4().hex,credential_proof)
+                    batch.append(topology_snapshot)
+            else:
+                with central_write(self,device_name):
+                    self.inv.set_facts(device_name, **facts)
+                self._refresh_topology_identity(
+                    dev,version,community,v3,port,facts=facts,credential_proof=credential_proof)
+                system_saved = True
             with _snmp.trace_capture(trace_cb):
                 vendor_result = self._poll_vendor_mibs(
                     device_name, dev, facts, version, community, v3, port,
-                    force=vendor_force)
+                    force=vendor_force,credential_proof=credential_proof,**({"snapshot_sink":batch} if local else {}))
             iface_count = None
+            invalidate_interface = False
+            network_reason = None
+            network_collected = False
+            discovered_entries = None
             if interfaces:
                 try:
+                    interface_stamp=time.time()
                     with _snmp.trace_capture(trace_cb):
                         ifs = _snmp.poll_interfaces(
                             dev["host"], port=port, version=version, community=community,
                             v3=v3, timeout=self.settings.get("snmp_timeout", 2.0))
-                    samples = self.inv.set_interfaces(
-                        device_name, ifs,
-                        history_seconds=7 * 86400)
-                    iface_count = len(ifs)
-                    self.db.set_topology_interfaces(device_name, ifs)
-                    backend = self._history_backend()
+                    if not ifs:
+                        raise _snmp.SNMPError("No interface evidence returned; saved evidence retained")
+                    ifs=[dict(row,uptime_ticks=facts.get("uptime_ticks")) for row in ifs]
+                    from .interface_channels import context as interface_context
+                    from .site_snmp_controller import write_transaction
+                    if local:
+                        batch.append(("interfaces",ifs,interface_stamp,uuid.uuid4().hex,credential_proof))
+                        samples=[]
+                        iface_count = len(ifs)
+                    else:
+                        with write_transaction(self.db.conn), central_write(self,device_name):
+                            samples = self.inv.set_interfaces(
+                                device_name, ifs, history_seconds=7 * 86400,
+                                source_identity=interface_context(dev),
+                                max_gap_seconds=max(60,min(3600,3*int(self.settings.get("snmp_poll_interval") or 300))))
+                            iface_count = len(ifs)
+                            self.db.set_topology_interfaces(device_name, ifs)
+                    backend = self._history_backend() if not local else None
                     if backend is not None and samples:
                         # best-effort: a history-store failure must never abort a poll
                         try:
@@ -1071,6 +1443,7 @@ class Manager:
                             pass
                     if "network" in _dtypes_m(dev):
                         try:
+                            network_stamp=time.time()
                             ifdescr = {str(i["ifindex"]): i.get("descr", "") for i in ifs}
                             with _snmp.trace_capture(trace_cb):
                                 ip_neighbors = _snmp.poll_ip_neighbors(
@@ -1081,50 +1454,166 @@ class Manager:
                                     dev["host"], port=port, version=version, community=community,
                                     v3=v3, timeout=self.settings.get("snmp_timeout", 2.0),
                                     ifdescr=ifdescr)
-                            self.db.set_ip_neighbors(device_name, ip_neighbors)
-                            self.db.set_vlan_fdb(device_name, vlan_fdb)
-                            # Keep legacy device-detail views populated from the new
-                            # authoritative tables without an extra SNMP walk.
-                            self.db.set_arp(device_name, [
-                                {"ip": r.get("ip", ""), "mac": r.get("mac", ""),
-                                 "ifindex": r.get("ifindex", "")}
-                                for r in ip_neighbors if r.get("address_family") == "ipv4"
-                            ])
-                            self.db.set_mac_table(device_name, [
-                                {"mac": r.get("mac", ""), "port": r.get("bridge_port", ""),
-                                 "ifindex": r.get("ifindex", ""), "ifdescr": r.get("ifdescr", "")}
-                                for r in vlan_fdb
-                            ])
-                            self.discover_neighbors(device_name)
-                            eps = self.endpoint_inventory()
-                            summ = _network_intelligence.summary(eps)
-                            METRICS.set("netconfig_endpoints_total", summ["total"])
-                            METRICS.set("netconfig_endpoints_attached", summ["attached"])
-                            METRICS.set("netconfig_endpoints_ambiguous", summ["ambiguous"])
-                        except Exception:
-                            pass
+                            if local:
+                                batch.append(("network_tables",{"ip_neighbors":ip_neighbors,"vlan_fdb":vlan_fdb},network_stamp,uuid.uuid4().hex,credential_proof))
+                            else:
+                                from .monitor_persistence import central_raw_write
+                                with central_raw_write(self,device_name):
+                                    self.db.set_ip_neighbors(device_name, ip_neighbors)
+                                    self.db.set_vlan_fdb(device_name, vlan_fdb)
+                                    # Keep legacy device-detail views populated from the new
+                                    # authoritative tables without an extra SNMP walk.
+                                    self.db.set_arp(device_name, [
+                                        {"ip": r.get("ip", ""), "mac": r.get("mac", ""),
+                                         "ifindex": r.get("ifindex", "")}
+                                        for r in ip_neighbors if r.get("address_family") == "ipv4"
+                                    ])
+                                    self.db.set_mac_table(device_name, [
+                                        {"mac": r.get("mac", ""), "port": r.get("bridge_port", ""),
+                                         "ifindex": r.get("ifindex", ""), "ifdescr": r.get("ifdescr", "")}
+                                        for r in vlan_fdb
+                                    ])
+                            if local:
+                                # Do not leave a partially appended discovery on
+                                # an unexpected staging failure.
+                                adjacency=[]
+                                discovered_entries=self._discover_neighbors_admitted(device_name,snapshot_sink=adjacency,
+                                    staged_facts=facts,staged_topology=topology_snapshot)
+                                batch.extend(adjacency)
+                                network_collected=True
+                            else:
+                                self._discover_neighbors_admitted(device_name)
+                                eps = self.endpoint_inventory()
+                                summ = _network_intelligence.summary(eps)
+                                METRICS.set("netconfig_endpoints_total", summ["total"])
+                                METRICS.set("netconfig_endpoints_attached", summ["attached"])
+                                METRICS.set("netconfig_endpoints_ambiguous", summ["ambiguous"])
+                        except SiteOwnershipChanged:
+                            raise
+                        except Exception as exc:
+                            if local:
+                                from .monitor_diagnostics import snmp_reason
+                                # Acquisition errors may retain previous raw
+                                # evidence. No acquired snapshot has been saved.
+                                network_reason=snmp_reason(exc)
+                                _obs_event("central_network_tables_failed",device=device_name,error=network_reason)
+                except SiteOwnershipChanged:
+                    raise
                 except Exception as e:
-                    # system poll succeeded; interface walk is best-effort
-                    iface_count = f"iface walk failed: {e}"
+                    if local:
+                        # Optional acquisition failure: keep raw data, and apply
+                        # the existing inconclusive interface presentation only
+                        # inside the same commit as the successful System sample.
+                        invalidate_interface=True
+                    else:
+                        with central_write(self,device_name):
+                            self.interface_channels.invalidate(device_name)
+                    from .monitor_diagnostics import snmp_reason
+                    iface_count = ("iface walk failed: saved evidence retained; "+snmp_reason(e)) if local else f"iface walk failed: {e}"
             # MC-1/MC-2: collection produces persisted evidence and canonical Sensor
             # state. MC-3 bridges only durable state transitions into the event stream.
+            projection_error = False
+            def callback():
+                if local:
+                    recovery.require_request(self,dev,recovery_flags,recovery_request)
+                    if invalidate_interface:
+                        self.interface_channels.invalidate(device_name)
+                value=self._refresh_sensors_and_bridge_events(device_name,refresh_aggregate=refresh_aggregate)
+                if local:
+                    recovery.require_request(self,dev,recovery_flags,recovery_request)
+                return value
             try:
-                self._refresh_sensors_and_bridge_events(device_name)
+                from .monitor_persistence import central_snmp_projection, persist_complete_snmp_cycle
+                if local:
+                    from .monitor_persistence import bound_snmp_snapshot
+                    batch=[bound_snmp_snapshot(self,dev,category,payload,stamp,proof)
+                           for category,payload,stamp,_,proof in batch]
+                    if recovery.stage(self,dev,batch,recovery_flags,invalidate_interface,expected_request=recovery_request):
+                        applied=recovery.apply(self,dev,recovery_flags)
+                        if applied is None:
+                            raise RuntimeError("Central SNMP staged acquisition disappeared.")
+                        batch,saved=applied
+                    else:
+                        saved=persist_complete_snmp_cycle(self,dev,batch,callback)
+                    system_saved=True
+                else:
+                    central_snmp_projection(self,device_name,callback)
+            except SiteOwnershipChanged:
+                raise
             except Exception:
-                pass
+                if local:
+                    return {"ok":False,"raw_system_saved":False,"reason_code":"PERSISTENCE_FAILED",
+                            "projection_error":"Central SNMP transaction rolled back; previous evidence retained.",
+                            "error":"SNMP result could not be fully saved; retained evidence was not marked Down."}
+                projection_error = True
+            if local:
+                # External feeds and noncanonical metrics are best-effort and
+                # strictly after the root commit. No remote success is inferred.
+                try:
+                    samples=next((value for snapshot,value in zip(batch,saved) if snapshot[0]=="interfaces"),None)
+                    if samples:
+                        backend=self._history_backend()
+                        if backend is not None:
+                            backend.write(device_name,samples)
+                    if discovered_entries is not None:
+                        METRICS.set("netconfig_topology_unmanaged_neighbors",sum(1 for e in discovered_entries if e.get("unmanaged")))
+                    if network_collected:
+                        summ=_network_intelligence.summary(self.endpoint_inventory())
+                        METRICS.set("netconfig_endpoints_total",summ["total"])
+                        METRICS.set("netconfig_endpoints_attached",summ["attached"])
+                        METRICS.set("netconfig_endpoints_ambiguous",summ["ambiguous"])
+                except Exception:
+                    pass
             return {"ok": True, "interfaces": iface_count,
-                    "vendor_mib": vendor_result, **facts}
+                    "vendor_mib": vendor_result, **facts,
+                    **({"network_quality":"unknown","network_reason_code":network_reason}
+                       if network_reason else {}),
+                    **({"projection_error": "Derived Sensor projection failed; raw evidence retained."}
+                       if projection_error else {})}
+        except SiteOwnershipChanged:
+            return {"ok":False,"error":"SNMP ownership changed during collection","skipped":"site-owned"}
         except Exception as e:
-            self.inv.set_facts(device_name, reachable=False, error=str(e))
+            if local and system_acquired:
+                return {"ok":False,"raw_system_saved":system_saved,"reason_code":"PERSISTENCE_FAILED",
+                        "error":"SNMP result could not be fully saved; retained evidence was not marked Down."}
+            if local:
+                from .monitor_diagnostics import snmp_reason, REASONS
+                from .monitor_persistence import central_raw_write, central_snmp_projection, persist_snmp_raw, bound_snmp_snapshot
+                code=snmp_reason(e,preflight=preflight)
+                try:
+                    snapshot=bound_snmp_snapshot(self,dev,"system",{"reachable":False,"error":code},system_stamp if not preflight else time.time(),credential_proof)
+                    with central_raw_write(self,device_name):
+                        persist_snmp_raw(self,dev,snapshot[0],snapshot[1],observed_at=snapshot[2],sample_token=snapshot[3],credential_proof=snapshot[4])
+                        central_snmp_projection(self,device_name,lambda:self._refresh_sensors_and_bridge_events(
+                            device_name,refresh_aggregate=refresh_aggregate))
+                except SiteOwnershipChanged:
+                    return {"ok":False,"error":"SNMP ownership changed during collection","skipped":"site-owned"}
+                except Exception:
+                    return {"ok":False,"reason_code":"PERSISTENCE_FAILED","error":REASONS["PERSISTENCE_FAILED"]}
+                detail=REASONS[code]
+                if str(e)=="SNMPv3 authentication password is missing. Enter it in the SNMP credentials.":
+                    detail="SNMPv3 authentication password is missing. Enter it in the SNMP credentials."
+                return {"ok":False,"quality":"unknown","reason_code":code,"reason_summary":detail,"error":detail}
             try:
-                self._refresh_sensors_and_bridge_events(device_name)
-            except Exception:
-                pass
+                with central_write(self,device_name):
+                    self.inv.set_facts(device_name, reachable=False, error=str(e))
+                try:
+                    from .monitor_persistence import central_snmp_projection
+                    central_snmp_projection(self, device_name,
+                                            lambda: self._refresh_sensors_and_bridge_events(
+                                                device_name, refresh_aggregate=refresh_aggregate))
+                except SiteOwnershipChanged:
+                    raise
+                except Exception:
+                    pass
+            except SiteOwnershipChanged:
+                return {"ok":False,"error":"SNMP ownership changed during collection","skipped":"site-owned"}
             return {"ok": False, "error": str(e)}
 
     def snmp_poll_all(self, vendor_force=False):
         """Poll every SNMP-enabled device with a bounded worker pool."""
-        devices = [d for d in self.inv.all() if d.get("snmp_version")]
+        from .site_snmp_controller import ownership
+        devices = [d for d in self.inv.all() if d.get("snmp_version") and not ownership(self,d["name"])]
         workers = max(1, min(int(self.settings.get("snmp_workers", 8) or 8),
                              max(1, len(devices))))
         out = {}
@@ -1134,7 +1623,7 @@ class Manager:
             return out
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers,
                                                    thread_name_prefix="snmp") as ex:
-            futs = {ex.submit(self.snmp_poll, d["name"], vendor_force=vendor_force): d
+            futs = {ex.submit(self.snmp_poll, d["name"], vendor_force=vendor_force, refresh_aggregate=False): d
                     for d in devices}
             pending = len(futs)
             for fut in concurrent.futures.as_completed(futs):
@@ -1147,13 +1636,24 @@ class Manager:
                 pending -= 1
                 METRICS.set("netconfig_snmp_poll_queue_depth", pending)
                 METRICS.inc("netconfig_snmp_polls_total")
-                if not result.get("ok"):
+                if not result.get("ok") and result.get("skipped") != "monitor-admission":
                     METRICS.inc("netconfig_snmp_poll_failures_total")
-        failures = sum(1 for r in out.values() if not r.get("ok"))
+        # The global endpoint Sensor is written once after this central round,
+        # not once for every device. Manual and remote paths keep their prior
+        # semantics. The summary is derived from retained evidence only.
+        self.snmp_aggregate_error = ""
+        try:
+            from .monitor_persistence import central_aggregate_projection
+            central_aggregate_projection(self, lambda: self.sensors.refresh_endpoint_evidence(""))
+        except Exception:
+            self.snmp_aggregate_error = "Endpoint aggregate projection failed; raw evidence retained."
+            _obs_event("snmp_aggregate_projection_failed")
+        failures = sum(1 for r in out.values() if not r.get("ok") and r.get("skipped") != "monitor-admission")
+        reachable = sum(1 for r in out.values() if r.get("reachable") is True)
         METRICS.set("netconfig_snmp_poll_last_duration_seconds",
                     time.monotonic() - started)
         METRICS.set("netconfig_snmp_devices_total", len(devices))
-        METRICS.set("netconfig_snmp_devices_reachable", len(devices) - failures)
+        METRICS.set("netconfig_snmp_devices_reachable", reachable)
         _obs_event("snmp_poll_all", devices=len(devices), workers=workers,
                    failures=failures)
         return out

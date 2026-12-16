@@ -6,7 +6,7 @@ from pathlib import Path
 from .vendor_measurements import validate_numeric, reading
 _SCHEMA_VERSION = 1
 _PROFILE_ID_RE = re.compile('^[a-z0-9][a-z0-9._-]{0,127}$')
-_NUMERIC_OID_RE = re.compile('^\\.?\\d+(?:\\.\\d+)*$')
+_NUMERIC_OID_RE = re.compile(r'(?:0|[1-9][0-9]{0,9})(?:\.(?:0|[1-9][0-9]{0,9})){1,63}')
 _FORBIDDEN_KEYS = {'python', 'shell', 'command', 'commands', 'script', 'scripts', 'url', 'urls', 'expression', 'expressions', 'eval', 'exec', 'subprocess', 'action', 'actions', 'module', 'callable', 'import', 'imports'}
 _MAX_COLLECTIONS = 32
 _MAX_VALUES_PER_ROOT = 2048
@@ -18,9 +18,19 @@ _MAX_TABLE_SENSORS = 64
 
 def _oid(value, *, field):
     text = str(value or '').strip().lstrip('.')
-    if not text or not _NUMERIC_OID_RE.fullmatch(text):
+    if not _valid_oid(text):
         raise ValueError(f'{field} must be a numeric OID')
     return text
+
+def _valid_oid(text):
+    if not isinstance(text, str) or len(text)>256 or not _NUMERIC_OID_RE.fullmatch(text):
+        return False
+    arcs = [int(x) for x in text.split('.')]
+    return arcs[0]<=2 and (arcs[0]==2 or arcs[1]<=39) and all(x<2**32 for x in arcs)
+
+def _enterprise(oid):
+    parts = oid.split('.')
+    return '.'.join(parts[:7]) if parts[:6]==['1','3','6','1','4','1'] and len(parts)>=7 and parts[6]!='0' else None
 
 def _under(root, prefix):
     return root == prefix or root.startswith(prefix + '.')
@@ -65,7 +75,7 @@ class VendorProfile:
 
     def matches(self, sysobjectid):
         oid = str(sysobjectid or '').strip().lstrip('.')
-        return any((_under(oid, p) for p in self.sysobject_prefixes))
+        return _valid_oid(oid) and any(_under(oid, p) for p in self.sysobject_prefixes)
 
     @property
     def total_limit(self):
@@ -75,7 +85,7 @@ def validate_profile(raw, *, source_path=''):
     if not isinstance(raw, dict):
         raise ValueError('profile must be a JSON object')
     _safe_walk_keys(raw)
-    unknown = set(raw) - {'schema_version', 'id', 'version', 'vendor', 'product', 'match', 'collections', 'exclude', 'metrics', 'tables'}
+    unknown = set(raw) - {'schema_version', 'id', 'version', 'vendor', 'product', 'match', 'collections', 'exclude', 'metrics', 'tables', 'collection_prefixes'}
     if unknown:
         raise ValueError('unsupported profile field(s): ' + ', '.join(sorted(unknown)))
     if int(raw.get('schema_version', 0)) != _SCHEMA_VERSION:
@@ -93,6 +103,18 @@ def validate_profile(raw, *, source_path=''):
     if not isinstance(prefixes, list) or not prefixes or len(prefixes) > 32:
         raise ValueError('match.sysobject_prefixes must contain 1..32 numeric OIDs')
     prefixes = tuple((_oid(x, field='match.sysobject_prefixes') for x in prefixes))
+    # Product identity OIDs and telemetry OIDs can be sibling branches of
+    # the same private enterprise (e.g. Aruba products vs WLSX MIBs).
+    # Explicit scope is opt-in; never authorize another enterprise or MIB-2.
+    scope = prefixes
+    if 'collection_prefixes' in raw:
+        configured = raw['collection_prefixes']
+        if not isinstance(configured, list) or not 1 <= len(configured) <= 32:
+            raise ValueError('collection_prefixes must contain 1..32 numeric OIDs')
+        scope = tuple(_oid(x, field='collection_prefixes') for x in configured)
+        enterprises = {_enterprise(x) for x in prefixes}
+        if len(enterprises)!=1 or None in enterprises or any(_enterprise(x) not in enterprises or len(x.split('.'))<=7 for x in scope):
+            raise ValueError('collection_prefixes must be subtrees of the same private enterprise as device identity')
     cr = raw.get('collections') or []
     if not isinstance(cr, list) or not cr or len(cr) > _MAX_COLLECTIONS:
         raise ValueError(f'collections must contain 1..{_MAX_COLLECTIONS} entries')
@@ -106,7 +128,7 @@ def validate_profile(raw, *, source_path=''):
             raise ValueError(f'collections[{i}].id is invalid or duplicated')
         seen.add(cid)
         root = _oid(item.get('root'), field=f'collections[{i}].root')
-        if not any((_under(root, p) for p in prefixes)):
+        if not any((_under(root, p) for p in scope)):
             raise ValueError(f'collections[{i}].root must stay under a declared sysObjectID prefix')
         mv = int(item.get('max_values', 0))
         if mv < 1 or mv > _MAX_VALUES_PER_ROOT:
@@ -118,7 +140,7 @@ def validate_profile(raw, *, source_path=''):
     if not isinstance(er, list) or len(er) > 64:
         raise ValueError('exclude must be a bounded array')
     excludes = tuple((_oid(x, field='exclude') for x in er))
-    if any((not any((_under(x, p) for p in prefixes)) for x in excludes)):
+    if any((not any((_under(x, p) for p in scope)) for x in excludes)):
         raise ValueError('exclude roots must stay under a declared sysObjectID prefix')
     mr = raw.get('metrics') or []
     if not isinstance(mr, list) or len(mr) > _MAX_METRICS:
@@ -129,7 +151,7 @@ def validate_profile(raw, *, source_path=''):
         if not isinstance(item, dict) or set(item) - allowed:
             raise ValueError(f'metrics[{i}] has unsupported fields')
         oid = _oid(item.get('oid'), field=f'metrics[{i}].oid')
-        if not any((_under(oid, p) for p in prefixes)):
+        if not any((_under(oid, p) for p in scope)):
             raise ValueError(f'metrics[{i}].oid is outside match prefixes')
         vm = item.get('value_map') or {}
         if not isinstance(vm, dict) or len(vm) > 128:
@@ -143,7 +165,7 @@ def validate_profile(raw, *, source_path=''):
         raise ValueError('tables must be a bounded array')
     tables = []
     for ti, t in enumerate(tr):
-        if not isinstance(t, dict) or set(t) - {'id', 'columns', 'sensors'}:
+        if not isinstance(t, dict) or set(t) - {'id', 'columns', 'sensors', 'index_type'}:
             raise ValueError(f'tables[{ti}] has unsupported fields')
         tid = _bounded_text(t.get('id'), f'tables[{ti}].id', 64, True)
         cols = t.get('columns') or {}
@@ -155,7 +177,7 @@ def validate_profile(raw, *, source_path=''):
             if not re.fullmatch('[A-Za-z_][A-Za-z0-9_]*', str(name)):
                 raise ValueError(f'tables[{ti}] column name {name!r} is invalid')
             prefix = _oid(prefix, field=f'tables[{ti}].columns.{name}')
-            if not any((_under(prefix, p) for p in prefixes)):
+            if not any((_under(prefix, p) for p in scope)):
                 raise ValueError(f'tables[{ti}] column prefix is outside match prefixes')
             ncols[str(name)] = prefix
         if not isinstance(sensors, list) or not sensors or len(sensors) > _MAX_TABLE_SENSORS:
@@ -181,7 +203,12 @@ def validate_profile(raw, *, source_path=''):
             if any((str(x).upper() not in {'OK', 'WARNING', 'CRITICAL', 'UNKNOWN'} for x in sm.values())):
                 raise ValueError('table status_map contains invalid status')
             ns.append({'sensor_type': _bounded_text(s.get('sensor_type'), 'sensor_type', 128, True), 'resource': _validate_template(s.get('resource') or '{index}', 'resource'), 'value_from': vf, 'value_map': {str(k): str(v) for k, v in vm.items()}, 'unit': _bounded_text(s.get('unit') or '', 'unit', 32), 'status': status, 'status_from': sf, 'status_map': {str(k): str(v).upper() for k, v in sm.items()}, 'message': _validate_template(s.get('message') or '', 'message'), 'required_fields': tuple((str(x) for x in req)), 'numeric': validate_numeric(s.get('numeric'))})
-        tables.append({'id': tid, 'columns': ncols, 'sensors': ns})
+        table = {'id': tid, 'columns': ncols, 'sensors': ns}
+        if 'index_type' in t:
+            if t['index_type'] not in ('int32_nonnegative','ifindex','displaystring_pair','macaddress','int32_quad_first_positive','uint32_positive'):
+                raise ValueError('Unsupported table index_type')
+            table['index_type'] = t['index_type']
+        tables.append(table)
     return VendorProfile(pid, version, vendor, product, prefixes, tuple(collections), excludes, tuple(metrics), tuple(tables), str(source_path or ''))
 
 def load_profile_file(path):
@@ -241,7 +268,8 @@ class VendorProfileRegistry:
 
     def match(self, sysobjectid):
         matches = [p for p in self.profiles.values() if p.matches(sysobjectid)]
-        return sorted(matches, key=lambda p: (-max((len(x.split('.')) for x in p.sysobject_prefixes)), p.id))[0] if matches else None
+        oid = str(sysobjectid or '').strip().lstrip('.')
+        return sorted(matches, key=lambda p: (-max(len(x.split('.')) for x in p.sysobject_prefixes if _under(oid,x)), p.id))[0] if matches else None
 
     def list(self):
         return sorted(self.profiles.values(), key=lambda p: p.id)
@@ -301,8 +329,56 @@ def _fmt(template, ctx):
             return ''
     return template.format_map(Safe({k: str(v if v is not None else '') for k, v in ctx.items()}))
 
-def normalize(profile, rows):
-    by_oid = {str(r.get('oid') or '').lstrip('.'): str(r.get('value') if r.get('value') is not None else '') for r in rows or []}
+def _table_index_valid(idx, index_type):
+    if index_type == 'uint32_positive':
+        # SMI Unsigned32 indexes such as cpmCPUTotalIndex (1..2^32-1).
+        return bool(re.fullmatch(r'[1-9][0-9]{0,9}', idx)) and int(idx)<2**32
+    if index_type == 'int32_quad_first_positive':
+        # JUNIPER-MIB jnxOperatingEntry: content index >=1, three
+        # level indices >=0. All four are signed Integer32.
+        if not re.fullmatch(r'[1-9][0-9]{0,9}(?:\.(?:0|[1-9][0-9]{0,9})){3}',idx):
+            return False
+        return all(int(x)<2**31 for x in idx.split('.'))
+    if index_type == 'macaddress':
+        # MacAddress is fixed SIZE(6), so the SMI index has six octets,
+        # no variable-length prefix. Only individual nonzero addresses.
+        if not re.fullmatch(r'(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){5}',idx):
+            return False
+        octets=tuple(map(int,idx.split('.')))
+        return all(x<=255 for x in octets) and any(octets) and not octets[0]&1
+    if index_type == 'displaystring_pair':
+        # SMI non-IMPLIED variable-length octet strings: length then bytes.
+        # Keep resource key and full OID within existing collector limits.
+        if len(idx)>112:
+            return False
+        parts = [int(x) for x in idx.split('.')]
+        for _ in range(2):
+            if not parts:
+                return False
+            n=parts.pop(0)
+            if not 1<=n<=24 or len(parts)<n or any(not 32<=x<=126 for x in parts[:n]):
+                return False
+            del parts[:n]
+        return not parts
+    return (bool(re.fullmatch(r'0|[1-9][0-9]{0,9}', idx)) and int(idx)<2**31
+            and not (index_type=='ifindex' and idx=='0'))
+
+
+def normalize(profile, rows, *, include_evidence=False):
+    # Raw evidence is not automatically a typed measurement. Reject duplicate
+    # OIDs, excluded values, and values outside the actual collection roots.
+    from collections import Counter
+    candidates = [(str(r.get('oid') or '').lstrip('.'), r) for r in rows or []]
+    counts = Counter(oid for oid,_ in candidates)
+    admitted = {oid:r for oid,r in candidates if counts[oid]==1 and _valid_oid(oid)
+                and any(_under(oid, c['root']) for c in profile.collections)
+                and not is_excluded(profile,oid) and r.get('value') is not None
+                and str(r['value']).strip()}
+    by_oid = {oid:str(r['value']) for oid,r in admitted.items()}
+    times = {oid:r.get('ts') for oid,r in admitted.items()}
+    def observed(oids):
+        values = [times.get(oid) for oid in oids]
+        return min(values) if values and all(isinstance(v, (int, float)) for v in values) else None
     out = []
     base = f'vendor-profile:{profile.id}'
     for m in profile.metrics:
@@ -313,18 +389,27 @@ def normalize(profile, rows):
         value, status, note, threshold = reading(m, value, m['status'])
         ctx = {'value': value, 'raw': raw}
         message = ' '.join(x for x in (_fmt(m['message'], ctx), note) if x)
-        out.append({'sensor_type': m['sensor_type'], 'resource': _fmt(m['resource'], ctx), 'value': value, 'unit': m['unit'], 'status': status, 'message': message, 'threshold': threshold, 'source': f"{base}/{m['id']}"})
+        out.append({'sensor_type': m['sensor_type'], 'resource': _fmt(m['resource'], ctx), 'value': value, 'unit': m['unit'], 'status': status, 'message': message, 'threshold': threshold, 'source': f"{base}/{m['id']}", 'observed_at': observed([m['oid']]), 'channel_spec': m})
+        if include_evidence:
+            out[-1]['evidence_oids'] = (m['oid'],)
+            out[-1]['required_evidence_oids'] = (m['oid'],)
     for t in profile.tables:
         entries = {}
         for cname, prefix in t['columns'].items():
             pfx = prefix + '.'
             for oid, value in by_oid.items():
                 if oid.startswith(pfx) and (idx := oid[len(pfx):]):
+                    index_type = t.get('index_type')
+                    if index_type and not _table_index_valid(idx,index_type):
+                        continue
                     entries.setdefault(idx, {'index': idx})[cname] = value
-        for idx in sorted(entries, key=lambda x: tuple((int(y) if y.isdigit() else y for y in x.split('.')))):
+        for idx in sorted(entries, key=lambda x: tuple(int(y) for y in x.split('.'))):
             ctx = entries[idx]
             for s in t['sensors']:
-                if any((not ctx.get(f, '') for f in s['required_fields'])):
+                dependencies = set(s['required_fields']) | {s['value_from'], s['status_from']}
+                dependencies |= set(re.findall(r'\{([A-Za-z_][A-Za-z0-9_]*)\}', s['resource'])) - {'value', 'raw'}
+                dependencies.discard('')
+                if any(not ctx.get(f, '') for f in dependencies):
                     continue
                 raw = ctx.get(s['value_from'], '') if s['value_from'] else ''
                 value = s['value_map'].get(str(raw), str(raw))
@@ -335,5 +420,8 @@ def normalize(profile, rows):
                 mc = dict(ctx)
                 mc.update({'value': value, 'raw': raw})
                 message = ' '.join(x for x in (_fmt(s['message'], mc), note) if x)
-                out.append({'sensor_type': s['sensor_type'], 'resource': _fmt(s['resource'], mc), 'value': value, 'unit': s['unit'], 'status': status, 'message': message, 'threshold': threshold, 'source': f"{base}/{t['id']}"})
+                out.append({'sensor_type': s['sensor_type'], 'resource': _fmt(s['resource'], mc), 'value': value, 'unit': s['unit'], 'status': status, 'message': message, 'threshold': threshold, 'source': f"{base}/{t['id']}", 'observed_at': observed([t['columns'][k] + '.' + idx for k in dependencies if k != 'index']), 'channel_spec': s})
+                if include_evidence:
+                    out[-1]['evidence_oids'] = tuple(sorted(prefix+'.'+idx for name,prefix in t['columns'].items() if name in ctx))
+                    out[-1]['required_evidence_oids'] = tuple(sorted(t['columns'][name]+'.'+idx for name in dependencies if name!='index'))
     return out

@@ -145,7 +145,7 @@ class Users:
             raise ValueError("You cannot delete, disable or demote your current account.")
         conn = self._conn
         with getattr(conn, "lock", nullcontext()):
-            postgres = callable(getattr(conn, "transaction", None))
+            postgres = getattr(conn, "dialect", "sqlite") == "postgres"
             transaction = conn.transaction() if postgres else getattr(conn, "_c", conn)
             with transaction:
                 if postgres:

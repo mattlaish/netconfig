@@ -39,7 +39,7 @@ def test_install_remove(tmp_path):
         p, target = m.vendor_profiles.install(f)
         assert p.version == '1.0.1' and Path(target).stat().st_mode & 511 == 416
         removed, _ = m.vendor_profiles.remove_runtime('fortinet.fortigate')
-        assert removed and m.vendor_profiles.profiles['fortinet.fortigate'].version == '1.0.0'
+        assert removed and m.vendor_profiles.profiles['fortinet.fortigate'].version == load_profile_file(PROFILE).version
     finally:
         m.close()
 

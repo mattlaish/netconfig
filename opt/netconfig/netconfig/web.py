@@ -13,11 +13,15 @@ import urllib.parse
 from pathlib import Path
 
 from . import compliance as _compliance
+from . import web_support_lifecycle_review as _support_lifecycle_review
 from .users import can as _can
 from .monitor import snmp_availability
 from .history_policy import HISTORY_SECONDS, HISTORY_HOURS
 from . import workspaces, optional_features
 from .web_optional import WebOptionalMixin
+from .web_ipam_local import WebIPAMLocalMixin
+from .web_duty_planning import WebDutyPlanningMixin
+from .web_channels import WebChannelsMixin
 from .workflow import Workflow, Scripts
 from .drivers import get_driver as _get_driver
 from . import config as _config
@@ -65,7 +69,7 @@ _VAULT_THROTTLE = LoginThrottle(max_failures=3, max_delay=60)
 _VAULT_ATTEMPT_LOCK = threading.Lock()
 
 
-class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControlsMixin, WebDatabaseMixin, WebSupportabilityMixin, WebMC9Mixin, WebOpsMixin, WebApiMixin, WebDependenciesMixin, WebIntegrationsMixin, http.server.BaseHTTPRequestHandler):
+class Console(WebDutyPlanningMixin, WebIPAMLocalMixin, WebChannelsMixin, WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControlsMixin, WebDatabaseMixin, WebSupportabilityMixin, WebMC9Mixin, WebOpsMixin, WebApiMixin, WebDependenciesMixin, WebIntegrationsMixin, http.server.BaseHTTPRequestHandler):
     manager = None
     tls_enabled = False
     netflow = None
@@ -87,8 +91,9 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
     def _session(self):
         path = urllib.parse.urlsplit(getattr(self, "path", "")).path
         passive = getattr(self, "command", "") == "GET" and (
-            path in {"/device-monitoring-trends", "/snmp-series", "/devices-live", "/collection-status", "/netflow-saving-status"} or
-            (path == "/traffic" and self.headers.get("X-NetConfig-Traffic") == "refresh"))
+            path in {"/interface-channel-fragment", "/service-channel-fragment", "/ping-fragment", "/device-monitoring-trends", "/snmp-series", "/devices-live", "/collection-status", "/netflow-saving-status"} or
+            (path == "/traffic" and self.headers.get("X-NetConfig-Traffic") == "refresh") or
+            (path == "/dashboard" and self.headers.get("X-NetConfig-Dashboard") == "refresh"))
         return _session_for(self, touch=not passive)
 
     def _require_auth(self):
@@ -328,7 +333,29 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
         if sess.get("role") not in {"operator","approver","admin"}:
             return self._send(self._page("Ops Alerts", '<div class="err">Not permitted.</div>', sess), 403)
         try:
-            self.manager.alert_lifecycle.add_maintenance((form.get("name") or [""])[0],sess["username"],minutes=int((form.get("minutes") or [60])[0]),device=(form.get("device") or [""])[0],reason=(form.get("reason") or [""])[0])
+            action=(form.get("action") or [""])[0]
+            if action in {"group-preview","group-apply"}:
+                if not _can(sess["role"], "settings"):
+                    return self._send("Not permitted",403,"text/plain")
+                from . import monitor_inheritance as policy
+                import secrets
+                if action=="group-preview":
+                    from datetime import datetime, timezone
+                    start=(form.get("start_utc") or [""])[0].strip()
+                    stamp=datetime.strptime(start,"%Y-%m-%dT%H:%M").replace(tzinfo=timezone.utc).timestamp() if start else None
+                    local=(form.get("start_local") or [""])[0].strip()
+                    schedule={"local_start":local,"zone":(form.get("schedule_zone") or ["UTC"])[0].strip(),"weeks":int((form.get("weeks") or [1])[0])} if local else None
+                    approved=policy.preview_maintenance(self.manager,(form.get("group") or [""])[0],(form.get("name") or [""])[0],int((form.get("minutes") or [60])[0]),(form.get("reason") or [""])[0],start_ts=stamp,schedule=schedule)
+                    return self._alerts_page({"view":["maintenance"]},sess,group_preview=approved)
+                pending=sess.pop("group_maintenance_preview",None)
+                if not pending or not secrets.compare_digest(pending["token"],(form.get("token") or [""])[0]):
+                    raise ValueError("Preview group maintenance again.")
+                policy.apply_maintenance(self.manager,pending["approved"],sess["username"])
+                return self._redirect("/alerts?view=maintenance")
+            if action:
+                raise ValueError("Unknown maintenance action.")
+            duration=(form.get("quick_minutes") or [""])[0] or (form.get("minutes") or [60])[0]
+            self.manager.alert_lifecycle.add_maintenance((form.get("name") or [""])[0],sess["username"],minutes=int(duration),device=(form.get("device") or [""])[0],reason=(form.get("reason") or [""])[0],recovery_seconds=int((form.get("recovery_seconds") or [0])[0]))
         except (ValueError,TypeError) as exc:
             return self._alerts_page({"view": ["maintenance"]}, sess, flash=str(exc))
         return self._redirect("/alerts?view=maintenance")
@@ -702,6 +729,7 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
         return self._redirect(f'/incident?ref={_q(ref)}&notice=export-verified')
 
     def _route_get(self):
+        from . import notification_email_actions
         u = urllib.parse.urlparse(self.path)
         q = urllib.parse.parse_qs(u.query)
         if u.path.startswith("/api/v1/") and self._handle_api_get(u.path, q):
@@ -719,22 +747,32 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
             "/dashboard": lambda s: self._mc9_dashboard_page(s),
             "/traffic": lambda s: self._mc9_traffic_page(q, s),
             "/device": lambda s: self._device_page(q, s),
+            "/ping-fragment": lambda s: self._ping_fragment(q,s),
+            "/service-channel-fragment": lambda s: self._services_fragment(q,s),
+            "/sensor-channels": lambda s: self._channels_page(q,s),
+            "/notification-pause": lambda s: self._notification_pause_page(q,s),
             "/device-monitoring-trends": lambda s: self._device_monitoring_trends(q, s),
+            "/interface-channel-fragment": lambda s: self._interface_fragment(q,s),
             "/device-new": lambda s: self._device_form(q, s),
             "/raw": lambda s: self._raw(q),
             "/diff": lambda s: self._diff_page(q, s),
-            "/groups": lambda s: self._groups_page(s),
+            "/groups": lambda s: self._hierarchy_review_page(q,s) if "policy_review" in q else self._group_availability_page(q,s) if q.get("availability_group") else self._groups_page(s),
             "/automation": lambda s: self._automation_page(s),
             "/operations": lambda s: self._operations_page(q, s),
             "/requests": lambda s: self._requests_page(s),
             "/request": lambda s: self._request_page(q, s),
             "/compliance": lambda s: self._compliance_page(q, s),
+            _support_lifecycle_review.PATH: lambda s: _support_lifecycle_review.page(self, s, q),
             "/alerts": lambda s: self._alerts_page(q, s),
+            "/notification-policy": lambda s: self._notification_policy_page(q, s),
+            "/email-action": lambda s: notification_email_actions.page(self,s),
             "/snmp": lambda s: self._snmp_page(q, s),
             "/protocols": lambda s: self._protocols_page(q, s),
             "/topology": lambda s: self._topology_page(q, s),
             "/dependencies": lambda s: self._dependencies_page(q, s),
             "/endpoints": lambda s: self._endpoints_page(q, s),
+            "/ipam": lambda s: self._ipam_page(q, s),
+            "/duty-planning": lambda s: self._duty_page(q, s),
             "/events": lambda s: self._events_page(q, s),
             "/op-alerts": lambda s: self._op_alerts_page(q, s),
             "/incidents": lambda s: self._incidents_page(q, s),
@@ -756,7 +794,11 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
             "/account": lambda s: self._account_page(s),
             "/device-import": lambda s: self._device_import_page(q, s),
             "/device-templates": lambda s: self._templates_page(s),
+            "/discovery": lambda s: self._discovery_page(s),
             "/sites": lambda s: self._sites_page(s),
+            "/site-availability": lambda s: self._site_availability_page(q,s),
+            "/site-sla-contracts": lambda s: self._site_sla_contracts_page(q,s),
+            "/site-snmp-history": lambda s: self._site_snmp_history_page(q,s),
             "/ha-management": lambda s: self._ha_management_page(s),
             "/help": lambda s: self._help_page(s),
             "/mib": lambda s: self._mib_page(q, s),
@@ -783,7 +825,8 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
                    "Checks are running.")
         return (f'<p>{html.escape(verdict)}</p><p class="muted">'
                 f'{int(st.get("inflight") or 0)} running · {int(st.get("due") or 0)} waiting · '
-                f'{int(st.get("expired") or 0)} timed out · longest wait {lag:.1f}s</p>')
+                f'{int(st.get("expired") or 0)} timed out · longest wait {lag:.1f}s</p>'
+                f'<p class="muted">{len(st.get("quota_waiting", {}))} waiting for cloud quota or Vault unlock (not executed).</p>')
 
     def _workspace_off(self, area, sess):
         from .features import off_message
@@ -795,6 +838,7 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
                                      f'<p>{html.escape(off_message(area))}</p>{link}</div>', sess), 403)
 
     def _route_post(self):
+        from . import notification_email_actions
         u = urllib.parse.urlparse(self.path)
         if u.path.startswith("/api/v1/"):
             if u.path.startswith("/api/v1/external-evidence/"):
@@ -808,7 +852,12 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
             return self._do_mib_upload_raw()
         if u.path == "/vendor-profile-upload":
             return self._do_vendor_profile_upload_raw()
-        form = self._read_post()
+        if u.path == _support_lifecycle_review.PATH:
+            if u.query or self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/x-www-form-urlencoded":
+                raise RequestRejected("Invalid offline review request", 400)
+            form = self._read_post(max_bytes=_support_lifecycle_review.MAX_REQUEST_BYTES)
+        else:
+            form = self._read_post()
         if u.path == "/login":
             return self._do_login(form)
         if u.path == "/setup-admin":
@@ -827,7 +876,18 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
             return self._send("not found", 404, "text/plain")
         handlers = {
             "/logout": lambda: self._do_logout(),
+            "/ipam": lambda: self._ipam_action(form, sess),
+            "/duty-planning": lambda: self._duty_action(form, sess),
+            "/ping-action": lambda: self._ping_action(form,sess),
+            "/channel-policy": lambda: self._channel_policy(form,sess),
+            "/service-cadence": lambda: self._cadence_action(form,sess),
+            "/availability-target": lambda: self._availability_target_action(form,sess),
+            "/site-sla-contracts": lambda: self._site_sla_contracts_action(form,sess),
+            "/notification-pause": lambda: self._notification_pause_action(form,sess),
+            "/notification-policy": lambda: self._notification_policy_action(form,sess),
+            "/email-action": lambda: notification_email_actions.post(self,form,sess),
             "/device-template-action": lambda: self._template_action(form, sess),
+            "/discovery-action": lambda: self._discovery_action(form, sess),
             "/site-action": lambda: self._site_action(form,sess),
             "/ha-primary-action": lambda: self._ha_primary_action(sess),
             "/unlock-vault": lambda: self._do_unlock(form, sess),
@@ -846,6 +906,8 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
             "/endpoint-port-filter": lambda: self._do_endpoint_port_filter(form, sess),
             "/dependency-entity-save": lambda: self._do_dependency_entity_save(form, sess),
             "/dependency-edge-save": lambda: self._do_dependency_edge_save(form, sess),
+            "/sensor-dependency-save": lambda: self._do_sensor_dependency(form, sess),
+            "/sensor-dependency-remove": lambda: self._do_sensor_dependency(form, sess, remove=True),
             "/integration-source-save": lambda: self._do_integration_source_save(form, sess),
             "/integration-source-state": lambda: self._do_integration_source_state(form, sess),
             "/api-token-create": lambda: self._do_api_token_create(form, sess),
@@ -872,6 +934,7 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
             "/device-run": lambda: self._do_device_run(form, sess),
             "/group-save": lambda: self._do_group_save(form, sess),
             "/group-delete": lambda: self._do_group_delete(form, sess),
+            "/monitor-inheritance": lambda: self._do_monitor_inheritance(form, sess),
             "/baseline-set": lambda: self._do_baseline(form, sess, True),
             "/baseline-clear": lambda: self._do_baseline(form, sess, False),
             "/request-submit": lambda: self._do_request_submit(form, sess),
@@ -885,6 +948,7 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
             "/vendor-profile-delete": lambda: self._do_vendor_profile_delete(form, sess),
             "/vendor-profile-reload": lambda: self._do_vendor_profile_reload(form, sess),
             "/compliance-run": lambda: self._do_compliance_run(form, sess),
+            _support_lifecycle_review.PATH: lambda: _support_lifecycle_review.post(self, sess, form),
             "/alert-rule-add": lambda: self._do_alert_rule_add(form, sess),
             "/alert-rule-delete": lambda: self._do_alert_rule_delete(form, sess),
             "/op-alert-action": lambda: self._do_op_alert_action(form, sess),
@@ -1040,6 +1104,11 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
         name = (q.get("name") or [""])[0]
         if not self.manager.inv.get(name):
             return self._send("unknown device",404,"text/plain")
+        if (q.get("kind") or [""]) == ["traffic_health"]:
+            from .web_traffic_health import render
+            body = render(self, name, q)
+            return self._send(self._page("Saved traffic and health · "+name, body, sess),
+                              headers=[("Cache-Control", "no-store")])
         from .web_history import device_history
         body = device_history(self,name,(q.get("kind") or ["sensor_observations"])[0])
         return self._send(self._page("Daily history · "+name,body,sess))
@@ -1105,7 +1174,7 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
         versions = m.store.versions(name) if managed else []
         cfg_html = f'<pre>{html.escape(cur)}</pre>' if cur else '<p class="muted">No config stored yet.</p>'
 
-        drift = m.store.drift(name) if managed else None
+        drift = m.store.saved_comparison(name, include_diff=True) if managed else None
         drift_html = ""
         base = m.store.get_baseline(name) if managed else None
         base_ctrl = ""
@@ -1117,8 +1186,17 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
             base_ctrl += (f'<form method=post action="/baseline-set" style="display:inline;margin-left:6px">'
                           f'{self._csrf_field()}<input type=hidden name=name value="{html.escape(name)}">'
                           f'<button>Set current as baseline</button></form>')
-        if base:
-            if drift["drifted"]:
+        if drift and drift["comparison_state"] == "NOT_BASELINED":
+            drift_html = ('<div class="panel"><h2>Baseline <span class="badge b-dim">No baseline selected</span></h2>'
+                          '<p class="muted">No saved baseline comparison is available.</p></div>')
+        elif drift:
+            baseline_info = (f'<p class="muted">Baseline snapshot: {html.escape(str(drift["baseline_stamp"] or "Unknown"))}'
+                             f' · Selected: {html.escape(str(drift["baseline_ts"] or "Unknown"))}</p>'
+                             '<p class="muted">Saved configuration evidence only; not live device proof.</p>')
+            if drift["comparison_state"] == "UNAVAILABLE":
+                drift_html = ('<div class="panel"><h2>Baseline <span class="badge b-dim">Unable to compare</span></h2>'
+                              + baseline_info + f'<p class="muted">{html.escape(drift["reason"])}</p></div>')
+            elif drift["comparison_state"] == "DRIFTED":
                 rem = ""
                 if _can(sess["role"], "remediate"):
                     rem = (f'<form method=post action="/request-submit" style="display:inline;margin-left:8px">'
@@ -1131,11 +1209,11 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
                            f'<button class=danger>Submit remediation request</button></form>')
                 drift_html = (f'<div class="panel"><h2>Drift from baseline '
                               f'<span class="badge b-bad">drifted</span></h2>'
-                              f'<pre class="diff">{_colorize_diff(drift["diff"])}</pre>{rem}</div>')
+                              f'{baseline_info}<pre class="diff">{_colorize_diff(drift["diff"])}</pre>{rem}</div>')
             else:
                 drift_html = ('<div class="panel"><h2>Baseline '
                               '<span class="badge b-ok">in sync</span></h2>'
-                              '<p class="muted">Current config matches the baseline.</p></div>')
+                              + baseline_info + '<p class="muted">Current saved config matches the baseline.</p></div>')
 
         opts = "".join(f'<option value="{html.escape(v["stamp"])}">{html.escape(v["stamp"])}</option>'
                        for v in reversed(versions))
@@ -1180,9 +1258,10 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
                 _oid_row = f'<tr><th>Model (sysObjectID)</th><td>{_oid_cell}</td></tr>'
             else:
                 _oid_row = ""
+            from .monitor_diagnostics import snmp_public_error
             snmp_html = (f'<table>'
-                         f'<tr><th>Reachability</th><td>{snmp_availability(fx, getattr(m, "settings", {}))}</td></tr>'
-                         f'<tr><th>Last error</th><td>{html.escape(str(fx.get("error") or "—"))}</td></tr>'
+                         f'<tr><th>Reachability</th><td>{snmp_availability(fx, getattr(m, "settings", {}), manager=m, device=name)}</td></tr>'
+                         f'<tr><th>Last error</th><td>{html.escape(snmp_public_error(fx) or "—")}</td></tr>'
                          f'<tr><th>sysName</th><td>{html.escape(fx["sysname"])}</td></tr>'
                          f'<tr><th>sysDescr</th><td>{html.escape(fx["sysdescr"])}</td></tr>'
                          f'{_oid_row}'
@@ -1190,6 +1269,15 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
                          f'<tr><th>Contact</th><td>{html.escape(fx.get("contact", ""))}</td></tr>'
                          f'<tr><th>Location</th><td>{html.escape(fx["location"])}</td></tr>'
                          f'<tr><th>Polled</th><td>{_fmt_ts(fx["last_polled"])}</td></tr></table>')
+        if managed and getattr(m.db,"dialect",None)=="sqlite":
+            from .monitor_persistence import pending_snmp_cycle
+            pending=pending_snmp_cycle(m,name)
+            from .snmp_recovery import summary
+            staged=summary(m,name)
+            if staged:
+                snmp_html+=f'<p class="warn">Stored SNMP acquisition awaiting authorized recovery (collected {_fmt_ts(staged["created_ts"])}; expires {_fmt_ts(staged["expires_ts"])}). It is not yet committed evidence.</p>'
+            if pending:
+                snmp_html+=f'<p class="err">{html.escape(pending["reason_code"])} · {html.escape(pending["reason_summary"])} Started {_fmt_ts(pending["started_ts"])}.</p>'
         snmp_btn = ""
         if _can(sess["role"], "collect") and dev.get("snmp_version"):
             snmp_btn = (f'<form method=post action="/snmp-poll" style="margin-top:10px">'
@@ -1290,6 +1378,12 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
         self._viewing_sess = sess  # per-request handler; panels keep their one-argument form
         portmon_panel = self._portmon_section(dev) if "system" in _dt else ""
         appmon_panel = self._appmon_section(dev) if "application" in _dt else ""
+        ping_panel = self._ping_panel(dev,sess)+self._services_panel(name)
+        monitoring_trends = self._ping_panel(dev,sess,compact=True) + self._services_panel(name,compact=True) + monitoring_trends
+        if managed and getattr(m.db,"dialect",None)=="sqlite":
+            receipt_overflow=m.db.conn.execute("SELECT omitted FROM monitor_receipt_overflow WHERE id=1").fetchone()
+            if receipt_overflow:
+                monitoring_trends += (f'<div class="panel"><h2>Compact replay detail capacity exceeded</h2><p class="warn">Controller-wide omitted compact receipts: {int(receipt_overflow["omitted"])}. Latest exact identities retained; superseded omitted identities refuse stale replay. Not an availability observation.</p></div>')
         config_tab = ""
         if managed:
             config_tab = (drift_html + diff_picker
@@ -1304,11 +1398,14 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
             ("config", "Configuration", config_tab),
             ("snmp", "SNMP", snmp_panel if managed else ""),
             ("traffic", "Traffic", netflow_panel),
-            ("monitoring", "Monitoring", portmon_panel + appmon_panel),
+            ("monitoring", "Monitoring", ping_panel + portmon_panel + appmon_panel),
             ("addresses", "ARP / MAC", addresses),
         ], "device-tabs")
         daily_link = "/device-history?" + urllib.parse.urlencode({"name": name})
         inner = self._device_tools(dev, sess) + f'<p><a href="{html.escape(daily_link, quote=True)}">Daily history · days 8–30</a></p>' + inner
+        if workspaces.enabled(m.settings,'alerts'):
+            url='/notification-pause?'+urllib.parse.urlencode({'scope':'device','target':name})
+            inner=f'<p><a href="{html.escape(url,quote=True)}">Notification-only pause</a></p>'+inner
         self._send(self._page(f"Device \u00b7 {name}", inner, sess), reveal_status,
                    headers=reveal_headers)
 
@@ -1409,11 +1506,35 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
                    f'<table><tr><th>Name</th><th>Fields present</th><th></th></tr>'
                    f'{rows or "<tr><td colspan=3 class=muted>none yet</td></tr>"}</table></div>')
 
+        listing+='<p><a href="/vault?route_history=1">VRF mapping configuration history</a></p>'
+        if (q.get('route_history') or [''])[0]=='1':
+            from datetime import datetime, timezone
+            try:
+                cursor=(q.get('before_revision') or [''])[0]
+                if cursor and (not cursor.isascii() or not cursor.isdecimal() or len(cursor)>19):
+                    raise ValueError('Invalid cursor')
+                page=m.vault.route_context_history(before=int(cursor) if cursor else None)
+                listing+='<div class="panel"><h2>VRF mapping configuration history</h2><p>Encrypted Vault save/delete checkpoints; no pre-upgrade history, no credential values. Older writers and simultaneous Vault edits are not covered. Separate from device route admission.</p>'
+                listing+=f'<p>Evicted events: {page["evicted"]}</p><table><tr><th>Revision / UTC time</th><th>Secret reference</th><th>Before</th><th>After</th></tr>'
+                def mapping_text(mapping):
+                    return html.escape(mapping['state']+': '+', '.join(x['context_name']+' / '+x['vrf_label'] for x in mapping['scopes']))
+                for event in page['events']:
+                    ts=datetime.fromtimestamp(event['recorded_at'],timezone.utc).isoformat(timespec='seconds')
+                    listing+=f'<tr><td>{event["revision"]} / {html.escape(ts)}</td><td>{html.escape(event["secret"])}</td><td>{mapping_text(event["before"])}</td><td>{mapping_text(event["after"])}</td></tr>'
+                listing+='</table>'
+                if page['next_before'] is not None:
+                    listing+=f'<a href="/vault?route_history=1&amp;before_revision={page["next_before"]}">Older checkpoints</a>'
+                listing+='</div>'
+            except (ValueError,RuntimeError,OSError,OverflowError):
+                listing+='<p>VRF configuration history unavailable or invalid cursor.</p>'
+
         ev = m.vault.list_secrets().get(edit, []) if edit else None
         title = f"Edit secret \u00b7 {edit}" if edit else "New secret"
         nm_field = (f'<input name=name value="{html.escape(edit)}" readonly>' if edit
                     else '<input name=name placeholder="e.g. core-creds">')
         has = (lambda f: (" \u2713 set" if ev and f in ev else "")) if edit else (lambda f: "")
+        from .site_route_evidence import route_context_limit
+        context_limit=route_context_limit()
         form = f"""<div class="panel"><h2>{html.escape(title)}</h2>
 <form method=post action="/vault-secret-save">{self._csrf_field()}
 <label>Secret name</label>{nm_field}
@@ -1427,6 +1548,13 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
   <div><label>Private key path{has('key_path')}</label><input name=key_path placeholder="/opt/netconfig/keys/id_ed25519"></div>
   <div><label>Key passphrase{has('key_passphrase')}</label><input type=password name=key_passphrase></div>
 </div>
+<h2 style="margin-top:14px">HTTPS notification integration (optional)</h2>
+<p class=muted>Dedicated notification-webhook-ALIAS, admin only. Exact OS-approved destination; URL never displayed.</p>
+<label>Webhook URL{has('notification_url')}</label><input type=password name=notification_url autocomplete=new-password maxlength=4096>
+<h2 style="margin-top:14px">Cloud monitoring (optional)</h2>
+<p class=muted>Dedicated cloud-monitor-ALIAS entry; supply exact approved cloud profile and its new application or temporary AWS credential JSON together. Values are never displayed.</p>
+<label>Cloud profile{has('cloud_profile')}</label><input name=cloud_profile autocomplete=off maxlength=512>
+<label>Cloud credential{has('cloud_credential')}</label><input type=password name=cloud_credential autocomplete=new-password maxlength=12000>
 <h2 style="margin-top:14px">SNMP (optional)</h2>
 <div class="row">
   <div><label>SNMPv3 username{has('snmp_user')}</label><input name=snmp_user placeholder="snmp-admin"></div>
@@ -1445,6 +1573,14 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
     <option value=aes192c>AES-192-C (Cisco/Reeder)</option><option value=aes256c>AES-256-C (Cisco/Reeder)</option></select></div>
   <div><label>v3 priv pass{has('snmp_priv_pass')}</label><input type=password name=snmp_priv_pass></div>
 </div>
+<div class="row">
+  <div><label>Site route SNMPv3 context{has('snmp_route_context')}</label><input name=snmp_route_context maxlength=32 autocomplete=off></div>
+  <div><label>Site route VRF label (operator mapping){has('snmp_route_vrf')}</label><input name=snmp_route_vrf maxlength=64 autocomplete=off></div>
+</div>
+<label>Multiple route contexts (JSON array, max {context_limit}){has('snmp_route_contexts')}</label><textarea name=snmp_route_contexts rows=3 maxlength={context_limit*256} placeholder='[{{"context_name":"ctx-blue","vrf_label":"BLUE"}}]'></textarea>
+<p class=muted>Set either the single mapping or the complete JSON list; blank retains the existing mapping.</p>
+<p class=muted>Optional named route evidence only, with authenticated SNMPv3. Does not change other SNMP checks. Leave both blank to retain the mapping.</p>
+<label><input type=checkbox name=clear_snmp_route_scope value=1> Remove route context mapping</label>
 <button>{"Save changes" if edit else "Create secret"}</button>
 {'<a class="btn ghost" href="/vault" style="margin-left:8px">Cancel</a>' if edit else ''}
 </form></div>"""
@@ -1472,21 +1608,62 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
         name = g("name")
         if not name:
             return self._redirect("/vault")
-        # merge with existing so blank fields keep their current value
-        try:
-            existing = self.manager.vault.get_secret(name)
-        except KeyError:
-            existing = {}
-        fields = dict(existing)
+        # Build a patch; merge under the Vault lock after validation.
+        fields = {}
+        clear = set()
         for k in ("username", "password", "enable_password", "key_path",
                   "key_passphrase", "community", "snmp_user", "snmp_auth_proto",
                   "snmp_auth_pass", "snmp_priv_proto", "snmp_priv_pass", "snmp_port"):
             val = g(k)
             if val:
                 fields[k] = val
-        self.manager.vault.set_secret(name, **fields)
+        if name.startswith("notification-webhook-") or g("notification_url"):
+            try:
+                if sess["role"]!="admin" or not name.startswith("notification-webhook-") or fields or any(g(k) for k in ("cloud_profile","cloud_credential","clear_snmp_route_scope","snmp_route_context","snmp_route_vrf","snmp_route_contexts")):
+                    raise ValueError
+                self.manager.vault.set_notification_endpoint(name[len("notification-webhook-"):],g("notification_url"))
+            except (ValueError,TypeError,KeyError,RecursionError,RuntimeError,OSError):
+                return self._send("Notification credential refused",403,"text/plain")
+            self.manager.db.audit(sess["username"],"vault_secret_save",name,"notification_url")
+            return self._redirect("/vault")
+        if name.startswith("cloud-monitor-") or g("cloud_profile") or g("cloud_credential"):
+            try:
+                if sess["role"]!="admin" or fields or any(g(k) for k in ("clear_snmp_route_scope","snmp_route_context","snmp_route_vrf","snmp_route_contexts")):
+                    raise ValueError
+                self.manager.vault.set_cloud_monitor_credential(name,g("cloud_profile"),g("cloud_credential"))
+            except (ValueError,TypeError,KeyError,RecursionError,RuntimeError,OSError):
+                return self._dashboard(sess,flash="Cloud credential refused; admin, exact approved profile and dedicated valid credential required.")
+            self.manager.db.audit(sess["username"],"vault_secret_save",name,"cloud_profile, cloud_credential")
+            return self._redirect("/vault")
+        if g("clear_snmp_route_scope")=="1":
+            if g("snmp_route_context") or g("snmp_route_vrf") or g("snmp_route_contexts"):
+                return self._dashboard(sess,flash="Remove or set a route context mapping, not both.")
+            clear.add("snmp_route_context")
+            clear.add("snmp_route_vrf")
+            clear.add("snmp_route_contexts")
+        elif g("snmp_route_contexts"):
+            from .site_route_evidence import configured_scopes, route_context_limit
+            context_limit=route_context_limit()
+            try:
+                if len(g("snmp_route_contexts"))>context_limit*256 or g("snmp_route_context") or g("snmp_route_vrf"):
+                    raise ValueError("Ambiguous route mapping")
+                scopes=configured_scopes({"snmp_route_contexts":json.loads(g("snmp_route_contexts"))},limit=context_limit)
+            except (ValueError,TypeError):
+                return self._dashboard(sess,flash=f"Enter a valid JSON list of unique route context and VRF mappings (max {context_limit}).")
+            clear.add("snmp_route_context")
+            clear.add("snmp_route_vrf")
+            fields["snmp_route_contexts"]=scopes
+        elif g("snmp_route_context") or g("snmp_route_vrf"):
+            from .site_route_evidence import mapped_scope
+            try:
+                mapped_scope(g("snmp_route_context"),g("snmp_route_vrf"))
+            except ValueError:
+                return self._dashboard(sess,flash="Enter both a valid SNMPv3 context and VRF label.")
+            clear.add("snmp_route_contexts")
+            fields.update(snmp_route_context=g("snmp_route_context"),snmp_route_vrf=g("snmp_route_vrf"))
+        saved_fields = self.manager.vault.merge_secret(name, fields, clear=clear)
         self.manager.db.audit(sess["username"], "vault_secret_save", name,
-                              ", ".join(sorted(fields.keys())))
+                              ", ".join(saved_fields))
         return self._redirect("/vault")
 
     def _do_vault_secret_delete(self, form, sess):
@@ -1495,6 +1672,8 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
         if not self.manager.vault_ready():
             return self._dashboard(sess, flash="Vault locked.")
         name = (form.get("name") or [""])[0]
+        if name.startswith(("cloud-monitor-","notification-webhook-")) and sess["role"]!="admin":
+            return self._send("Cloud credential administration requires admin",403,"text/plain")
         self.manager.vault.delete_secret(name)
         self.manager.db.audit(sess["username"], "vault_secret_delete", name, "")
         return self._redirect("/vault")
@@ -1562,11 +1741,16 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
                 fields.append(f'<label for="workspace_{area}">{label}</label>'
                               f'<select id="workspace_{area}" name="workspace_{area}">{options}</select>')
             options = []
-            links = {"device_templates": "/device-templates", "site_collectors": "/sites",
-                     "high_availability": "/ha-management"}
+            links = {"icmp_checks": "/?view=devices", "device_templates": "/device-templates", "site_collectors": "/sites", "site_snmp": "/sites",
+                     "high_availability": "/ha-management", "policy_inheritance": "/groups", "discovery_enrollment": "/discovery", "availability_reports": "/sensor-channels"}
             descriptions={
+                "icmp_checks":"ICMP reachability, delay and packet loss. Enable Ping on each device’s Monitoring tab; unassigned checks run here and assigned checks run on their site collector when Site collectors is also on.",
+                "availability_reports":"Estimated availability and coverage from linked retained central samples. Unknown is not credited as Up; seven-day detail and thirty-calendar-day estimated summaries.",
                 "device_templates":"Create new devices from reviewed setup snapshots; existing devices do not inherit changes.",
-                "site_collectors":"Read-only remote TCP/UDP and HTTP/TLS checks. Assigned checks pause when this feature is off.",
+                "policy_inheritance":"Explicit nested group/device central service cadence. Does not alter Site, Ping, credentials or global off.",
+                "discovery_enrollment":"Review exact literal IPv4 scope and exclusions before a bounded manual Ping discovery; requires ICMP Ping enabled. No automatic enrollment.",
+                "site_collectors":"Read-only remote TCP/UDP and HTTP/TLS checks, plus ICMP Ping when ICMP Ping is also enabled. Assigned checks pause when this feature is off.",
+                "site_snmp":"Opt-in site SNMP v2c/v3 collection with explicit assigned Vault credentials and HTTPS. Requires Site collectors. PostgreSQL source support requires uniform controller versions and the designated primary Vault authority; native qualification is deferred. Source candidate; not qualified for production.",
                 "high_availability":"Requires PostgreSQL Core and verified shared storage. Turning this on pauses scheduled work until ready; restart participating Web services."
             }
             for feature, label in optional_features.LABELS.items():
@@ -1603,6 +1787,8 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
 <div class=muted>Names are looked up in the background using this server's DNS resolver and cached; pages never wait for DNS.</div>
 <button>Save NetFlow settings</button></form></div>"""
             content += self._netflow_setup()
+            from .web_ipfix import settings_panel
+            content += settings_panel(self)
             history = getattr(getattr(self, "netflow", None), "history", None)
             if history is not None:
                 from .web_traffic import history_notice
@@ -1625,6 +1811,7 @@ class Console(WebOptionalMixin, WebWorkflowMixin, WebUxMixin, WebFeatureControls
 <div class="row"><div><label>SNMP trap receiver</label><label style="color:var(--text);font-weight:400"><input type=checkbox name=snmp_trap_enabled value=1 style="width:auto" {"checked" if s.get("snmp_trap_enabled") else ""}> enabled (restart required)</label></div>
 {field("snmp_trap_port","Trap UDP port","default 5162; forward udp/162 if required")}{field("snmp_trap_queue_size","Maximum queued SNMP traps")}{field("operational_event_dedup_seconds","Ignore repeated events within (s)")}</div>
 <div class="row">{field("operational_suppression_ttl_seconds","Related-alert suppression duration (s)")}{field("snmp_trap_repoll_debounce_seconds","Minimum time between trap-triggered polls (s)")}<div><label>Targeted re-poll</label><label style="color:var(--text);font-weight:400"><input type=checkbox name=snmp_trap_targeted_repoll value=1 style="width:auto" {"checked" if s.get("snmp_trap_targeted_repoll", True) else ""}> poll matched managed device after accepted trap</label></div></div>
+<div class="row">{field("interface_flap_window_seconds","Flap summary window (s)","0 = off; 60–3600")}{field("interface_flap_min_transitions","Flap transition count","2–64")}{field("interface_flap_notification_delay_seconds","Link notification quiet period (s)","0 = immediate; max 300; unsent recovered cycles only")}</div>
 <div class="row">{field("digest_interval","Compliance/drift digest interval (s)","0 = off; 86400 = daily; uses configured email")}</div>
 <h3>Alerts & scheduled reports</h3>
 <div class="row">{field("operational_alert_min_severity","Alert minimum severity","INFO / NOTICE / WARNING / MINOR / MAJOR / CRITICAL")}{field("operational_lifecycle_interval","Alert and report check interval (s)","0 = off; processes report schedules and notification retries")}</div>
@@ -1830,6 +2017,9 @@ The client secret is stored in the vault.</p>
         section = g("section") or "general"
         if section == "evidence":
             return self._save_evidence_settings(form, sess)
+        if section == "ipfix":
+            from .web_ipfix import save_policy
+            return save_policy(self, form, sess)
         valid_sections = {"general", "features", "snmp", "netflow", "monitoring", "email", "db"}
         if section not in valid_sections:
             section = "general"
@@ -1855,7 +2045,7 @@ The client secret is stored in the vault.</p>
                         "command_timeout", "bulk_workers"),
             "snmp": ("snmp_port", "snmp_poll_interval", "snmp_history_seconds", "network_intelligence_max_age_seconds"),
             "netflow": ("netflow_port", "netflow_max_flows"),
-            "monitoring": ("monitor_poll_interval", "monitor_workers", "monitor_check_deadline", "monitor_history_days", "syslog_port", "syslog_queue_size", "syslog_debounce_seconds", "snmp_trap_port", "snmp_trap_queue_size", "snmp_trap_repoll_debounce_seconds", "operational_event_dedup_seconds", "operational_suppression_ttl_seconds", "operational_lifecycle_interval", "operational_notification_max_attempts", "operational_notification_backoff_base_seconds", "operational_notification_backoff_max_seconds", "digest_interval", "telemetry_scheduler_interval", "diagnostic_maintenance_interval", "debug_bundle_keep", "case_export_retention_days", "protocol_trace_retention_days"),
+            "monitoring": ("monitor_poll_interval", "monitor_workers", "monitor_check_deadline", "monitor_history_days", "syslog_port", "syslog_queue_size", "syslog_debounce_seconds", "snmp_trap_port", "snmp_trap_queue_size", "snmp_trap_repoll_debounce_seconds", "operational_event_dedup_seconds", "operational_suppression_ttl_seconds", "interface_flap_window_seconds", "interface_flap_min_transitions", "interface_flap_notification_delay_seconds", "operational_lifecycle_interval", "operational_notification_max_attempts", "operational_notification_backoff_base_seconds", "operational_notification_backoff_max_seconds", "digest_interval", "telemetry_scheduler_interval", "diagnostic_maintenance_interval", "debug_bundle_keep", "case_export_retention_days", "protocol_trace_retention_days"),
             "email": ("smtp_port",),
         }.get(section, ())
         for key in int_keys:
@@ -1912,6 +2102,8 @@ The client secret is stored in the vault.</p>
             if section=="features":
                 try:
                     optional_features.publish(self.manager,s)
+                    if not optional_features.enabled(self.manager,"icmp_checks"):
+                        self.manager.ping.pause()
                 except Exception:
                     return invalid("Local preferences were saved, but the shared feature switches could not be updated. Restore the Core database connection and save Features again.")
         except ValueError as exc:
@@ -1928,13 +2120,29 @@ The client secret is stored in the vault.</p>
 
     def _interface_table(self, device):
         ifs = self.manager.inv.get_interfaces(device)
+        from .site_snmp_controller import current_topology_rows, current_interface_zero
+        from .web_channels import interface_link_policy_review
+        review = interface_link_policy_review(self.manager.channels.list(device=device, limit=500))
         if not ifs:
-            return ""
+            return review + ('<p>0 interfaces in the count-proven IF-MIB view.</p>' if current_interface_zero(self.manager,device) else '<p class="muted">No saved interface inventory.</p>')
+        current = {r['ifindex'] for r in current_topology_rows(self.manager,ifs,'interfaces')}
         rows = ""
         for i in ifs:
+            if i['ifindex'] not in current:
+                rows += (f'<tr><td class=muted>{html.escape(str(i["ifindex"]))}</td>'
+                         f'<td><b>{html.escape(i["descr"])}</b></td>'
+                         '<td colspan="6">Unknown · retained last observation (not current)</td></tr>')
+                continue
             errs = (i["in_errors"] or 0) + (i["out_errors"] or 0)
-            err_cell = (f'<span class="badge b-bad">{errs}</span>' if errs
-                        else '<span class=muted>0</span>')
+            state=i.get("counter_state") or {}
+            error_deltas=[state.get("deltas",{}).get(k) for k in ("in_errors","out_errors")]
+            recent=sum(v for v in error_deltas if v is not None)
+            err_cell=(f'<span class="badge b-chg">+{recent} since previous poll</span> · total {errs}'
+                      if recent else f'<span class=muted>{errs} total</span>')
+            counters=state.get("counters",{})
+            incoming=counters.get("in_octets",i["in_octets"])
+            outgoing=counters.get("out_octets",i["out_octets"])
+            octets=" / ".join("—" if v is None else f"{int(v):,}" for v in (incoming,outgoing))
             rows += (f'<tr><td class=muted>{html.escape(str(i["ifindex"]))}</td>'
                      f'<td><b>{html.escape(i["descr"])}</b></td>'
                      f'<td>{_oper_badge(i["oper"])}'
@@ -1942,15 +2150,15 @@ The client secret is stored in the vault.</p>
                      f'<td class=muted>{_fmt_speed(i["speed"])}</td>'
                      f'<td>{_fmt_bps(i["in_bps"])}</td>'
                      f'<td>{_fmt_bps(i["out_bps"])}</td>'
-                     f'<td class=muted>{i["in_octets"]:,} / {i["out_octets"]:,}</td>'
+                     f'<td class=muted>{octets}</td>'
                      f'<td>{err_cell}</td></tr>')
-        return (f'<table><tr><th>#</th><th>Interface</th><th>Status</th><th>Speed</th>'
-                f'<th>In rate</th><th>Out rate</th><th>In/Out octets</th><th>Errors</th></tr>'
+        return (review+self._interface_channel_panel(device)+f'<table><tr><th>#</th><th>Interface</th><th>Status</th><th>Speed</th>'
+                f'<th>In rate</th><th>Out rate</th><th>In/Out octets</th><th>Total errors</th></tr>'
                 f'{rows}</table>'
                 f'<p class="muted" style="margin-top:6px">Rates are computed between the last '
                 f'two polls. If the background poller is on (Settings \u2192 SNMP poll interval) '
                 f'this table refreshes on every poll \u2014 reload the page to see the latest '
-                f'numbers; the live graph above updates on its own. Counters are 32-bit ifTable values.</p>')
+                f'numbers; the live graph above updates on its own. High-capacity counters are preferred; uncertain rate intervals remain blank. Errors below are cumulative totals; alerts use newly observed errors.</p>')
 
     def _snmp_walk_panel(self, device, q):
         requested = bool((q.get("walk") or [""])[0].strip())
@@ -2043,6 +2251,8 @@ The client secret is stored in the vault.</p>
                             f'<button>Poll now</button></form>')
             facts_tbl = ""
             if fx:
+                from .monitor_diagnostics import snmp_public_error
+                error_text=snmp_public_error(fx)
                 raw_oid = (fx.get("sysobjectid") or "").strip()
                 oid_map = m.mibindex.resolve_detail(raw_oid) if raw_oid else None
                 model = ""
@@ -2052,7 +2262,7 @@ The client secret is stored in the vault.</p>
                              + (f' <span class="muted">MIB: {html.escape(oid_map["source"])}</span>'
                                 if oid_map["source"] else ' <span class="muted">Unmapped</span>'))
                 facts_tbl = (f'<table>'
-                             f'<tr><th>Reachability</th><td>{snmp_availability(fx, m.settings)}</td>'
+                             f'<tr><th>Reachability</th><td>{snmp_availability(fx, m.settings, manager=m, device=device)}</td>'
                              f'<th>sysName</th><td>{html.escape(fx.get("sysname",""))}</td></tr>'
                              f'<tr><th>Uptime</th><td>{html.escape(fx.get("uptime",""))}</td>'
                              f'<th>Polled</th><td>{_fmt_ts(fx.get("last_polled"))}</td></tr>'
@@ -2060,13 +2270,52 @@ The client secret is stored in the vault.</p>
                              f'<tr><th>sysObjectID</th><td colspan=3>{model or "—"}</td></tr>'
                              f'<tr><th>Contact</th><td>{html.escape(fx.get("contact","")) or "—"}</td>'
                              f'<th>Location</th><td>{html.escape(fx.get("location","")) or "—"}</td></tr>'
-                             f'<tr><th>Last error</th><td colspan=3>{html.escape(fx.get("error", "")) or "—"}</td></tr>'
+                             f'<tr><th>Last error</th><td colspan=3>{html.escape(error_text) or "—"}</td></tr>'
                              f'</table>')
             iftbl = self._interface_table(device) or '<p class="muted">No interface data yet \u2014 poll the device.</p>'
+            if getattr(m.db,"dialect",None)=="sqlite":
+                raw=m.db.latest_monitor_results(device,[("snmp_raw","interfaces")]).get(("snmp_raw","interfaces"))
+                if raw and raw.get("history_paused"):
+                    iftbl=(f'<p class="warn">Interface rate history paused since {_fmt_ts(raw["gap_start"])}; '
+                           f'{int(raw["gap_skipped"])} rate rows skipped. Current interface results are retained.</p>'+iftbl)
+                gaps=m.db.recent_monitor_history_gaps(device,"snmp_raw","interfaces")
+                if gaps:
+                    iftbl += '<details><summary>Recent interface rate history gaps</summary><ul>'+''.join(
+                        f'<li>{_fmt_ts(g["start_ts"])} – {_fmt_ts(g["end_ts"])}: {int(g["skipped"])} rate rows skipped</li>' for g in gaps)+'</ul></details>'
             graph = self._live_graph(device) if dev.get("snmp_version") else ""
             walk_panel = self._snmp_walk_panel(device, q) if dev.get("snmp_version") else ""
             profile_panel = self._vendor_profile_section(device, q) if dev.get("snmp_version") else ""
             vendor_panel = self._vendor_mib_section(device) if dev.get("snmp_version") else ""
+            if getattr(m.db,"dialect","sqlite")=="sqlite":
+                raw=m.db.latest_monitor_results(device,[("snmp_raw",key) for key in ("network_tables","lldp","cdp")])
+                lines=[]
+                for key,label in (("network_tables","IP Neighbor / FDB"),("lldp","LLDP"),("cdp","CDP")):
+                    item=raw.get(("snmp_raw",key))
+                    if not item:
+                        continue
+                    quality="Positive observation; completeness not proven" if item["quality"]=="valid" else "Inconclusive; prior rows retained where no rows were returned"
+                    lines.append(f'<li>{label}: {quality} · {_fmt_ts(item["ts"])}</li>')
+                if lines:
+                    vendor_panel+='<div class="panel"><h2>Network evidence collection</h2><ul>'+''.join(lines)+'</ul><p class="muted">Legacy discovery does not prove absence. Per-row observation times are not refreshed by an empty collection.</p></div>'
+                from .monitor_persistence import projection_scope
+                from .history_policy import history_since
+                projection_gaps=m.db.conn.execute("SELECT * FROM monitor_projection_history_gaps WHERE scope IN (?,?) AND (end_ts IS NULL OR end_ts>=?) ORDER BY (end_ts IS NULL) DESC,start_ts DESC LIMIT 8",
+                    (projection_scope(m,device),projection_scope(m,""),history_since())).fetchall()
+                if projection_gaps:
+                    vendor_panel+='<div class="panel"><h2>Derived monitoring history gaps</h2><ul>'+''.join(
+                        f'<li>{"Global" if not g["device"] else "Device"}: {_fmt_ts(g["start_ts"])} – {"still paused" if g["end_ts"] is None else _fmt_ts(g["end_ts"])}: {int(g["scalar_skipped"])} scalar and {int(g["channel_skipped"])} Channel rows skipped</li>'
+                        for g in projection_gaps)+'</ul><p class="muted">Actual omitted detail rows; not SLA coverage or a reconstructed sample history.</p></div>'
+
+                receipt_overflow=m.db.conn.execute("SELECT * FROM monitor_receipt_overflow WHERE id=1").fetchone()
+                if receipt_overflow:
+                    vendor_panel+=(f'<div class="panel"><h2>Compact replay detail capacity exceeded</h2><p class="warn">Controller-wide omitted compact receipts: {int(receipt_overflow["omitted"])}. Latest exact identities retained; superseded omitted identities refuse stale replay rather than claim a historical receipt. Not an availability observation.</p></div>')
+                overflow=m.db.conn.execute("SELECT * FROM monitor_projection_gap_overflow WHERE id=1").fetchone()
+                if overflow:
+                    vendor_panel += (f'<div class="panel"><h2>Derived history gap capacity exceeded</h2>'
+                        f'<p class="warn">Controller-wide omitted detail: {int(overflow["scalar_skipped"])} scalar and '
+                        f'{int(overflow["channel_skipped"])} Channel rows between {_fmt_ts(overflow["first_ts"])} and {_fmt_ts(overflow["last_ts"])}. '
+                        'Exact device intervals unavailable; this is not continuous downtime or per-device coverage.</p></div>')
+
             health = render_snmp_health_summary(self, device, dev, fx)
             inner = (f'<div class="panel"><h2>{html.escape(device)} \u00b7 SNMP '
                      f'<a class="btn ghost" href="/snmp" style="float:right;padding:4px 12px">All devices</a></h2>'
@@ -2087,11 +2336,21 @@ The client secret is stored in the vault.</p>
         rows = ""
         for d in snmp_devs:
             fx = facts.get(d["name"], {})
-            state = snmp_availability(fx, m.settings)
+            state = snmp_availability(fx, m.settings, manager=m, device=d["name"])
             tone = {"up": "b-ok", "unreachable": "b-bad"}.get(state, "b-dim")
             reach = f'<span class="badge {tone}">{state}</span>'
             up, tot = counts.get(d["name"], (0, 0))
             ifcell = (f'{up}/{tot} up' if tot else '<span class=muted>\u2014</span>')
+            from .site_snmp_controller import ownership, marker, current_topology_rows, current_interface_zero
+            if ownership(m,d['name']) or marker(m,d['name'],'interfaces'):
+                saved = m.inv.get_interfaces(d['name'])
+                current = current_topology_rows(m,saved,'interfaces')
+                ifcell = f'{sum(r["oper"]=="up" for r in current)}/{len(current)} observed up'
+                if len(saved) > len(current):
+                    ifcell += f' · {len(saved)-len(current)} retained Unknown'
+                if not current:
+                    ifcell = ('0 in count-proven IF-MIB view' if current_interface_zero(m,d['name'])
+                              else 'Unknown (no current interface evidence)')
             model = (fx.get("sysdescr", "") or "")[:46]
             poll_btn = ""
             if _can(sess["role"], "collect"):
@@ -2429,7 +2688,7 @@ The client secret is stored in the vault.</p>
         return saved_endpoint_checks(self, dev, getattr(self, "_viewing_sess", None))
 
     def _arp_section(self, dev):
-        entries = self.manager.db.get_arp(dev["name"])
+        entries = self.manager.current_arp(dev["name"])
         rows = "".join(
             f'<tr><td>{html.escape(e.get("ip", ""))}</td>'
             f'<td><code>{html.escape(e.get("mac", ""))}</code></td>'
@@ -2440,7 +2699,7 @@ The client secret is stored in the vault.</p>
                  f'<th>Interface index</th><th>Collected</th></tr>{rows}</table>' if rows else
                  '<p class="muted">No ARP entries collected yet.</p>')
         return (f'<div class="panel"><h2>ARP table · {len(entries)} entries</h2>'
-                f'<p class="muted">Auto-collected from IP-MIB during SNMP polling.</p>{table}</div>')
+                f'<p class="muted">Auto-collected from IP-MIB during SNMP polling. Current observations only; positive-only Site coverage does not establish total inventory or absence.</p>{table}</div>')
 
     def _vendor_profile_admin_section(self, sess):
         return render_vendor_profile_admin(self, sess)
@@ -2503,20 +2762,23 @@ The client secret is stored in the vault.</p>
     def _vendor_mib_section(self, device):
         values = self.manager.db.get_mib_values(device)
         status = self.manager.db.get_mib_poll_status(device) or {}
+        from .site_snmp_controller import vendor_current_rows
+        current_oids={r['oid'] for r in vendor_current_rows(self.manager,device,values)}
         rows = "".join(
-            f'<tr><td>{html.escape(v.get("mib_source", "") or "Uploaded MIB")}</td>'
+            f'<tr><td>{html.escape(v.get("mib_source", "") or "Uploaded MIB")}</td>' 
             f'<td><b>{html.escape(v.get("name", ""))}</b></td>'
             f'<td class="muted"><code>{html.escape(v.get("oid", ""))}</code></td>'
             f'<td>{html.escape(str(v.get("value", ""))[:300])}</td>'
-            f'<td class="muted">{_fmt_ts(v.get("ts"))}</td></tr>'
+            f'<td class="muted">{_fmt_ts(v.get("ts"))}</td><td>{"Source-valid" if v["oid"] in current_oids else "Retained / Unknown"}</td></tr>'
             for v in values)
-        error = status.get("error", "")
+        from .monitor_diagnostics import vendor_public_error
+        error = vendor_public_error(status.get("error", ""))
         error_html = (f'<p class="err">Some vendor roots failed: {html.escape(error)}</p>' if error else "")
         summary = (f'{len(values)} raw value(s) from {status.get("roots", 0)} vendor collection group(s)'
                    + (f' · last collection {_fmt_ts(status.get("ts"))}' if status else ''))
         if rows:
             detail = (f'<details><summary>Show {len(values)} raw vendor MIB values</summary>'
-                      f'<table style="margin-top:10px"><tr><th>Source MIB</th><th>Name</th><th>Raw OID</th><th>Value</th><th>Collected</th></tr>'
+                      f'<table style="margin-top:10px"><tr><th>Source MIB</th><th>Name</th><th>Raw OID</th><th>Value</th><th>Collected</th><th>Source evidence</th></tr>'
                       f'{rows}</table></details>')
         elif status.get("roots", 0):
             detail = ('<p class="muted">Matching MIB trees exist, but the device returned no values. '
@@ -2557,7 +2819,11 @@ The client secret is stored in the vault.</p>
             return self._send("no config", 404, "text/plain")
         self._send(text, ctype="text/plain; charset=utf-8")
 
-    def _groups_page(self, sess, flash=None):
+    def _hierarchy_review_page(self, query, sess):
+        from .web_hierarchy_review import page
+        return page(self, query, sess)
+
+    def _groups_page(self, sess, flash=None, policy_preview=None, channel_preview=None, channel_batch=None, channel_restore=None):
         m = self.manager
         groups = m.inv.groups()
         all_devs = [d["name"] for d in m.inv.all()]
@@ -2568,10 +2834,17 @@ The client secret is stored in the vault.</p>
                 del_btn = (f'<form method=post action="/group-delete" style="display:inline">'
                            f'{self._csrf_field()}<input type=hidden name=name value="{html.escape(g["name"])}">'
                            f'<button class=ghost style="padding:3px 10px">delete</button></form>')
-            rows += (f'<tr><td><b>{html.escape(g["name"])}</b><br>'
+            report_link = ''
+            if optional_features.enabled(m,"availability_reports"):
+                url='/groups?'+urllib.parse.urlencode({'availability_group':g['name'],'days':30})
+                report_link=f'<a href="{html.escape(url)}">Availability overview</a> '
+            if workspaces.enabled(m.settings,'alerts'):
+                url='/notification-pause?'+urllib.parse.urlencode({'scope':'group','target':g['name']})
+                report_link+=f'<a href="{html.escape(url,quote=True)}">Notification-only pause</a> '
+            rows += (f'<tr><td><b>{html.escape(g["name"])}</b><br>' 
                      f'<span class=muted>{html.escape(g["description"])}</span></td>'
                      f'<td>{html.escape(", ".join(g["members"]) or "\u2014")}</td>'
-                     f'<td class=right>{del_btn}</td></tr>')
+                     f'<td class=right>{report_link}{del_btn}</td></tr>')
         create = ""
         if _can(sess["role"], "manage_devices"):
             checks = "".join(
@@ -2587,7 +2860,124 @@ The client secret is stored in the vault.</p>
                       f'<button>Save group</button></form></div>')
         inner = (f'<div class="panel"><table><tr><th>Group</th><th>Members</th><th></th></tr>'
                  f'{rows or "<tr><td colspan=3 class=muted>no groups</td></tr>"}</table></div>{create}')
+        from .web_group_view import ordinary_unassigned, policy_tree
+        inner += '<div class="panel">' + ordinary_unassigned(groups, all_devs) + '</div>'
+        if sess["role"] == "admin" and optional_features.enabled(m, "site_collectors"):
+            inner += '<p><a href="/sites">Site assignments (separate roster)</a></p>'
+        if optional_features.enabled(m, "policy_inheritance"):
+            from .monitor_inheritance import effective_map, latest_revision
+            try:
+                effective = effective_map(m, include_link=True)
+                inner += '<div class=panel><h2>Explicit central Service interval and Link quiet period inheritance</h2><p>Only the selected policy parent applies. Ordinary group membership and Site/Ping authority are unchanged. Blank interval inherits; global off stays off.</p>'
+                inner += '<table><tr><th>Device</th><th>Effective seconds</th><th>Source</th><th>Link quiet period (seconds)</th><th>Link policy source</th></tr>' + ''.join(
+                    f'<tr><td>{html.escape(d)}</td><td>{v["seconds"]}</td><td>{html.escape(v["source"])}</td><td>{v["link"]["seconds"]}</td><td>{html.escape(v["link"]["source"])}</td></tr>' for d,v in sorted(effective.items())) + '</table>'
+                inner += '<h3>Configured policy parents</h3><table><tr><th>Scope</th><th>Target</th><th>Parent</th><th>Interval</th><th>Link quiet period</th></tr>'
+                group_records = m.db.conn.execute("SELECT * FROM monitor_group_policies ORDER BY name").fetchall()
+                device_records = m.db.conn.execute("SELECT * FROM monitor_device_policies ORDER BY device").fetchall()
+                for records,kind,key,parent in ((group_records,"Group","name","parent_name"),(device_records,"Device","device","group_name")):
+                    for record in records:
+                        inner += '<tr>'+''.join('<td>'+html.escape(str(v))+'</td>' for v in (kind,record[key],record[parent] or 'None',record['interval_seconds'] or 'Inherit',record['link_delay_seconds'] if record['link_delay_seconds'] is not None else 'Inherit'))+'</tr>'
+                inner += '</table>' + policy_tree(groups, all_devs, group_records, device_records)
+                if _can(sess["role"], "settings"):
+                    inner += '<h3>Hierarchy source and retained revision review</h3>'
+                    for kind,names in (("group",[g["name"] for g in groups]),("device",all_devs)):
+                        opts = ''.join(f'<option value="{html.escape(n,quote=True)}">{html.escape(n)}</option>' for n in names)
+                        inner += f'<form method=get action="/groups"><input type=hidden name=policy_review value="{kind}"><label>Review {kind} policy source and history</label><select name=policy_target>{opts}</select><button>Review saved hierarchy</button></form>'
+                    parents = '<option value="">No parent</option>' + ''.join(f'<option value="{html.escape(g["name"])}">{html.escape(g["name"])}</option>' for g in groups)
+                    for kind,names in (("group",[g["name"] for g in groups]),("device",all_devs)):
+                        opts = ''.join(f'<option value="{html.escape(n)}">{html.escape(n)}</option>' for n in names)
+                        inner += (f'<form method=post action="/monitor-inheritance">{self._csrf_field()}<input type=hidden name=kind value="{kind}">'
+                                  f'<label>{kind.title()}</label><select name=name>{opts}</select><label>Policy parent group</label><select name=parent>{parents}</select>'
+                                  '<label>Interval seconds (blank inherits)</label><input type=number min=10 max=86400 name=seconds>'
+                                  '<label>Link quiet period (blank inherits; 0 immediate)</label><input type=number min=0 max=300 name=link_delay>'
+                                  '<button name=action value=preview>Preview policy edit</button><p>For a selective edit, select only fields to change:</p>'
+                                  '<label><input type=checkbox name=change_field value=parent>Parent</label>'
+                                  '<label><input type=checkbox name=change_field value=seconds>Interval</label>'
+                                  '<label><input type=checkbox name=change_field value=link_delay>Link quiet period</label>'
+                                  '<button name=action value=preview-selected>Preview selected fields</button></form>')
+                    inner += (f'<h3>Reviewed typed Service Channel policy rollout</h3><p>Copy primary and limits from an existing Service Sensor to matching existing Sensors in the selected central hierarchy. This is a snapshot, not automatic inheritance. Units and definitions must match.</p><form method=post action="/monitor-inheritance">{self._csrf_field()}'
+                              f'<label>Policy group</label><select name=name>{parents}</select><label>Source Sensor UUID (from Sensor Channels)</label><input name=source_id required maxlength=32><button name=action value=channel-preview>Preview Channel rollout</button></form>')
+                    if channel_preview:
+                        import secrets
+                        token=secrets.token_urlsafe(24)
+                        sess['channel_rollout_preview']={'token':token,'created':time.time(),'preview':channel_preview}
+                        inner += '<h3>Review exact Channel rollout</h3><p>'+html.escape(str({k:channel_preview[k] for k in ('sensor_type','resource','primary','limits','definitions')}))+'</p><table><tr><th>Device</th><th>Prior policy</th></tr>'
+                        inner += ''.join('<tr><td>'+html.escape(t['device'])+'</td><td>'+html.escape(str({'primary':t['primary'],'limits':t['limits']}))+'</td></tr>' for t in channel_preview['targets'])+'</table>'
+                        inner += '<p>Skipped: '+html.escape(str(channel_preview['skipped']))+'</p>'
+                        inner += f'<form method=post action="/monitor-inheritance">{self._csrf_field()}<input type=hidden name=token value="{token}"><button name=action value=channel-apply>Apply reviewed Channel rollout</button></form>'
+                    from .web_local_channel_batches import panel as batch_panel
+                    try:
+                        inner += batch_panel(self,sess,selected=channel_batch,preview=channel_restore)
+                    except (ValueError, RuntimeError):
+                        inner += '<p>Local Channel batch history unavailable; verified recovery required.</p>'
+                    latest = latest_revision(m)
+                    if latest:
+                        inner += (f'<h3>Restore latest reviewed policy change</h3><p>Target: {html.escape(latest["target"])}. Only available while the exact post-change policy and inventory remain current.</p>'
+                                  f'<form method=post action="/monitor-inheritance">{self._csrf_field()}<input type=hidden name=revision value="{latest["id"]}"><button name=action value=restore-preview>Preview policy restore</button></form>')
+                    if policy_preview:
+                        import secrets
+                        token=secrets.token_urlsafe(24)
+                        sess["monitor_inheritance_preview"]={"token":token,"preview":policy_preview,"created":time.time()}
+                        inner += '<h3>Review policy edit</h3><p>' + html.escape(str({k:policy_preview[k] for k in ("kind","name","parent","seconds","link_delay")})) + '</p><table><tr><th>Device</th><th>Before</th><th>After</th></tr>' + ''.join(
+                            f'<tr><td>{html.escape(x["device"])}</td><td>{html.escape(str(x["before"]))}</td><td>{html.escape(str(x["after"]))}</td></tr>' for x in policy_preview['changes']) + '</table>'
+                        inner += '<h3>Link quiet period changes</h3><table><tr><th>Device</th><th>Before</th><th>After</th></tr>' + ''.join(f'<tr><td>{html.escape(x["device"])}</td><td>{html.escape(str(x["before"]))}</td><td>{html.escape(str(x["after"]))}</td></tr>' for x in policy_preview['link_changes']) + '</table>'
+                        inner += f'<form method=post action="/monitor-inheritance">{self._csrf_field()}<input type=hidden name=token value="{token}"><button name=action value=apply>Apply reviewed policy</button></form>'
+                inner += '</div>'
+            except ValueError as exc:
+                inner += '<div class=panel>Inheritance unavailable: '+html.escape(str(exc))+'</div>'
         self._send(self._page("Groups", inner, sess, flash=flash))
+
+    def _do_monitor_inheritance(self, form, sess):
+        if not _can(sess["role"], "settings"):
+            return self._send("Not permitted",403,"text/plain")
+        import secrets
+        from . import monitor_inheritance as policy
+        def g(key):
+            return (form.get(key) or [""])[0].strip()
+        try:
+            if g("action")=="channel-preview":
+                return self._groups_page(sess,channel_preview=policy.preview_channel_rollout(self.manager,g("name"),g("source_id")))
+            if g("action")=="channel-apply":
+                pending=sess.pop('channel_rollout_preview',None)
+                if not pending or not 0 <= time.time()-pending['created'] <= 600 or not secrets.compare_digest(pending['token'],g('token')):
+                    raise ValueError('Preview the Channel rollout again before applying.')
+                count=policy.apply_channel_rollout(self.manager,pending['preview'],sess['username'])
+                return self._groups_page(sess,flash=f'Reviewed Channel rollout applied to {count} Sensors.')
+            if g("action") in ("channel-history", "channel-restore-preview", "channel-restore-apply"):
+                from . import local_channel_batches as batches
+                if g("action")=="channel-history":
+                    return self._groups_page(sess,channel_batch=batches.history(self.manager,sess['username'],g('batch_id')))
+                if g("action")=="channel-restore-preview":
+                    sess.pop('channel_batch_restore_preview',None)
+                    return self._groups_page(sess,channel_restore=batches.preview_restore(self.manager,sess['username'],g('batch_id')))
+                pending=sess.pop('channel_batch_restore_preview',None)
+                if not pending or not 0 <= time.time()-pending['created'] <= 600 or not secrets.compare_digest(pending['token'],g('token')):
+                    raise ValueError('Preview the Channel batch restore again before confirming.')
+                count=batches.restore(self.manager,sess['username'],pending['preview'])
+                return self._groups_page(sess,flash=f'Reviewed Channel batch restored for {count} Sensors.')
+            if g("action")=="preview":
+                seconds=int(g("seconds")) if g("seconds") else None
+                args = {"link_delay":int(g("link_delay")) if g("link_delay") else None} if "link_delay" in form else {}
+                result=policy.preview(self.manager,g("kind"),g("name"),g("parent"),seconds,**args)
+                return self._groups_page(sess,policy_preview=result)
+            if g("action")=="preview-selected":
+                selected=form.get("change_field",[])
+                if not selected or set(selected)-{"parent","seconds","link_delay"}:
+                    raise ValueError("Select at least one supported policy field.")
+                fields={k:(g(k) if k=="parent" else int(g(k)) if g(k) else None) for k in selected}
+                return self._groups_page(sess,policy_preview=policy.preview_fields(self.manager,g("kind"),g("name"),fields))
+            if g("action")=="restore-preview":
+                result=policy.preview_restore(self.manager,int(g("revision")))
+                return self._groups_page(sess,policy_preview=result)
+            if g("action")!="apply":
+                raise ValueError("Unknown inheritance action.")
+            pending=sess.pop("monitor_inheritance_preview",None)
+            if not pending or time.time()-pending["created"]>600 or not secrets.compare_digest(pending["token"],g("token")):
+                raise ValueError("Preview the policy again before applying.")
+            policy.apply(self.manager,pending["preview"],sess["username"])
+            return self._groups_page(sess,flash="Reviewed interval policy applied.")
+        except ValueError as exc:
+            return self._groups_page(sess,flash=str(exc))
 
     def _do_group_save(self, form, sess):
         if not _can(sess["role"], "manage_devices"):
@@ -2597,16 +2987,24 @@ The client secret is stored in the vault.</p>
             return self._groups_page(sess, flash="Group name required.")
         desc = (form.get("description") or [""])[0]
         members = form.get("members") or []
-        self.manager.inv.add_group(name, desc)
-        self.manager.inv.set_group_members(name, members)
-        self.manager.db.audit(sess["username"], "group_save", name, f"{len(members)} members")
+        from .site_snmp_controller import write_transaction
+        try:
+            with write_transaction(self.manager.db.conn):
+                self.manager.inv.add_group(name, desc)
+                self.manager.inv.set_group_members(name, members)
+                self.manager.db.audit(sess["username"], "group_save", name, f"{len(members)} members")
+        except ValueError as exc:
+            return self._groups_page(sess,flash=str(exc))
         return self._groups_page(sess, flash=f"Group '{name}' saved with {len(members)} members.")
 
     def _do_group_delete(self, form, sess):
         if not _can(sess["role"], "manage_devices"):
             return self._groups_page(sess, flash="Not permitted.")
         name = (form.get("name") or [""])[0]
-        self.manager.inv.delete_group(name)
+        try:
+            self.manager.inv.delete_group(name)
+        except ValueError as exc:
+            return self._groups_page(sess,flash=str(exc))
         self.manager.db.audit(sess["username"], "group_delete", name, "")
         return self._groups_page(sess, flash=f"Group '{name}' deleted.")
 
@@ -2839,7 +3237,235 @@ The client secret is stored in the vault.</p>
             return self._requests_page(sess, flash=f"Execute failed: {e}")
         return self._redirect(f"/request?id={rid}")
 
-    def _alerts_page(self, q, sess, flash=None):
+    def _notification_policy_page(self,q,sess):
+        """Preview and explicitly delegated policy editing; no delivery side effect."""
+        if not _can(sess["role"],"settings"):
+            return self._send("Forbidden",403,"text/plain")
+        if not workspaces.visible(self.manager,"alerts"):
+            return self._workspace_off("alerts",sess)
+        from . import notification_policy as policy, notification_receipts as receipts
+        headers=[("Cache-Control","no-store")]
+        body='<div class=panel><h2>Notification policy preview</h2><p>Preview does not send mail or change policy. Editing requires explicit OS delegation.</p><form method=get action="/notification-policy"><label>Existing alert ID</label><input type=number name=id min=1 max=2147483647 required><button>Preview effective policy</button></form></div>'
+        body+='<div class=panel><h2>HTTPS companion delivery and email actions</h2><p>Companion delivery follows confirmed tracked SMTP. Explicit OS independent HTTPS routing uses a fixed alias or reviewed scope-inherited route plan without SMTP. No automatic replay of UNKNOWN.</p><form method=post action="/notification-policy">'+self._csrf_field()+'<label>Delivery ID</label><input type=number name=delivery min=1 max=2147483647 required><button name=action value=revoke_email_actions>Revoke unused email actions</button></form></div>'
+        if getattr(self.manager.db.conn,'dialect','sqlite')=='sqlite':
+            delivery_id=(q.get('delivery') or [''])[0]
+            if delivery_id.isascii() and delivery_id.isdigit() and len(delivery_id)<=10:
+                records=self.manager.db.conn.execute('SELECT alias,kind,state,attempts FROM notification_https_deliveries WHERE delivery_id=? ORDER BY alias LIMIT 3',(int(delivery_id),)).fetchall()
+                attempts=self.manager.db.conn.execute('SELECT alias,attempt,state,status,completed_ts FROM notification_https_attempts WHERE delivery_id=? ORDER BY alias,attempt LIMIT 9',(int(delivery_id),)).fetchall()
+                independent=self.manager.db.conn.execute('SELECT alias,config_proof FROM notification_https_independent WHERE delivery_id=?',(int(delivery_id),)).fetchone()
+                body+='<div class=panel><h3>HTTPS submission history</h3><pre>'+html.escape(json.dumps({'independent_route':dict(independent) if independent else None,'deliveries':[dict(r) for r in records],'attempts':[dict(r) for r in attempts]},indent=2))+'</pre><p>Acceptance is endpoint response, not downstream channel delivery.</p></div>'
+                from . import notification_reconciliation as reconciliation
+                body+=reconciliation.https_render(self.manager.db.conn,int(delivery_id),independent,attempts,self._csrf_field())
+        body+='<div class=panel><h2>Recipient submission history</h2><form method=get action="/notification-policy"><label>Delivery ID</label><input type=number name=delivery min=1 max=2147483647 required><button>View recipients</button></form><p>Accepted means submission server accepted the message, not mailbox delivery.</p></div>'
+        delivery=(q.get("delivery") or [""])[0]
+        if delivery:
+            if not delivery.isascii() or not delivery.isdigit() or len(delivery)>10 or not 1<=int(delivery)<=2147483647:
+                return self._send("Invalid delivery ID",400,"text/plain",headers=headers)
+            from . import notification_reconciliation as reconciliation
+            body+=reconciliation.render_legacy(self.manager.db.conn,int(delivery))
+            rows=receipts.records(self.manager.db.conn,int(delivery))
+            body+='<div class=panel><table><tr><th>Recipient</th><th>Submission state</th><th>Attempts</th><th>SMTP code</th></tr>'+''.join(
+                f'<tr><td>{html.escape(r["recipient"])}</td><td>{html.escape(r["state"])}</td><td>{r["attempts"]}</td><td>{r["smtp_code"] if r["smtp_code"] is not None else "—"}</td></tr>' for r in rows[:32])+'</table>'+('' if rows else '<p>No individual receipt evidence.</p>')+'</div>'
+            if rows:
+                attempts=self.manager.db.conn.execute("SELECT * FROM notification_recipient_attempts WHERE delivery_id=? ORDER BY attempt DESC,recipient LIMIT 65",(int(delivery),)).fetchall()
+                body+='<div class=panel><h3>Most recent submission attempts (64)</h3><table><tr><th>Recipient</th><th>Attempt</th><th>Admitted</th><th>Completed</th><th>Outcome</th><th>SMTP code</th></tr>'+''.join(
+                    f'<tr><td>{html.escape(r["recipient"])}</td><td>{r["attempt"]}</td><td>{_fmt_ts(r["admitted_ts"])}</td><td>{_fmt_ts(r["completed_ts"]) if r["completed_ts"] is not None else "Unknown"}</td><td>{html.escape(r["state"])}</td><td>{r["smtp_code"] if r["smtp_code"] is not None else "—"}</td></tr>' for r in attempts[:64])+'</table>'+('<p>Older attempts retained; display truncated.</p>' if len(attempts)>64 else '')+'</div>'
+
+                from . import notification_reconciliation as reconciliation
+                body+=reconciliation.render(self.manager.db.conn,int(delivery),attempts,self._csrf_field())
+
+        try:
+            config=policy.read(self.manager.settings,self.manager.db.conn)
+            if policy.web_enabled() and getattr(self.manager.db.conn,"dialect","sqlite")=="sqlite":
+                raw,revision=policy._authority(self.manager.settings,self.manager.db.conn)
+                body+=('<div class=panel><h2>Review and edit notification policy</h2>'
+                    '<p>OS administrator has delegated policy editing. SMTP allow-list remains authoritative. No mail is sent by this form.</p>'
+                    f'<p>Current authority: {html.escape(revision)}</p><form method=post action="/notification-policy">{self._csrf_field()}'
+                    f'<label>Policy JSON</label><textarea name=policy rows=18 maxlength=16384 required>{html.escape(json.dumps(json.loads(raw),indent=2,ensure_ascii=True))}</textarea>'
+                    '<button name=action value=review>Review policy</button></form></div>')
+                from . import notification_rotation_web as rotation_web
+                body+=rotation_web.editor(self.manager,raw,revision,self._csrf_field())
+                from . import notification_escalation_web
+                body+=notification_escalation_web.editor(self.manager,raw,revision,self._csrf_field())
+                from . import notification_schedule_web
+                body+=notification_schedule_web.editor(self.manager,raw,revision,self._csrf_field())
+                entries=json.loads(raw).get('scope_overrides',[])
+                if entries:
+                    options=''.join(f'<option value="{i}">'+html.escape(entry['scope']+' / '+entry['target'])+'</option>' for i,entry in enumerate(entries))
+                    body+='<div class=panel><h3>Edit an existing scoped rotation or escalation</h3><form method=get action="/notification-policy"><select name=scope_index>'+options+'</select><button>Open scoped editors</button></form></div>'
+                    index=(q.get('scope_index') or [''])[0]
+                    if index.isascii() and index.isdigit() and len(index)<=2 and int(index)<len(entries):
+                        body+=rotation_web.editor(self.manager,raw,revision,self._csrf_field(),int(index))
+                        body+=notification_escalation_web.editor(self.manager,raw,revision,self._csrf_field(),int(index))
+                revisions=self.manager.db.conn.execute("SELECT revision,actor,created_ts,body_digest FROM notification_policy_revisions ORDER BY revision DESC LIMIT 20").fetchall()
+                retained_count=self.manager.db.conn.execute("SELECT COUNT(*) AS n FROM notification_policy_revisions").fetchone()["n"]
+                body+=f'<p>Retained policy revisions: {retained_count}. Keep the latest 128 and older referenced revisions. Cleanup is bounded and refused if historical references cannot be established.</p>'
+                body+='<div class=panel><h2>Recent policy revisions</h2><table><tr><th>Revision</th><th>Actor</th><th>Saved</th><th>Digest</th></tr>'+''.join(f'<tr><td>{r["revision"]}</td><td>{html.escape(r["actor"])}</td><td>{_fmt_ts(r["created_ts"])}</td><td>{html.escape(r["body_digest"])}</td></tr>' for r in revisions)+'</table></div>' 
+            if config is None:
+                body+='<p>Optional policy is off; legacy routing remains active.</p>' 
+            elif getattr(self.manager.db.conn,"dialect","sqlite")!="sqlite":
+                body+='<p>Optional policy unsupported on this database; delivery deferred.</p>'
+            else:
+                body+=f'<p>Timezone: {html.escape(config["timezone"])}; weekly shifts: {len(config["shifts"])}; holiday overrides: {len(config["holidays"])}; scoped overrides: {len(config["scoped"])}.</p>'
+                raw=(q.get("id") or [""])[0]
+                if raw:
+                    if not raw.isascii() or not raw.isdigit() or len(raw)>10 or not 1<=int(raw)<=2147483647:
+                        return self._send("Invalid alert ID",400,"text/plain",headers=headers)
+                    alert=self.manager.alert_lifecycle.get(int(raw))
+                    if not alert:
+                        return self._send("Alert not found",404,"text/plain",headers=headers)
+                    effective=policy.effective(self.manager,config,alert)
+                    now=time.time()
+                    recipients,label=policy.route(effective,"ALERT_OPEN",now)
+                    sources=effective.get("scope_sources",{})
+                    bindings=policy.bindings_for_alert(self.manager,alert)
+                    if policy.web_enabled():
+                        body+='<div class=panel><h3>Current exact scope identities</h3><p>Use a current scope, target and binding in scope_overrides. A stale binding never transfers authority.</p><pre>'+html.escape(json.dumps([dict(scope=k,target=t,binding=b) for k,t,b in bindings],indent=2))+'</pre></div>'
+                    opening=policy._latest_open(self.manager.db.conn,alert["id"])
+                    verdict=policy.down_delay(self.manager.alert_lifecycle,alert,now,effective["down_delay_seconds"],since=opening["created_ts"] if opening else None)
+                    body+=('<div class=panel><h2>Effective policy now</h2>'
+                        f'<p>Alert #{alert["id"]} · {html.escape(alert["device"])} · {html.escape(alert["state"])}</p>'
+                        f'<p>Down delay: {effective["down_delay_seconds"]} seconds ({html.escape(sources.get("down_delay_seconds","global"))}); evidence: {html.escape(verdict)}.</p>'
+                        f'<p>Fallback source: {html.escape(sources.get("fallback","global"))}.</p>'
+                        f'<p>Recovery delay: {effective["recovery_delay_seconds"]} seconds; repeat: {effective["repeat_seconds"]}; max repeats: {effective["max_repeats"]}; escalation: {effective["escalation_seconds"]}; timezone: {html.escape(effective["timezone"])}.</p>'
+                        f'<p>Effective field origins: {html.escape(json.dumps(sources,sort_keys=True))}.</p>' 
+                        f'<p>Opening route (SMTP policy preview only): {html.escape(label)}; recipients: {html.escape(", ".join(recipients) or "None — deferred")}.</p>'
+                        '<p>Preview only; maintenance, notification pauses, current state, queue deadline and authorization are rechecked by the delivery path. No delivery guarantee.</p></div>')
+                    from . import notification_escalation_web
+                    body+=notification_escalation_web.route_review(effective,recipients,label,opening,alert["state"],
+                        bool(self.manager.settings.get("operational_notifications_enabled")))
+        except (ValueError,TypeError,RecursionError,OverflowError):
+            body+='<p>Notification policy or scope invalid; delivery deferred. Review OS configuration.</p>'
+        return self._send(self._page("Notification policy",body,sess),headers=headers)
+
+    def _stage_duty_review(self,sess,inputs,digest):
+        # A preview ticket is not a policy review stamp or an approval token.
+        # Keep only one request-local proposal per existing authenticated session.
+        sid,current=self._session()
+        with _SESSIONS_LOCK:
+            if current is not sess or _SESSIONS.get(sid) is not sess or sess.get("role")!="admin":
+                raise ValueError("Session changed; preview again.")
+            sess.pop("duty_policy_handoff",None)
+            if digest is None:
+                return None
+            token=secrets.token_hex(32)
+            sess["duty_policy_handoff"]=(token,time.monotonic()+300,inputs,digest)
+            return token
+
+    def _consume_duty_review(self,form,sess):
+        import sqlite3
+        from . import duty_policy_draft
+        if set(form)!={"csrf","action","ticket"} or any(len(v)!=1 for v in form.values()) or form["action"]!=["policy-handoff"]:
+            raise ValueError("Invalid duty review handoff form.")
+        sid,current=self._session()
+        with _SESSIONS_LOCK:
+            if current is not sess or _SESSIONS.get(sid) is not sess or sess.get("role")!="admin":
+                raise ValueError("Session changed; preview again.")
+            ticket=sess.get("duty_policy_handoff")
+            if not ticket or not secrets.compare_digest(form["ticket"][0],ticket[0]) or time.monotonic()>=ticket[1]:
+                raise ValueError("Duty review handoff expired or not authorized in this session.")
+            sess.pop("duty_policy_handoff",None)
+            prior=sess.get("notification_policy_review")
+        try:
+            reviewed=duty_policy_draft.formal_review(self.manager,sess["username"],ticket[2],ticket[3])
+        except (PermissionError,RuntimeError,sqlite3.Error):
+            raise ValueError("Duty review unavailable; preview again.") from None
+        return reviewed,prior,(ticket[2],ticket[3])
+
+    def _notification_policy_action(self,form,sess,*,duty_handoff=False):
+        from . import notification_policy as policy
+        headers=[("Cache-Control","no-store")]
+        if sess.get("role")!="admin":
+            return self._send("Forbidden",403,"text/plain",headers=headers)
+        if not workspaces.visible(self.manager,"alerts"):
+            return self._workspace_off("alerts",sess)
+        try:
+            if form.get("action")==["revoke_email_actions"]:
+                from . import notification_email_actions
+                if set(form)!={"csrf","action","delivery"} or any(len(v)!=1 for v in form.values()) or not form["delivery"][0].isascii() or not form["delivery"][0].isdigit() or len(form["delivery"][0])>10:
+                    raise ValueError("Invalid delivery identity")
+                notification_email_actions.revoke(self.manager,int(form["delivery"][0]),sess)
+                return self._send(self._page("Email actions revoked",'<p>Unused email actions revoked.</p><a href="/notification-policy">Return to policy</a>',sess),headers=headers)
+            if form.get("action") in (["https_observation"],["https_incomplete_observation"]):
+                from . import notification_reconciliation as reconciliation
+                delivery_id=reconciliation.https_submit(self.manager,form,sess["username"])
+                return self._send(self._page("Observation recorded",f'<p>Operator observation recorded; HTTPS state unchanged.</p><a href="/notification-policy?delivery={delivery_id}">Return to delivery</a>',sess),headers=headers)
+            if form.get("action") in (["unknown_observation"],["incomplete_observation"]):
+                from . import notification_reconciliation as reconciliation
+                delivery_id=reconciliation.submit(self.manager,form,sess["username"])
+                return self._send(self._page("Observation recorded",f'<p>Operator observation recorded; SMTP state unchanged.</p><a href="/notification-policy?delivery={delivery_id}">Return to delivery</a>',sess),headers=headers)
+            duty_reviewed=None
+            if duty_handoff:
+                duty_reviewed,prior_review,duty_source=self._consume_duty_review(form,sess)
+                raw,_,base_revision=duty_reviewed
+                form={"csrf":form.get("csrf",[]),"action":["review"],"policy":[raw]}
+            elif form.get("action")==["schedule_review"]:
+                from . import notification_schedule_web
+                raw,base_revision=notification_schedule_web.proposal(self.manager,form)
+                form={"csrf":form.get("csrf",[]),"action":["review"],"policy":[raw]}
+            elif form.get("action")==["escalation_review"]:
+                from . import notification_escalation_web
+                raw,base_revision=notification_escalation_web.proposal(self.manager,form)
+                form={"csrf":form.get("csrf",[]),"action":["review"],"policy":[raw]}
+            elif form.get("action")==["rotation_review"]:
+                from . import notification_rotation_web as rotation_web
+                raw,base_revision=rotation_web.proposal(self.manager,form)
+                form={"csrf":form.get("csrf",[]),"action":["review"],"policy":[raw]}
+            else:
+                base_revision=None
+            if any(len(v)!=1 for v in form.values()) or set(form)-{"csrf","action","policy","review"}:
+                raise ValueError("Invalid notification policy form.")
+            action=(form.get("action") or [""])[0]
+            raw=(form.get("policy") or [""])[0]
+            if action=="review" and "review" not in form:
+                body,stamp,revision=duty_reviewed if duty_handoff else policy.review(self.manager,raw)
+                if base_revision is not None and revision!=base_revision:
+                    raise ValueError("Policy editor is stale; reopen policy.")
+                rendered=html.escape(json.dumps(json.loads(body),indent=2,ensure_ascii=True))
+                token=secrets.token_hex(32)
+                if duty_handoff and not workspaces.visible(self.manager,"alerts"):
+                    raise ValueError("Alerts workspace changed; preview again.")
+                sid,current=self._session()
+                with _SESSIONS_LOCK:
+                    if current is not sess or _SESSIONS.get(sid) is not sess or sess.get("role")!="admin":
+                        raise ValueError("Session changed; review again.")
+                    if duty_handoff and (sess.get("notification_policy_review") is not prior_review or "duty_policy_handoff" in sess):
+                        raise ValueError("Another review changed this session; preview again.")
+                    sess["notification_policy_review"]=(token,stamp,time.monotonic()+300) + ((duty_source,) if duty_handoff else ())
+                origin=('<p>From local duty planning: explicit human policy review only. No policy saved and no notification sent. '
+                        'A separate manual Save rechecks the exact duty source and policy authority before committing. '
+                        'Downstream HTTPS and escalation effects have not been evaluated.</p>') if duty_handoff else ''
+                page=('<div class=panel><h2>Confirm reviewed notification policy</h2>'
+                      f'<p>Previous authority: {html.escape(revision)}</p>{origin}<pre>{rendered}</pre>'
+                      f'<form method=post action="/notification-policy">{self._csrf_field()}'
+                      f'<input type=hidden name=review value="{token}">'
+                      f'<textarea name=policy hidden>{html.escape(body)}</textarea>'
+                      '<button name=action value=save>Save reviewed policy</button></form></div>')
+                return self._send(self._page("Review notification policy",page,sess),headers=headers)
+            if action=="save":
+                token=(form.get("review") or [""])[0]
+                sid,current=self._session()
+                with _SESSIONS_LOCK:
+                    if current is not sess or _SESSIONS.get(sid) is not sess or sess.get("role")!="admin":
+                        raise ValueError("Session changed; review again.")
+                    reviewed=sess.get("notification_policy_review")
+                    if not reviewed or not secrets.compare_digest(token,reviewed[0]) or time.monotonic()>=reviewed[2]:
+                        raise ValueError("Review expired or not authorized in this session.")
+                    sess.pop("notification_policy_review",None)
+                if len(reviewed)==4:
+                    from . import duty_policy_draft
+                    inputs,proposal_digest=reviewed[3]
+                    revision=duty_policy_draft.save_reviewed_duty(self.manager,sess["username"],raw,reviewed[1],reviewed[2],inputs,proposal_digest)
+                elif len(reviewed)==3:
+                    revision=policy.save(self.manager,raw,reviewed[1],sess["username"])
+                else:
+                    raise ValueError("Review expired or invalid; review again.")
+                return self._send(self._page("Notification policy saved",f'<p>Saved revision {revision}.</p><a href="/notification-policy">Return to policy</a>',sess),headers=headers)
+            raise ValueError("Review notification policy before saving.")
+        except (ValueError,TypeError,RecursionError,OverflowError) as exc:
+            return self._send(self._page("Notification policy refused",'<p>'+html.escape(str(exc)[:500])+'</p>',sess),400,headers=headers)
+
+    def _alerts_page(self, q, sess, flash=None, group_preview=None):
         from . import monitor as _mon
         m = self.manager
         life = m.alert_lifecycle
@@ -2856,11 +3482,13 @@ The client secret is stored in the vault.</p>
             f'<a class="tab {"active" if view=="active" else ""}" href="/alerts?view=active">Active Alerts</a>'
             '<a class="tab" href="/events">Events</a>'
             f'{incident_tab}'
-            f'<a class="tab {"active" if view=="maintenance" else ""}" href="/alerts?view=maintenance">Maintenance</a>'
+            + ('<a class="tab" href="/notification-policy">Notification policy</a>' if can_manage else '')
+            + f'<a class="tab {"active" if view=="maintenance" else ""}" href="/alerts?view=maintenance">Maintenance</a>'
             f'<a class="tab {"active" if view=="reports" else ""}" href="/alerts?view=reports">Reports</a>'
             f'<a class="tab {"active" if view=="legacy" else ""}" href="/alerts?view=legacy">Legacy history</a>'
             '</div>')
-        alerts = life.list(limit=1000)
+        from .monitor_diagnostics import public_alerts
+        alerts = public_alerts(m,life.list(limit=1000))
         open_alerts = [a for a in alerts if a["state"] in {"OPEN", "ACKNOWLEDGED"}]
         resolved = [a for a in alerts if a["state"] == "RESOLVED"]
         events = m.events.list(limit=2000)
@@ -2896,13 +3524,26 @@ The client secret is stored in the vault.</p>
             for w in windows[:200]:
                 active = not w.get("cancelled_ts") and w["start_ts"] <= now < w["end_ts"]
                 cancel = ""
-                if can_write and not w.get("cancelled_ts") and w["end_ts"] > now:
+                if can_write and not w.get("cancelled_ts") and w["end_ts"]+int(w.get("recovery_seconds") or 0)>now:
                     cancel = f'<form method=post action="/maintenance-cancel" class="inline-form">{self._csrf_field()}<input type=hidden name=id value="{w["id"]}"><button class=ghost>Cancel</button></form>'
-                rows.append(f'<tr><td>#{w["id"]}</td><td>{html.escape(w["name"])}</td><td>{html.escape(w["device"] or "all")}</td><td>{_fmt_ts(w["start_ts"])}</td><td>{_fmt_ts(w["end_ts"])}</td><td><span class="badge {"b-ok" if active else "b-dim"}">{"active" if active else "inactive"}</span></td><td>{cancel}</td></tr>')
-            body += f'<div class="panel"><h2>Maintenance windows</h2><div class="table-wrap"><table><tr><th>ID</th><th>Name</th><th>Device</th><th>Start</th><th>End</th><th>State</th><th></th></tr>{"".join(rows) or "<tr><td colspan=7 class=muted>None.</td></tr>"}</table></div></div>'
+                rows.append(f'<tr><td>#{w["id"]}</td><td>{html.escape(w["name"])}</td><td>{html.escape(w["device"] or "all")}<br>{html.escape("Reviewed group: "+w["policy_group"]) if w.get("policy_group") else ""}</td><td>{_fmt_ts(w["start_ts"])}</td><td>{_fmt_ts(w["end_ts"])}</td><td>{html.escape(w.get("created_by") or "—")}<br>{html.escape(w.get("reason") or "—")}<br>Recovery wait: {int(w.get("recovery_seconds") or 0)} s</td><td><span class="badge {"b-ok" if active else "b-dim"}">{"active" if active else "inactive"}</span></td><td>{cancel}</td></tr>')
+            body += f'<div class="panel"><h2>Maintenance windows</h2><div class="table-wrap"><table><tr><th>ID</th><th>Name</th><th>Device</th><th>Start</th><th>End</th><th>Reason / actor / wait</th><th>State</th><th></th></tr>{"".join(rows) or "<tr><td colspan=8 class=muted>None.</td></tr>"}</table></div></div>'
             if can_write:
                 devopts='<option value="">all devices</option>'+''.join(f'<option value="{html.escape(d["name"])}">{html.escape(d["name"])}</option>' for d in m.inv.all())
-                body += (f'<div class="panel"><h3>Add maintenance window</h3><form method=post action="/maintenance-add">{self._csrf_field()}<div class=row><div><label>Name</label><input name=name required></div><div><label>Device</label><select name=device>{devopts}</select></div><div><label>Minutes</label><input name=minutes value=60></div><div><label>Reason</label><input name=reason></div></div><button>Add maintenance</button></form></div>')
+                body += (f'<div class="panel"><h3>Add maintenance window</h3><form method=post action="/maintenance-add">{self._csrf_field()}<div class=row><div><label>Name</label><input name=name required></div><div><label>Device</label><select name=device>{devopts}</select></div><div><label>Minutes</label><input name=minutes value=60></div><div><label>Reason</label><input name=reason></div><div><label>Recovery wait (seconds; 0–3600)</label><input type=number name=recovery_seconds min=0 max=3600 value=0></div></div><p>Maintenance suppresses new alerts; collection continues. Optional wait is for named central Ping/Service only, and requires a fresh post-wait observation.</p><button>Add maintenance</button> <button name=quick_minutes value=5>5 minutes</button> <button name=quick_minutes value=60>60 minutes</button> <button name=quick_minutes value=1440>24 hours</button></form></div>')
+            if can_manage and optional_features.enabled(m,"policy_inheritance"):
+                groupopts=''.join(f'<option value="{html.escape(g["name"])}">{html.escape(g["name"])}</option>' for g in m.inv.groups())
+                body += (f'<div class=panel><h3>Reviewed group maintenance</h3><p>Selected policy ancestry only; exact enabled central devices, no automatic expansion.</p><form method=post action="/maintenance-add">{self._csrf_field()}'
+                         f'<label>Policy group</label><select name=group>{groupopts}</select><label>Name</label><input name=name required maxlength=160>'
+                         '<label>Minutes (1–1440)</label><input type=number name=minutes min=1 max=1440 value=60><label>Reason</label><input name=reason required maxlength=1024>'
+                         '<label>Scheduled start (UTC; leave both starts blank for immediate maintenance)</label><input type=datetime-local name=start_utc><p>Or choose a finite local-time schedule (leave UTC start blank).</p><label>Local start</label><input type=datetime-local name=start_local><label>IANA zone</label><input name=schedule_zone value=Asia/Taipei maxlength=100><label>Weekly occurrences (1–4)</label><input type=number min=1 max=4 name=weeks value=1><button name=action value=group-preview>Preview maintenance scope</button></form></div>')
+                if group_preview:
+                    import secrets
+                    token=secrets.token_urlsafe(24)
+                    sess['group_maintenance_preview']={'token':token,'approved':group_preview}
+                    body += '<div class=panel><h3>Review group maintenance</h3><p>'+html.escape(str({k:group_preview[k] for k in ('group','name','minutes','reason')}))+'</p><p>Start: '+html.escape('; '.join((time.strftime('%Y-%m-%d %H:%M UTC',time.gmtime(ts))+' to '+time.strftime('%Y-%m-%d %H:%M UTC',time.gmtime(ts+group_preview['minutes']*60))) if ts is not None else 'Immediately on confirmation' for ts in group_preview['starts']))+'</p><p>Schedule: '+html.escape(str(group_preview['schedule'] or 'Single window'))+'</p><ul>'
+                    body += ''.join('<li>'+html.escape(t['device']+' — '+t['host'])+'</li>' for t in group_preview['targets'])+'</ul>'
+                    body += f'<form method=post action="/maintenance-add">{self._csrf_field()}<input type=hidden name=token value="{token}"><button name=action value=group-apply>Apply exact reviewed scope</button></form></div>'
         elif view == "reports":
             schedules = life.report_schedules(); rows = []
             for item in schedules:
@@ -3016,21 +3657,37 @@ The client secret is stored in the vault.</p>
                     f'<div><label>Standard</label><select name=standard>'
                     f'<option value="">All standards</option>{sel}</select></div>'
                     f'<div style="flex:0;align-self:end"><button>Run compliance audit</button></div>'
+                    f'<div style="flex:0;align-self:end"><button name="mode" value="saved-config">Audit saved configurations only</button></div>'
                     f'</form><p class="muted" style="margin-top:8px">Audits stored configs '
                     f'(collect devices first). Starter rule packs \u2014 extend for your estate.</p></div>')
+        if sess["role"] == "admin":
+            controls += '<div class="panel"><h2>Offline product support review</h2><p>Compare manually supplied product support dates without external access.</p><a class="btn" href="/compliance-lifecycle-review">Open offline review</a></div>'
         last = m.db.conn.execute(
             "SELECT * FROM compliance_runs ORDER BY ts DESC LIMIT 1").fetchone()
         report_html = ""
         if last:
-            rep = json.loads(last["report"])
-            t = rep["totals"]
-            summary = (f'<div class="panel"><h2>Last audit \u00b7 {html.escape(last["standard"] or "all")} '
-                       f'\u00b7 {_fmt_ts(last["ts"])}</h2>'
-                       f'<p>Compliant devices: <b>{t["compliant_devices"]}/{t["device_count"]}</b> \u00b7 '
-                       f'checks passed <span class="badge b-ok">{t["pass"]}</span> '
-                       f'failed <span class="badge b-bad">{t["fail"]}</span> '
-                       f'unknown <span class="badge b-dim">{t.get("unknown", 0)}</span></p></div>')
-            devices = list(rep.get("devices") or [])
+            try:
+                rep = json.loads(last["report"])
+            except (ValueError, TypeError):
+                rep = None
+            saved = _compliance.saved_report_summary(rep)
+            if saved is None:
+                return self._send(self._page("Compliance", controls + '<div class="panel"><h2>Not fully evaluated</h2>'
+                                  '<p>Saved audit report unavailable or inconsistent.</p></div>', sess, flash=flash))
+            t = saved["totals"]
+            summary = (f'<div class="panel"><h2>Last audit · {html.escape(last["standard"] or "all")} '
+                       f'· {_fmt_ts(last["ts"])}</h2>'
+                       f'<p>Passing saved checks: <b>{t["passing_devices"]}/{t["device_count"]}</b> devices · '
+                       f'{t["passed"]} pass · {t["failed"]} fail · {t["unknown"]} unknown · '
+                       f'{t["not_applicable"]} not applicable · {t["unscored"]} unscored</p>'
+                       f'<p>{t["incomplete_devices"]} device(s) not fully evaluated. '
+                       'Saved results only; not full standard compliance or current device proof.</p>'
+                       f'<p class="muted">Historical recorded totals: {int(last["passed"] or 0)} pass / '
+                       f'{int(last["failed"] or 0)} fail. Original report unchanged.</p></div>')
+            if rep.get("mode") == "saved-config":
+                summary += ('<div class="panel"><b>Saved configuration audit only</b>'
+                            '<p>No live checks were performed. Verified archive snapshots, not current device proof.</p></div>')
+            devices = saved["devices"]
             detail = next((dr for dr in devices if str(dr.get("device") or "") == selected_device), None)
             if selected_device and detail is None:
                 report_html = summary + '<div class="err">That device is not present in the latest audit.</div>'
@@ -3038,15 +3695,13 @@ The client secret is stored in the vault.</p>
                 return
             if not selected_device:
                 cards = []
-                for dr in devices:
-                    if dr.get("skipped"):
-                        state, value, counts = "dim", "No config", "Audit could not evaluate this device"
-                    else:
-                        state = "bad" if dr.get("failed") else ("dim" if dr.get("unknown") else "ok")
-                        value = "Needs attention" if dr.get("failed") else ("Not fully evaluated" if dr.get("unknown") else "Passed")
-                        counts = (f'<span class="badge b-ok">{int(dr.get("passed") or 0)} pass</span> '
-                                  f'<span class="badge b-bad">{int(dr.get("failed") or 0)} fail</span> '
-                                  f'<span class="badge b-dim">{int(dr.get("unknown") or 0)} unknown</span>')
+                for dr, interpretation in zip(devices, saved["rows"]):
+                    state, value = interpretation["state"], interpretation["label"]
+                    counts = (f'{interpretation["passed"]} pass · {interpretation["failed"]} fail · '
+                              f'{interpretation["unknown"]} unknown · {interpretation["not_applicable"]} not applicable · '
+                              f'{interpretation["unscored"]} unscored')
+                    if interpretation["inconsistent"]:
+                        counts += ' · Saved results and counts inconsistent'
                     href = "/compliance?" + urllib.parse.urlencode(
                         {k: v for k, v in {"device": dr.get("device") or "", "standard": standard or ""}.items() if v})
                     cards.append(f'<a class="sensor-card {state}" href="{html.escape(href)}">'
@@ -3058,27 +3713,39 @@ The client secret is stored in the vault.</p>
             else:
                 dr = detail
                 back = "/compliance" + (f"?standard={_q(standard)}" if standard else "")
-                if dr.get("skipped"):
+                interpretation = _compliance.saved_device_summary(dr)
+                if interpretation["label"] == "No config":
                     report_html = (summary + f'<div class="panel"><p><a href="{back}">← Back to all devices</a></p>'
-                                   f'<h2>{html.escape(dr["device"])} <span class="badge b-dim">no config</span></h2>'
-                                   '<p class="muted">Collect a configuration, then run the audit again.</p></div>')
+                                   f'<h2>{html.escape(dr["device"])} <span class="badge b-dim">No config or saved results</span></h2>'
+                                   '<p class="muted">The saved report contains no evaluated results for this device.</p></div>')
                 else:
                     rrows = ""
-                    for r in dr["results"]:
-                        b = ("b-ok" if r["status"] == "pass" else
-                             "b-bad" if r["status"] == "fail" else "b-dim")
-                        ev = html.escape(r["evidence"][:200]) if r["evidence"] else ""
-                        rem = "" if r["status"] == "pass" else f'<div class="muted">↳ {html.escape(r["remediation"])}</div>'
-                        kind = ('<br><span class="muted">operational evidence · not scored</span>'
-                                if not r.get("scored", True) else '')
-                        rrows += (f'<tr><td><span class="sev-{r["severity"]}">●</span> {html.escape(r["title"])}<br>'
-                                  f'<span class=muted>{html.escape(r["id"])} · {html.escape(r["refs"])}</span>{kind}</td>'
+                    for r in dr.get("results") if isinstance(dr.get("results"), list) else []:
+                        if not isinstance(r, dict):
+                            continue
+                        status = str(r.get("status") or "unknown")
+                        scored = r.get("scored", True) is True
+                        b = ("b-ok" if status == "pass" and scored else
+                             "b-bad" if status == "fail" and scored else "b-dim")
+                        ev = html.escape(str(r.get("evidence") or "")[:200])
+                        rem = "" if status == "pass" else f'<div class="muted">↳ {html.escape(str(r.get("remediation") or ""))}</div>'
+                        kind = ('<br><span class="muted">operational evidence · not scored</span>' if not scored else '')
+                        severity = str(r.get("severity") or "")
+                        severity = severity if severity in {"low", "medium", "high", "critical"} else "low"
+                        rrows += (f'<tr><td><span class="sev-{severity}">●</span> {html.escape(str(r.get("title") or "Saved control"))}<br>'
+                                  f'<span class=muted>{html.escape(str(r.get("id") or ""))} · {html.escape(str(r.get("refs") or ""))}</span>{kind}</td>'
                                   f'<td>{rem}{f"<div class=muted>{ev}</div>" if ev else ""}</td>'
-                                  f'<td><span class="badge {b}">{r["status"]}</span></td></tr>')
-                    dh = ("b-bad" if dr["failed"] else "b-dim" if dr.get("unknown", 0) else "b-ok")
+                                  f'<td><span class="badge {b}">{html.escape(status)}</span></td></tr>')
+                    dh = {"bad": "b-bad", "dim": "b-dim", "ok": "b-ok"}[interpretation["state"]]
+                    warning = '<p class="muted">Saved results and counts inconsistent.</p>' if interpretation["inconsistent"] else ''
+                    provenance = dr.get("saved_config")
+                    if rep.get("mode") == "saved-config" and isinstance(provenance, dict):
+                        warning += ('<p>Saved version: ' + html.escape(str(provenance.get("version", "")))
+                                    + ' · SHA-256: ' + html.escape(str(provenance.get("sha256", ""))) + '</p>')
                     report_html = (summary + f'<div class="panel"><p><a href="{back}">← Back to all devices</a></p>'
-                                   f'<h2>{html.escape(dr["device"])} <span class="badge {dh}">{dr["passed"]} pass / '
-                                   f'{dr["failed"]} fail / {dr.get("unknown", 0)} unknown</span></h2>'
+                                   f'<h2>{html.escape(dr["device"])} <span class="badge {dh}">{interpretation["label"]}</span></h2>'
+                                   f'<p>{interpretation["passed"]} pass / {interpretation["failed"]} fail / '
+                                   f'{interpretation["unknown"]} unknown</p>{warning}'
                                    f'<div class="table-wrap"><table><tr><th>Control</th><th>Evidence / remediation</th><th>Result</th></tr>{rrows}</table></div></div>')
         self._send(self._page("Compliance", controls + report_html, sess, flash=flash))
 
@@ -3088,6 +3755,30 @@ The client secret is stored in the vault.</p>
         standard = (form.get("standard") or [""])[0] or None
         m = self.manager
         devices = m.inv.all(only_enabled=False)
+        mode = (form.get("mode") or [""])[0]
+        if mode == "saved-config":
+            if m.db.dialect != "sqlite" or (standard and standard not in _compliance.standards()):
+                return self._send(self._page("Compliance", '<div class="err">Saved audit unavailable for this backend or standard.</div>', sess), 400)
+            report = _compliance.evaluate_saved_config_fleet(m.store, devices, standard)
+            t = report["totals"]
+            try:
+                with m.db.conn.transaction():
+                    saved = m.db.conn.execute(
+                        "INSERT INTO compliance_runs (ts, standard, run_by, total, passed, failed, report) "
+                        "VALUES (?,?,?,?,?,?,?)",
+                        (time.time(), standard or "", sess["username"], t["checks"], t["pass"],
+                         t["fail"], json.dumps(report)))
+                    audit = m.db.conn.execute(
+                        "INSERT INTO audit (ts, actor, action, target, detail) VALUES (?,?,?,?,?)",
+                        (time.time(), sess["username"], "compliance_saved_config_run", standard or "all",
+                         f'{t["compliant_devices"]}/{t["device_count"]} passing saved checks; report {saved.lastrowid}'))
+                    if saved.rowcount != 1 or audit.rowcount != 1:
+                        raise RuntimeError("Saved audit publication was not confirmed")
+            except Exception:
+                return self._send(self._page("Compliance", '<div class="err">Saved audit could not be committed.</div>', sess), 503)
+            return self._redirect("/compliance" + (f"?standard={_q(standard)}" if standard else ""))
+        if mode:
+            return self._send(self._page("Compliance", '<div class="err">Unsupported audit mode.</div>', sess), 400)
         report = _compliance.evaluate_fleet(m.store, devices, standard)
         t = report["totals"]
         m.db.conn.execute(
@@ -3152,8 +3843,8 @@ The client secret is stored in the vault.</p>
             res = self.manager.snmp_poll_all(vendor_force=True)
             ok = sum(1 for r in res.values() if r.get("ok"))
             self.manager.db.audit(sess["username"], "snmp_poll_all", "",
-                                  f"{ok}/{len(res)} reachable")
-            return feedback(self, sess, "/snmp", f"SNMP polling complete: {ok}/{len(res)} devices reachable.")
+                                  f"{ok}/{len(res)} polls reported success")
+            return feedback(self, sess, "/snmp", f"SNMP polling complete: {ok}/{len(res)} polls reported success. Review unsuccessful polls for collection or storage errors.")
         name = (form.get("name") or [""])[0]
         res = self.manager.snmp_poll(name, vendor_force=True)
         self.manager.db.audit(sess["username"], "snmp_poll", name,
@@ -3216,6 +3907,7 @@ The client secret is stored in the vault.</p>
             ip_sources = sorted({x.get("device", "") for x in ip_obs if x.get("device")})
             direct_ports = []
             transit_ports = []
+            unknown_ports = []
             for x in fdb_obs:
                 if x.get("trunk_filtered") and not show_trunk:
                     continue
@@ -3223,7 +3915,7 @@ The client secret is stored in the vault.</p>
                 label = f'{x.get("device") or "?"}:{port}'
                 if x.get("trunk_filtered"):
                     label += " (filtered trunk / uplink)"
-                (transit_ports if x.get("transit") else direct_ports).append(label)
+                (transit_ports if x.get("transit") else unknown_ports if x.get("adjacency_coverage_unknown") else direct_ports).append(label)
             chain = []
             if ips:
                 chain.append(f'IP {", ".join(ips[:3])}')
@@ -3232,6 +3924,8 @@ The client secret is stored in the vault.</p>
             chain.append('MAC ' + str(r.get("mac") or ""))
             if direct_ports:
                 chain.append('FDB candidate ' + ', '.join(sorted(set(direct_ports))[:4]))
+            if unknown_ports:
+                chain.append('FDB observed; adjacency coverage Unknown ' + ', '.join(sorted(set(unknown_ports))[:4]))
             if transit_ports:
                 chain.append('transit evidence ' + ', '.join(sorted(set(transit_ports))[:4]))
             evidence_html = '<br><span class="muted">→</span> '.join(html.escape(x) for x in chain)
@@ -3362,10 +4056,11 @@ def serve(manager, bind="127.0.0.1", port=8778):
             from .netflow_history import FlowHistory, backend_for
             history = (FlowHistory(lambda: backend_for(manager))
                        if manager.settings.get("netflow_history_enabled", True) else None)
+            from .ipfix_runtime import Admission, store_for
             col = _nf.Collector(bind="0.0.0.0",
                                 port=int(manager.settings.get("netflow_port", 2055)),
                                 max_flows=int(manager.settings.get("netflow_max_flows", 10000)),
-                                history=history)
+                                history=history, ipfix=Admission(store_for(manager)))
             col.start()
             Console.netflow = col
             manager.runtime_collectors["netflow"] = col
@@ -3405,10 +4100,11 @@ def serve(manager, bind="127.0.0.1", port=8778):
         threading.Thread(target=_digest.poller, args=(manager, digest_iv, stop), daemon=True).start()
         print(f"  Compliance/drift digest: every {digest_iv}s")
     mon_iv = int(manager.settings.get("monitor_poll_interval", 0) or 0)
+    # The controller stays idle when all checks are off; new Ping profiles can
+    # become active from Settings without restarting the Web console.
+    from . import monitor as _monitor
+    threading.Thread(target=_monitor.poller, args=(manager, max(1,mon_iv), stop), daemon=True).start()
     if mon_iv > 0:
-        from . import monitor as _monitor
-        threading.Thread(target=_monitor.poller, args=(manager, mon_iv, stop),
-                         daemon=True).start()
         print(f"  Monitor poller: every {mon_iv}s (port/http/tls history + alerts)")
     life_iv = int(manager.settings.get("operational_lifecycle_interval", 0) or 0)
     if life_iv > 0:

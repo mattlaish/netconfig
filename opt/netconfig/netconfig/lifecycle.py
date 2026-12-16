@@ -18,12 +18,14 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import stat
 import time
 from typing import Iterable
 
 from .config import Paths, load_settings
+from .restore_fence import offline_recovery, marker_path, current as recovery_epoch
 
 SNAPSHOT_FORMAT = "netconfig-r60-local-state-v1"
 CONFIRM_RESTORE = "RESTORE_LOCAL_STATE"
@@ -158,6 +160,8 @@ def _require_space(parent: Path, required: int) -> dict:
 
 def create_local_snapshot(home: str, output: str, *, config_path: str = "/etc/default/netconfig",
                           min_free_bytes: int = DEFAULT_MIN_FREE_BYTES) -> dict:
+    from .r8_hold import require_unheld
+    require_unheld()
     root = Path(home).expanduser().resolve()
     out = Path(output).expanduser()
     if out.exists() or out.is_symlink():
@@ -246,11 +250,26 @@ def verify_local_snapshot(snapshot: str, *, verify_external: bool = True) -> dic
     data_dir = root / "state"
     if data_dir.is_symlink() or not data_dir.is_dir():
         errors.append("snapshot state directory missing or unsafe")
-    for rec in manifest.get("files") or []:
+    # Validate exact manifest membership before any destructive operation,
+    # including intermediate symlinks and duplicate manifest paths.
+    records = manifest.get("files") or []
+    names = [str(rec.get("path") or "") for rec in records]
+    if len(names) != len(set(names)):
+        errors.append("duplicate snapshot manifest path")
+    actual = set()
+    try:
+        actual = {p.relative_to(data_dir).as_posix() for p in _walk_regular(data_dir)}
+        if actual != set(names):
+            errors.append("snapshot file set differs from manifest")
+    except LifecycleError as exc:
+        errors.append(str(exc))
+    for rec in records:
         rel = Path(str(rec.get("path") or ""))
         if rel.is_absolute() or ".." in rel.parts:
             errors.append(f"unsafe manifest path: {rel}")
             continue
+        if rel.as_posix() not in actual:
+            continue  # membership/unsafe-tree error already recorded; do not follow a nested link
         path = data_dir / rel
         try:
             if not _safe_regular(path, required=True):
@@ -299,8 +318,62 @@ def _apply_record_metadata(path: Path, rec: dict) -> None:
             raise LifecycleError(f"unable to restore ownership for {path}: {exc}") from exc
 
 
+def _sync_directory(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _sync_regular(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise LifecycleError("Unsafe restored file")
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _sync_tree(root: Path) -> None:
+    # All files have already been copied and their metadata applied. Flush
+    # directories bottom-up, including the parent containing the quarantine
+    # rename, before the separate restore epoch is allowed to become ready.
+    for path in _walk_regular(root):
+        _sync_regular(path)
+    for current, dirs, _ in os.walk(root, topdown=False, followlinks=False):
+        _sync_directory(Path(current))
+    _sync_directory(root.parent)
+
+
+def _require_local_recovery_scope(home: Path) -> dict:
+    # No evidence that an independent controller's parent/marker is shared.
+    # Refuse known HA configs, not merely turn their feature switch off.
+    # The existing HA supervisor creates this directory when participating.
+    # A disabled feature switch does not prove that other controllers stopped
+    # or that shared storage is no longer in use. Never remove the witness.
+    if os.path.lexists(home / ".ha-storage"):
+        raise LifecycleError("Existing HA storage witness; multi-controller recovery requires separate authority")
+    settings = home / "settings.json"
+    if not os.path.lexists(settings):
+        return {}
+    _safe_regular(settings, required=True)
+    try:
+        obj = json.loads(settings.read_text(encoding="utf-8"))
+    except (ValueError, OSError) as exc:
+        raise LifecycleError("Cannot verify local recovery settings") from exc
+    if not isinstance(obj, dict):
+        raise LifecycleError("Cannot verify local recovery settings")
+    if obj.get("optional_high_availability") is True:
+        raise LifecycleError("Multi-controller/HA recovery fence is not qualified; keep all peers stopped")
+    return obj
+
+
 def restore_local_snapshot(snapshot: str, *, home: str | None = None, config_path: str | None = None,
-                           confirm: str) -> dict:
+                           confirm: str, offline_confirm: str = "") -> dict:
+    from .r8_hold import require_unheld
+    require_unheld()
     if confirm != CONFIRM_RESTORE:
         raise LifecycleError(f"restore requires --confirm {CONFIRM_RESTORE}")
     source = Path(snapshot).expanduser().resolve()
@@ -309,48 +382,96 @@ def restore_local_snapshot(snapshot: str, *, home: str | None = None, config_pat
     if not verified["verified"]:
         raise LifecycleError("snapshot verification failed: " + "; ".join(verified["errors"]))
 
-    target = Path(home or manifest["home"]).expanduser().resolve()
+    target_arg = Path(home or manifest["home"]).expanduser()
+    if target_arg.is_symlink():
+        raise LifecycleError("restore target paths must not be symbolic links")
+    target = target_arg.resolve()
     cfg_target = Path(config_path or manifest["config_path"]).expanduser()
     if target.is_symlink() or cfg_target.is_symlink():
         raise LifecycleError("restore target paths must not be symbolic links")
-    quarantine = target.with_name(f"{target.name}.pre-r60-restore-{int(time.time())}")
+    quarantine = target.with_name(f"{target.name}.pre-r60-restore-{int(time.time())}-{secrets.token_hex(8)}")
     if quarantine.exists():
         raise LifecycleError(f"restore quarantine path already exists: {quarantine}")
 
-    if target.exists():
-        target.rename(quarantine)
+    if target != Path(manifest["home"]).expanduser().resolve():
+        raise LifecycleError("Recovery epoch supports in-place home restore only")
+    current_settings = _require_local_recovery_scope(target)
+    snapshot_settings = _require_local_recovery_scope(source / "state")
+    from .postgres_core import RETIRED_SOURCE_FENCE
+    if any(RETIRED_SOURCE_FENCE in x for x in (current_settings, snapshot_settings)):
+        raise LifecycleError('Local snapshot restore cannot replace a retired-source PostgreSQL custody record')
+    if manifest.get("config"):
+        restored_home = _parse_env_file(source / "netconfig.default").get("NETCONFIG_HOME")
+        if restored_home and (not Path(restored_home).is_absolute() or Path(restored_home).resolve() != target):
+            raise LifecycleError("Snapshot config names a different recovery home")
+    fence = marker_path(target)
+    cfg_resolved = cfg_target.resolve()
+    if (source == target or target in source.parents or source in target.parents
+            or cfg_resolved in (fence, fence.with_name(fence.name + '.lock'))):
+        raise LifecycleError("snapshot must be outside restored home and config must not replace recovery epoch")
+    if manifest.get("config") and (cfg_resolved == source or source in cfg_resolved.parents
+            or cfg_resolved == target or target in cfg_resolved.parents
+            or cfg_resolved == quarantine or quarantine in cfg_resolved.parents
+            or cfg_resolved in {Path(str(r['path'])).resolve() for r in manifest.get('external_fingerprints') or []}):
+        raise LifecycleError("restore configuration target overlaps preserved state or evidence")
     try:
-        target.mkdir(parents=True, mode=0o700)
-        data_dir = source / "state"
-        rec_by_path = {str(r["path"]): r for r in manifest.get("files") or []}
-        for src in _walk_regular(data_dir):
-            rel = src.relative_to(data_dir)
-            dst = target / rel
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dst, follow_symlinks=False)
-            _apply_record_metadata(dst, rec_by_path[str(rel)])
-        if manifest.get("config"):
-            cfg_target.parent.mkdir(parents=True, exist_ok=True)
-            tmp = cfg_target.with_name(f".{cfg_target.name}.r60-restore.tmp")
-            if tmp.exists():
-                raise LifecycleError(f"temporary restore file already exists: {tmp}")
-            shutil.copy2(source / "netconfig.default", tmp, follow_symlinks=False)
-            _apply_record_metadata(tmp, manifest["config"])
-            os.replace(tmp, cfg_target)
-    except Exception:
-        shutil.rmtree(target, ignore_errors=True)
-        if quarantine.exists():
-            quarantine.rename(target)
-        raise
+        with offline_recovery(target, offline_confirm):
+            target_meta = target.stat() if target.exists() else None
+            if target.exists():
+                target.rename(quarantine)
+            try:
+                target.mkdir(parents=True, mode=0o700)
+                if target_meta is not None and os.geteuid() == 0:
+                    os.chown(target, target_meta.st_uid, target_meta.st_gid)
+                if target_meta is not None:
+                    os.chmod(target, stat.S_IMODE(target_meta.st_mode))
+                data_dir = source / "state"
+                rec_by_path = {str(r["path"]): r for r in manifest.get("files") or []}
+                for src in _walk_regular(data_dir):
+                    rel = src.relative_to(data_dir)
+                    dst = target / rel
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(src, dst, follow_symlinks=False)
+                    _apply_record_metadata(dst, rec_by_path[str(rel)])
+                if manifest.get("config"):
+                    missing_dirs = []
+                    ancestor = cfg_target.parent
+                    while not ancestor.exists():
+                        missing_dirs.append(ancestor)
+                        ancestor = ancestor.parent
+                    cfg_target.parent.mkdir(parents=True, exist_ok=True)
+                    tmp = cfg_target.with_name(f".{cfg_target.name}.r60-restore.tmp")
+                    if tmp.exists():
+                        raise LifecycleError(f"temporary restore file already exists: {tmp}")
+                    shutil.copy2(source / "netconfig.default", tmp, follow_symlinks=False)
+                    _apply_record_metadata(tmp, manifest["config"])
+                    _sync_regular(tmp)
+                    os.replace(tmp, cfg_target)
+                    _sync_directory(cfg_target.parent)
+                    for directory in missing_dirs:
+                        _sync_directory(directory.parent)
+                checked = verify_live_state(str(source), home=str(target), config_path=str(cfg_target))
+                if not checked["verified"]:
+                    raise LifecycleError("restored state verification failed: " + "; ".join(checked["errors"]))
+                _sync_tree(target)
+            except Exception:
+                shutil.rmtree(target, ignore_errors=True)
+                if quarantine.exists():
+                    quarantine.rename(target)
+                _sync_directory(target.parent)
+                raise
 
-    return {
-        "restored": True,
-        "home": str(target),
-        "config_path": str(cfg_target),
-        "quarantine": str(quarantine) if quarantine.exists() else None,
-        "backend": manifest.get("backend"),
-        "external_preservation_verified": True,
-    }
+            return {
+                "restored": True,
+                "collector_repair_required": True,
+                "home": str(target),
+                "config_path": str(cfg_target),
+                "quarantine": str(quarantine) if quarantine.exists() else None,
+                "backend": manifest.get("backend"),
+                "external_preservation_verified": True,
+            }
+    except (OSError, RuntimeError) as exc:
+        raise LifecycleError(str(exc)) from exc
 
 
 def retention_candidates(root: str, *, keep: int) -> list[str]:
@@ -377,37 +498,87 @@ def retention_candidates(root: str, *, keep: int) -> list[str]:
 _DBNAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_$.-]{0,62}$")
 
 
-def switch_postgres_database(home: str, target_dbname: str, *, confirm: str) -> dict:
+def switch_postgres_database(home: str, target_dbname: str, *, confirm: str, offline_confirm: str = "",
+                             verify_source_fence: bool = False) -> dict:
     """Atomically repoint NetConfig to a pre-restored PostgreSQL rollback database.
 
-    This does not create, restore, validate, or promote a database.  The target must
-    already have been restored and validated by the PostgreSQL lifecycle runbook.
+    The target must already have been restored and validated by the PostgreSQL
+    lifecycle runbook. The optional fence verifies a DBA-maintained, same-cluster
+    retired-source closure. It does not change database state or authorize HA.
     """
+    from .r8_hold import require_unheld
+    require_unheld()
     if confirm != "SWITCH_POSTGRES_ROLLBACK":
         raise LifecycleError("database switch requires --confirm SWITCH_POSTGRES_ROLLBACK")
     if not _DBNAME_RE.fullmatch(str(target_dbname or "")):
         raise LifecycleError("invalid PostgreSQL rollback database name")
-    paths = Paths(str(Path(home).expanduser().resolve()))
+    root = Path(home).expanduser()
+    if root.is_symlink() or not root.is_dir():
+        raise LifecycleError("Rollback requires an existing non-symlink state directory")
+    root = root.resolve()
+    _require_local_recovery_scope(root)
+    paths = Paths(str(root))
     settings = load_settings(paths)
     if str(settings.get("core_db_backend") or "sqlite").lower() != "postgres":
         raise LifecycleError("PostgreSQL rollback switch requires core_db_backend=postgres")
     old = str(settings.get("pg_dbname") or "")
     if not old:
         raise LifecycleError("configured PostgreSQL database name is empty")
+    from .postgres_core import RETIRED_SOURCE_FENCE, capture_retired_source
+    if RETIRED_SOURCE_FENCE in settings:
+        raise LifecycleError('Existing retired-source custody record; chained or legacy switches require a separate qualified recovery contract')
+    if verify_source_fence and old == target_dbname:
+        raise LifecycleError('Retired-source fence requires a distinct pre-restored target')
     if old == target_dbname:
+        try:
+            recovery_epoch(paths.home)
+        except (OSError, RuntimeError) as exc:
+            raise LifecycleError(str(exc)) from exc
         return {"switched": False, "old_database": old, "new_database": target_dbname}
-    settings["pg_dbname"] = target_dbname
+    witness = None
+    def admit_fenced_cutover():
+        nonlocal witness
+        from .credentials import postgres_core_password
+        # Re-read under the recovery lock: don't cut over a changed settings
+        # snapshot or a newly introduced HA/custody configuration.
+        _require_local_recovery_scope(root)
+        if load_settings(paths) != settings:
+            raise LifecycleError('Settings changed before retired-source cutover; retry')
+        try:
+            password, _ = postgres_core_password()
+            witness = capture_retired_source(settings, password, target_dbname)
+        except (OSError, RuntimeError, ValueError):
+            raise LifecycleError('Retired-source fence not verified; no settings or epoch changed. Verify TLS, source closure, drained sessions/prepared transactions and target custody.') from None
     target = Path(paths.settings_file)
     tmp = target.with_name(f".{target.name}.r60-switch.tmp")
     if tmp.exists() or tmp.is_symlink():
         raise LifecycleError(f"temporary settings path already exists: {tmp}")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
-        os.write(fd, (json.dumps(settings, indent=2, sort_keys=True) + "\n").encode("utf-8"))
-    finally:
-        os.close(fd)
-    os.replace(tmp, target)
-    return {"switched": True, "old_database": old, "new_database": target_dbname}
+        with offline_recovery(paths.home, offline_confirm,
+                              preflight=admit_fenced_cutover if verify_source_fence else None) as epoch:
+            settings["pg_dbname"] = target_dbname
+            if witness is not None:
+                settings[RETIRED_SOURCE_FENCE] = {**witness, 'local_epoch': epoch}
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8", closefd=False) as stream:
+                    stream.write(json.dumps(settings, indent=2, sort_keys=True) + "\n")
+                    stream.flush()
+                    os.fsync(fd)
+            finally:
+                os.close(fd)
+            os.replace(tmp, target)
+            dfd = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(dfd)
+            finally:
+                os.close(dfd)
+            result = {"switched": True, "collector_repair_required": True, "old_database": old, "new_database": target_dbname}
+            if witness is not None:
+                result.update(retired_source_fence=settings[RETIRED_SOURCE_FENCE], ha_rejoin_authorized=False)
+            return result
+    except (OSError, RuntimeError) as exc:
+        raise LifecycleError(str(exc)) from exc
 
 
 def verify_live_state(snapshot: str, *, home: str | None = None, config_path: str | None = None,

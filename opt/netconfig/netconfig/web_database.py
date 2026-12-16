@@ -43,6 +43,9 @@ class WebDatabaseMixin:
         history_sslmodes = "".join(
             f'<option value="{v}"{" selected" if hist_ssl==v else ""}>{v}</option>'
             for v in modes)
+        from .postgres_core import RETIRED_SOURCE_FENCE
+        custody_note = ('<p class="muted">Core connection settings are bound to a retired-source custody record; online changes are refused.</p>'
+                        if RETIRED_SOURCE_FENCE in s else '')
         core_form = form + '<input type=hidden name=db_scope value="core">'
         history_form = form + '<input type=hidden name=db_scope value="history">'
         return f"""<div class="panel"><h2>Core Database</h2>
@@ -50,7 +53,7 @@ class WebDatabaseMixin:
 Before saving PostgreSQL settings, NetConfig checks the required driver, connection, protected credentials
 and database setup. If a check fails, the settings are not saved. Restart NetConfig after a successful change.
 Main database credential status: <b>{core_secret_label}</b>.</p>
-{core_form}<div class="row"><div><label>Core database backend</label>
+{custody_note}{core_form}<div class="row"><div><label>Core database backend</label>
 <select name=core_db_backend><option value="sqlite"{" selected" if s.get("core_db_backend","sqlite")=="sqlite" else ""}>SQLite — single node</option><option value="postgres"{" selected" if s.get("core_db_backend")=="postgres" else ""}>PostgreSQL — distributed capable</option></select>
 <div class=muted>Backend changes require a process restart.</div></div>
 {field("core_db_application_name","PostgreSQL application name","netconfig")}</div>
@@ -93,6 +96,9 @@ these History settings are saved.</p>
         s = self.manager.settings
         scope = g("db_scope") or "core"
         if scope == "core":
+            from .postgres_core import RETIRED_SOURCE_FENCE
+            if RETIRED_SOURCE_FENCE in s:
+                return invalid('Core settings are bound to an offline retired-source custody record; changing them requires a qualified recovery operation.')
             candidate = dict(s)
             for key in ("core_db_backend", "core_db_application_name", "cluster_node_id",
                         "cluster_failure_domain", "pg_host", "pg_dbname", "pg_user", "pg_sslmode"):
@@ -108,6 +114,24 @@ these History settings are saved.</p>
                 return self._settings_page_v2(sess, q={"section": ["db"]},
                                               flash="Invalid Core Database backend.")
             if backend == "postgres":
+                from .ipam_local import file_contains_local_data
+                try:
+                    if file_contains_local_data(self.manager.paths.inventory_db):
+                        return invalid("Local IPAM data cannot be moved to PostgreSQL; keep SQLite until a qualified recovery path exists.")
+                except (OSError, RuntimeError, ValueError):
+                    return invalid("Local IPAM storage could not be verified; backend switch refused.")
+                from .duty_planning_local import file_contains_local_data as duty_data
+                try:
+                    if duty_data(self.manager.paths.inventory_db):
+                        return invalid("Local duty planning cannot be moved to PostgreSQL; keep SQLite until qualified recovery exists.")
+                except (OSError, RuntimeError, ValueError):
+                    return invalid("Local duty planning storage could not be verified; backend switch refused.")
+                from .device_templates import file_contains_local_data as template_data
+                try:
+                    if template_data(self.manager.paths.inventory_db):
+                        return invalid("Saved setup templates cannot be moved to PostgreSQL; keep SQLite until qualified recovery exists.")
+                except (OSError, RuntimeError, ValueError):
+                    return invalid("Saved template storage could not be verified; backend switch refused.")
                 from .credentials import postgres_core_password
                 from .postgres_core import preflight_core_postgres
                 try:
@@ -193,7 +217,14 @@ these History settings are saved.</p>
         except Exception as exc:
             return self._settings_page_v2(sess, q={"section": ["db"]},
                                           flash="Core PostgreSQL credential failed: " + str(exc)[:240])
-        result = preflight_core_postgres(candidate, password=password)
+        from .postgres_core import RETIRED_SOURCE_FENCE
+        kwargs = {}
+        if RETIRED_SOURCE_FENCE in candidate:
+            if candidate != self.manager.settings:
+                return self._settings_page_v2(sess, q={"section": ["db"]},
+                    flash="Custody-bound Core Database tests must use the saved settings.", status=400)
+            kwargs['home'] = self.manager.paths.home
+        result = preflight_core_postgres(candidate, password=password, **kwargs)
         if result.get("ok"):
             msg = "Core PostgreSQL connection and database setup passed — settings were not changed."
         else:

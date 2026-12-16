@@ -121,7 +121,7 @@ def test_r60_restore_returns_prior_local_state_and_quarantines_failed_state(tmp_
     create_local_snapshot(str(home), str(snap), config_path=str(config), min_free_bytes=0)
     (home / "inventory.db").write_bytes(b"migrated-bad-state")
     (home / "new-from-failed-upgrade").write_text("x", encoding="utf-8")
-    out = restore_local_snapshot(str(snap), home=str(home), config_path=str(config), confirm=CONFIRM_RESTORE)
+    out = restore_local_snapshot(str(snap), home=str(home), config_path=str(config), confirm=CONFIRM_RESTORE, offline_confirm="ALL_NETCONFIG_WRITERS_STOPPED")
     assert out["restored"] is True
     assert Path(out["quarantine"]).is_dir()
     assert (home / "inventory.db").read_bytes() == b"sqlite-state-v1"
@@ -133,7 +133,7 @@ def test_r60_postgres_switch_is_explicit_and_atomic(tmp_path):
     home = _home(tmp_path, postgres=True)
     with pytest.raises(LifecycleError, match="SWITCH_POSTGRES_ROLLBACK"):
         switch_postgres_database(str(home), "netconfig_rollback", confirm="no")
-    out = switch_postgres_database(str(home), "netconfig_rollback", confirm="SWITCH_POSTGRES_ROLLBACK")
+    out = switch_postgres_database(str(home), "netconfig_rollback", confirm="SWITCH_POSTGRES_ROLLBACK", offline_confirm="ALL_NETCONFIG_WRITERS_STOPPED")
     assert out["switched"] is True
     settings = json.loads((home / "settings.json").read_text(encoding="utf-8"))
     assert settings["pg_dbname"] == "netconfig_rollback"
@@ -143,7 +143,7 @@ def test_r60_postgres_switch_is_explicit_and_atomic(tmp_path):
 def test_r60_postgres_switch_rejects_sql_like_name(tmp_path):
     home = _home(tmp_path, postgres=True)
     with pytest.raises(LifecycleError, match="invalid PostgreSQL"):
-        switch_postgres_database(str(home), "db;DROP DATABASE x", confirm="SWITCH_POSTGRES_ROLLBACK")
+        switch_postgres_database(str(home), "db;DROP DATABASE x", confirm="SWITCH_POSTGRES_ROLLBACK", offline_confirm="ALL_NETCONFIG_WRITERS_STOPPED")
 
 
 def test_r60_retention_candidates_are_oldest_beyond_keep(tmp_path, monkeypatch):

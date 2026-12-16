@@ -1,0 +1,18 @@
+# Optional independent gateway source profile. Not installed or enabled by NetConfig.
+[Unit]
+Description=NetConfig independent gateway boot deny replay
+DefaultDependencies=no
+After=local-fs.target systemd-modules-load.service
+Before=network-pre.target shutdown.target
+Wants=network-pre.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -c 'import sys; sys.path.insert(0,"/opt/netconfig"); from netconfig.r8_precommit import main; sys.exit(main(["gateway-boot","--state","/etc/netconfig-r8-gateway-custody"]))'
+RemainAfterExit=yes
+TimeoutStartSec=100
+# No ExecStop: stopping the unit must not remove deny rules.
+
+[Install]
+RequiredBy=network-pre.target

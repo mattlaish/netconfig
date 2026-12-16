@@ -2,8 +2,13 @@
 import time
 
 LABELS = {
+    "icmp_checks": "ICMP Ping",
     "device_templates": "Device setup templates",
+    "policy_inheritance": "Central service interval inheritance",
+    "availability_reports": "Availability and coverage reports",
+    "discovery_enrollment": "Reviewed manual discovery",
     "site_collectors": "Site collectors",
+    "site_snmp": "Site SNMP collection",
     "high_availability": "High availability",
 }
 
@@ -43,7 +48,8 @@ def publish(manager,settings):
     if getattr(manager.db,"dialect","sqlite")!="postgres":
         return
     conn=manager.db.conn
-    with conn.transaction():
+    from .site_snmp_controller import write_transaction
+    with write_transaction(conn):
         conn.execute("CREATE TABLE IF NOT EXISTS optional_feature_controls(feature TEXT PRIMARY KEY,enabled INTEGER NOT NULL)")
         conn.execute("CREATE TABLE IF NOT EXISTS optional_ha_owner(id INTEGER PRIMARY KEY,primary_node TEXT NOT NULL)")
         conn.execute("INSERT INTO optional_ha_owner(id,primary_node) VALUES(1,?) ON CONFLICT(id) DO NOTHING",

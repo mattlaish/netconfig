@@ -1,0 +1,6 @@
+#!/usr/bin/python3 -I
+# Optional OCF resource source; not installed or enabled by NetConfig.
+import sys
+sys.path.insert(0, '/opt/netconfig')
+from netconfig.r8_ocf import main
+sys.exit(main())

@@ -225,6 +225,7 @@ _d = tempfile.mkdtemp()
 try:
     _db = Database(os.path.join(_d, "t.db"))
     _inv = Inventory(_db.conn)
+    _inv.upsert(name="d",host="127.0.0.1")
     base = [{"ifindex": "1", "descr": "Gi0/1", "admin": "up", "oper": "up",
              "speed": 1000000000, "in_octets": 1000, "out_octets": 2000,
              "in_errors": 0, "out_errors": 0}]
@@ -281,7 +282,7 @@ try:
                     _inv.set_interfaces(f"d{i}", [{"ifindex": str(j), "descr": f"e{j}",
                         "admin": "up", "oper": "up", "speed": 10**9,
                         "in_octets": j * 1000, "out_octets": j * 2000,
-                        "in_errors": 0, "out_errors": 0} for j in range(4)])
+                        "in_errors": 0, "out_errors": 0} for j in range(1,5)])
         except Exception as e:
             errs.append(repr(e))
     def _reader():
@@ -503,11 +504,16 @@ class _AppInventory:
         return [dict(self.device)]
     def get_facts(self, name):
         raise AssertionError("application-only page must not read SNMP facts")
+class _NoChannelResults:
+    def list(self, device=None, limit=200):
+        return []
+
 class _AppPageManager:
     def __init__(self):
         self.inv = _AppInventory()
         self.store = _NoConfigStore()
         self.settings = {"backup_keep": 5}
+        self.channels = _NoChannelResults()
 _app_page = object.__new__(_web.Console)
 _app_page.manager = _AppPageManager()
 _app_page._page = lambda title, body, sess, flash=None: body
@@ -629,6 +635,7 @@ class _SystemPageManager:
         self.inv = _SystemInventory()
         self.store = _SystemStore()
         self.settings = {"backup_keep": 5}
+        self.channels = _NoChannelResults()
 _system_page = object.__new__(_web.Console)
 _system_page.manager = _SystemPageManager()
 _system_page._page = lambda title, body, sess, flash=None: body

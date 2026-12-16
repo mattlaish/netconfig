@@ -26,6 +26,16 @@ def _name(seq):
         return ""
 
 
+def _collection_reason(exc):
+    """Classify by exception type, never by remote or exception text."""
+    from .monitor_diagnostics import exception_code
+    if isinstance(exc, urllib.error.URLError):
+        exc = exc.reason
+    if isinstance(exc, ConnectionRefusedError):
+        return "CONNECTION_REFUSED"
+    return exception_code(exc)
+
+
 def check_tls(host, port=443, timeout=5.0):
     """TLS handshake with verification. Reports validity, days-to-expiry, issuer."""
     out = {"checked": True, "valid": False}
@@ -84,8 +94,11 @@ def check_tls(host, port=443, timeout=5.0):
                 out["issuer"] = _name(cert.get("issuer"))
     except ssl.SSLCertVerificationError as e:
         out["error"] = getattr(e, "verify_message", None) or str(e)
+        from .monitor_diagnostics import tls_verification_reason
+        out["reason_code"] = tls_verification_reason(e)
     except Exception as e:
         out["error"] = str(e)
+        out["reason_code"] = _collection_reason(e)
     return out
 
 
@@ -117,6 +130,7 @@ def check_http(url, timeout=5.0, expect=None):
         out["status"] = None
         out["ms"] = round((time.time() - t0) * 1000)
         out["error"] = str(e)
+        out["reason_code"] = _collection_reason(e)
     if out.get("status") is not None:
         out["ok"] = (out["status"] == expect) if expect else (200 <= out["status"] < 400)
     else:

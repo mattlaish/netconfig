@@ -68,6 +68,8 @@ class PgHistory:
         return self._psycopg
 
     def _connect(self):
+        from .r8_hold import require_unheld
+        require_unheld()
         drv = self._driver()
         if self.conninfo:
             return drv.connect(self.conninfo, connect_timeout=5)

@@ -180,7 +180,10 @@ details[open]>summary{margin-bottom:8px}
 .telemetry-chart-head h3{margin:0;color:var(--navy);font-size:14px}.telemetry-chart-head p{color:var(--grey);font-size:11.5px;margin-top:2px}
 .telemetry-svg{display:block;width:100%;height:auto;min-height:170px;background:var(--row-alt);border:1px solid var(--border);border-radius:8px}
 .telemetry-grid-line{stroke:var(--border);stroke-width:1;vector-effect:non-scaling-stroke}.telemetry-axis{fill:var(--grey);font-family:var(--font);font-size:10px}
-.telemetry-line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.telemetry-line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke;pointer-events:none}
+.telemetry-point:focus{outline:none;stroke:currentColor;stroke-width:3;vector-effect:non-scaling-stroke}
+.telemetry-point-label{visibility:hidden;pointer-events:none;font-size:11px;fill:var(--text);paint-order:stroke;stroke:var(--row-alt);stroke-width:3px;stroke-linejoin:round}
+.telemetry-point:hover+.telemetry-point-label,.telemetry-point:focus+.telemetry-point-label{visibility:visible}
 .telemetry-legend{display:flex;gap:6px 14px;flex-wrap:wrap;margin-top:8px;color:var(--grey);font-size:11.5px}.telemetry-legend span{display:inline-flex;align-items:center;gap:5px}.telemetry-legend b{color:var(--text);font-weight:700}.telemetry-legend .badge{font-size:9px;padding:1px 5px}
 .telemetry-swatch{display:inline-block;width:10px;height:10px;border-radius:50%;flex:0 0 auto}.telemetry-status-grid{grid-template-columns:repeat(auto-fit,minmax(180px,1fr));margin-bottom:14px}.telemetry-status-grid .sensor-card{min-height:96px}.telemetry-status-grid .sensor-value{font-size:16px;overflow-wrap:anywhere}
 .telemetry-details{margin-top:14px}.telemetry-details>summary{border-top:1px solid var(--border);padding-top:12px}.telemetry-details .table-wrap{margin-top:10px;overflow-x:auto}
@@ -208,9 +211,23 @@ details[open]>summary{margin-bottom:8px}
 .topology-node.state-observed circle{stroke:var(--ok)}.topology-node.state-inferred circle{stroke:var(--warn)}.topology-node.state-unknown circle{stroke:var(--grey);stroke-dasharray:5 4}
 .topology-node text{fill:var(--text);font-family:var(--font);pointer-events:none}.topology-node .topology-node-name{font-size:13px;font-weight:800}.topology-node .topology-node-sub{font-size:10px;fill:var(--grey)}
 .topology-edge{vector-effect:non-scaling-stroke;stroke-width:2}.topology-edge.observed,.topology-edge.physical{stroke:var(--ok);opacity:.82}.topology-edge.l3-connected{stroke:var(--accent);opacity:.82}.topology-edge.routing{stroke:#9b7cff;opacity:.82;stroke-dasharray:8 5}.topology-edge.inferred,.topology-edge.reachability{stroke:var(--warn);opacity:.55;stroke-dasharray:3 6}
+.topology-edge.freshness-stale,.topology-edge.freshness-mixed,.topology-edge.freshness-unknown{stroke:var(--warn);stroke-dasharray:3 6;opacity:.72}
 .topology-edge-label{fill:var(--text);font-family:var(--font);font-size:10px;font-weight:700;paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round;pointer-events:none}
 .topology-legend{display:flex;align-items:center;gap:14px;flex-wrap:wrap;color:var(--grey);font-size:12px}.topology-legend span{display:inline-flex;align-items:center;gap:6px}.topology-swatch{display:inline-block;width:24px;border-top:2px solid var(--ok)}.topology-swatch.connected{border-top-color:var(--accent)}.topology-swatch.routing{border-top-color:#9b7cff;border-top-style:dashed}.topology-swatch.inferred{border-top-color:var(--warn);border-top-style:dotted}.topology-swatch.unknown{width:12px;height:12px;border:2px dashed var(--grey);border-radius:50%}
 .topology-note{margin-top:8px;color:var(--grey);font-size:12px}.topology-evidence-table .badge{min-width:72px;text-align:center}
+/* A user-initiated paper view of the existing diagram, not a new evidence export. */
+.topology-print-caption{display:none}
+@media print{
+  html.topology-print-mode{background:#fff;color-scheme:light;min-height:0}
+  html.topology-print-mode body{--surface:#fff;--bg:#fff;--text:#17211c;--grey:#526158;--border:#a9b7ae;--ok:#247a4d;--warn:#8a5a00;--accent:#2762a3;--line:#e7efea;--shadow:none;color-scheme:light;background:#fff;color:var(--text);min-height:0;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  html.topology-print-mode body > :not(.app-shell),html.topology-print-mode body .sidebar,html.topology-print-mode body .footer,html.topology-print-mode body #main-content > :not(.topology-print-panel){display:none!important}
+  html.topology-print-mode body .app-shell,html.topology-print-mode body .content-shell,html.topology-print-mode body #main-content{display:block!important;min-height:0!important;height:auto!important;width:auto!important;max-width:none!important;padding:0!important;margin:0!important;overflow:visible!important}
+  html.topology-print-mode body .topology-print-panel{margin:0;padding:6px;box-shadow:none;break-inside:avoid;overflow:visible}
+  html.topology-print-mode body .topology-print-caption{display:block;margin:0 0 8px;color:var(--text);font-size:11pt}
+  html.topology-print-mode body .topology-toolbar,html.topology-print-mode body .topology-note{display:none!important}
+  html.topology-print-mode body .topology-shell{min-height:0;height:auto;overflow:hidden;background:#fff}
+  html.topology-print-mode body #topology-canvas{width:100%;height:auto;min-height:0;max-height:150mm;background:#fff;overflow:hidden}
+}
 
 @media(max-width:980px){
   .app-shell{grid-template-columns:1fr}
@@ -341,6 +358,101 @@ _TOPOLOGY_JS = r"""<script>
   svg.addEventListener('wheel',function(ev){hideDetails();ev.preventDefault();var next=Math.max(.45,Math.min(2.5,zoom*(ev.deltaY<0?1.12:.89)));zoom=next;setViewport();},{passive:false});
   var reset=document.getElementById('topology-reset');if(reset)reset.addEventListener('click',function(){hideDetails();layout={};try{localStorage.removeItem(key);}catch(e){}nodeEls.forEach(function(n){setPos(n,parseFloat(n.dataset.defaultX||'0'),parseFloat(n.dataset.defaultY||'0'),false);});panX=0;panY=0;zoom=1;setViewport();updateEdges();});
   var fit=document.getElementById('topology-fit');if(fit)fit.addEventListener('click',function(){hideDetails();panX=0;panY=0;zoom=1;setViewport();});
+  var printButton=document.getElementById('topology-print');
+  if(printButton){
+    function finishPrint(){document.documentElement.classList.remove('topology-print-mode');}
+    window.addEventListener('afterprint',finishPrint);
+    printButton.addEventListener('click',function(){
+      if(document.documentElement.classList.contains('topology-print-mode'))return;
+      hideDetails();document.documentElement.classList.add('topology-print-mode');
+      try{window.print();}catch(e){finishPrint();}
+    });
+  }
+
+  var exportButton=document.getElementById('topology-export-svg');
+  if(exportButton){
+    exportButton.addEventListener('click',function(){
+      var status=document.getElementById('topology-export-status'),url=null,link=null;
+      status.textContent='';
+      try{
+        // Construct a new, inert document. Never serialize the interactive DOM,
+        // titles/tooltips, data attributes, links, event handlers or page styles.
+        var ns='http://www.w3.org/2000/svg',maxItems=10000,maxBytes=4*1024*1024;
+        function elem(tag,attrs,parent,text){
+          var e=document.createElementNS(ns,tag);
+          Object.keys(attrs).forEach(function(k){e.setAttribute(k,String(attrs[k]));});
+          if(text!==undefined)e.textContent=text;
+          if(parent)parent.appendChild(e);
+          return e;
+        }
+        function number(v){
+          if(v===null||String(v).trim()==='')throw Error('missing geometry');
+          var n=Number(v);if(!Number.isFinite(n)||Math.abs(n)>1000000)throw Error('invalid geometry');return n;
+        }
+        function geom(source,keys){var a={};keys.forEach(function(k){a[k]=number(source.getAttribute(k));});return a;}
+        function classes(source,allowed){return allowed.filter(function(c){return source.classList.contains(c);}).join(' ');}
+        var legend=Array.from(svg.closest('.topology-print-panel').querySelectorAll('.topology-legend > span'));
+        if(viewport.children.length>maxItems||legend.length>16)throw Error('diagram too large');
+        var bounds=viewport.getBBox(),x=number(bounds.x),y=number(bounds.y),bw=number(bounds.width),bh=number(bounds.height);
+        var pad=40,header=112+legend.length*24,w=Math.ceil(Math.max(780,bw+pad*2)),h=Math.ceil(header+Math.max(80,bh)+pad*2);
+        if(w>100000||h>100000||bw<0||bh<0)throw Error('diagram too large');
+        var out=elem('svg',{viewBox:'0 0 '+w+' '+h,width:w,height:h,role:'img'});
+        elem('title',{},out,'NetConfig saved-evidence diagram');
+        elem('desc',{},out,'Current selected diagram with browser-local layout; not live network proof or a complete evidence archive.');
+        elem('style',{},out,
+          'text{font-family:system-ui,sans-serif;fill:#17211c}.caption{font-size:13px}.heading{font-size:19px;font-weight:700}'+
+          '.topology-node circle{fill:#fff;stroke:#526158;stroke-width:2.5}.topology-node.kind-subnet circle{stroke:#2762a3;stroke-dasharray:5 4}'+
+          '.topology-node.state-observed circle{stroke:#247a4d}.topology-node.state-inferred circle{stroke:#8a5a00}.topology-node.state-unknown circle{stroke:#526158;stroke-dasharray:5 4}'+
+          '.topology-node-name{font-size:13px;font-weight:800}.topology-node-sub{font-size:10px;fill:#526158}'+
+          '.topology-edge{stroke:#526158;stroke-width:2}.topology-edge.observed,.topology-edge.physical{stroke:#247a4d;opacity:.82}'+
+          '.topology-edge.l3-connected{stroke:#2762a3;opacity:.82}.topology-edge.routing{stroke:#7654d5;opacity:.82;stroke-dasharray:8 5}'+
+          '.topology-edge.inferred,.topology-edge.reachability{stroke:#8a5a00;opacity:.7;stroke-dasharray:3 6}'+
+          '.topology-edge.freshness-stale,.topology-edge.freshness-mixed,.topology-edge.freshness-unknown{stroke:#8a5a00;stroke-dasharray:3 6;opacity:.82}'+
+          '.topology-edge-label{font-size:10px;font-weight:700;paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}');
+        elem('rect',{width:w,height:h,fill:'#fff'},out);
+        var caption=svg.closest('.topology-print-panel').querySelector('.topology-print-caption b');
+        elem('text',{x:pad,y:30,class:'heading'},out,caption.textContent);
+        elem('text',{x:pad,y:54,class:'caption'},out,'Selected diagram only; local layout, not live network or forwarding proof.');
+        elem('text',{x:pad,y:76,class:'caption'},out,'Labels may contain sensitive network information. Hidden evidence and tooltips excluded.');
+        legend.forEach(function(item,i){
+          var yy=100+i*24,swatch=item.querySelector('i'),kind='';
+          if(swatch){
+            if(swatch.classList.contains('unknown'))elem('circle',{cx:pad+12,cy:yy-4,r:6,fill:'none',stroke:'#526158','stroke-dasharray':'3 2'},out);
+            else{
+              kind=swatch.classList.contains('connected')?'l3-connected':swatch.classList.contains('routing')?'routing':swatch.classList.contains('inferred')?'inferred':'observed';
+              elem('line',{x1:pad,x2:pad+24,y1:yy-4,y2:yy-4,class:'topology-edge '+kind},out);
+            }
+          }else elem('line',{x1:pad,x2:pad+24,y1:yy-4,y2:yy-4,class:'topology-edge freshness-unknown'},out);
+          elem('text',{x:pad+34,y:yy,class:'caption'},out,item.textContent.trim());
+        });
+        var graph=elem('g',{transform:'translate('+(pad-x)+' '+(header+pad-y)+')'},out);
+        if(!viewport.children.length)elem('text',{x:pad,y:header+pad+20,class:'caption'},out,'No elements in the selected diagram; not proof of no network links.');
+        Array.from(viewport.children).forEach(function(source){
+          if(source.localName==='line'&&source.classList.contains('topology-edge')){
+            var a=geom(source,['x1','y1','x2','y2']);
+            a.class=classes(source,['topology-edge','observed','physical','l3-connected','routing','inferred','reachability','freshness-stale','freshness-mixed','freshness-unknown']);elem('line',a,graph);
+          }else if(source.localName==='text'&&source.classList.contains('topology-edge-label')){
+            var a=geom(source,['x','y']);a.class='topology-edge-label';a['text-anchor']='middle';elem('text',a,graph,source.textContent);
+          }else if(source.localName==='g'&&source.classList.contains('topology-node')){
+            var q=pos(source),g=elem('g',{class:classes(source,['topology-node','kind-subnet','state-observed','state-inferred','state-unknown']),transform:'translate('+number(q.x)+' '+number(q.y)+')'},graph);
+            var circles=Array.from(source.children).filter(function(e){return e.localName==='circle';});
+            if(circles.length!==1)throw Error('unexpected node geometry');
+            var r=number(circles[0].getAttribute('r'));if(r<=0)throw Error('invalid radius');elem('circle',{r:r},g);
+            ['topology-node-name','topology-node-sub'].forEach(function(cls){
+              var labels=Array.from(source.children).filter(function(e){return e.localName==='text'&&e.classList.contains(cls);});
+              if(labels.length!==1)throw Error('unexpected label geometry');
+              elem('text',{class:cls,'text-anchor':'middle',y:number(labels[0].getAttribute('y'))},g,labels[0].textContent);
+            });
+          }else throw Error('unexpected diagram geometry');
+        });
+        var xml=new XMLSerializer().serializeToString(out),blob=new Blob([xml],{type:'image/svg+xml;charset=utf-8'});
+        if(blob.size>maxBytes||new DOMParser().parseFromString(xml,'image/svg+xml').querySelector('parsererror'))throw Error('invalid or oversized SVG');
+        url=URL.createObjectURL(blob);link=document.createElement('a');link.href=url;link.download='netconfig-selected-topology.svg';document.body.appendChild(link);link.click();
+        status.textContent='SVG download requested.';
+      }catch(e){status.textContent='SVG export unavailable for this diagram. No partial file was produced.';}
+      finally{if(link)link.remove();if(url)setTimeout(function(){URL.revokeObjectURL(url);},1000);}
+    });
+  }
   setViewport();updateEdges();
 })();
 </script>"""
@@ -800,7 +912,8 @@ def render_snmp_health_summary(handler, device, dev, fx):
     """Render operator health from the canonical SensorEngine snapshot only."""
     # MC-1 contract: this renderer is consumption-only.  It must not refresh
     # sensors or read raw collection tables to recompute health semantics.
-    sensors = handler.manager.sensors.list(device=device, limit=2000)
+    from .monitor_diagnostics import public_sensor_diagnostic
+    sensors = [public_sensor_diagnostic(row) for row in handler.manager.sensors.list(device=device, limit=2000)]
     by_type = {}
     for sensor in sensors:
         by_type.setdefault(sensor.get("sensor_type"), []).append(sensor)
@@ -837,7 +950,7 @@ def render_snmp_health_summary(handler, device, dev, fx):
 
     cards = []
     from .monitor import snmp_availability
-    stale = snmp_availability(fx, handler.manager.settings) == "out of date"
+    stale = snmp_availability(fx, handler.manager.settings, manager=handler.manager, device=device) == "out of date"
 
     reachability = first("device.reachability")
     if stale:
@@ -874,6 +987,7 @@ def render_snmp_health_summary(handler, device, dev, fx):
 
     interface_status = by_type.get("interface.status", [])
     interface_errors = by_type.get("interface.errors", [])
+    interface_discards = by_type.get("interface.discards", [])
     interface_util = by_type.get("interface.utilization", [])
     if interface_status:
         real_rows = [row for row in interface_status if str(row.get("resource") or "")]
@@ -885,12 +999,23 @@ def render_snmp_health_summary(handler, device, dev, fx):
         warning_count = sum(1 for row in real_rows if row.get("status") == "WARNING")
         critical_count = sum(1 for row in real_rows if row.get("status") == "CRITICAL")
         unknown_count = sum(1 for row in real_rows if row.get("status") == "UNKNOWN")
-        combined = interface_status + interface_errors + interface_util
+        combined = interface_status + interface_errors + interface_discards + interface_util
         state = card_state(worst_status(combined))
         if total:
             value = f"{ok_count}/{total} healthy"
             detail = (f"{warning_count} warning · {critical_count} critical · "
                       f"{unknown_count} unknown")
+            # Legacy cumulative counters are retained as observations, but do
+            # not describe them as rate-based measurement alerts.
+            counter_rows = interface_errors + interface_discards
+            legacy = [r for r in counter_rows if r.get("resource") and r.get("source") != "interface_channels"]
+            measurements = [r for r in counter_rows if r.get("source") == "interface_channels"] + interface_util
+            affected = {r.get("resource") for r in measurements
+                        if r.get("status") in {"WARNING", "CRITICAL"}}
+            if affected:
+                detail += f" · {len(affected)} interface(s) with measurement alerts (conditions, not delivery receipts)"
+            if legacy:
+                detail += f" · {len(legacy)} legacy counter observation(s); rate not established"
         else:
             value = "No data"
             detail = sensor_detail(interface_status[0], "No interface evidence collected")
@@ -1137,6 +1262,16 @@ def _topology_edge_label(edge):
     return kind.replace("_", " ").title()
 
 
+def _l3_freshness_state(edge):
+    if edge.get("kind") not in {"DIRECTLY_CONNECTED", "NEXT_HOP"}:
+        return "NOT_APPLICABLE"
+    state = edge.get("freshness_state")
+    if state in {"FRESH", "STALE", "MIXED", "UNKNOWN"}:
+        return state
+    # Legacy aggregate fields describe only a representative observation.
+    return "UNKNOWN"
+
+
 def _topology_canvas_edges(edges, *, show_shared_nexthops=False):
     """Collapse reciprocal path evidence into one visual line, not overlays."""
     result, reciprocal, reachability = [], {}, {}
@@ -1192,6 +1327,9 @@ def _topology_canvas_edges(edges, *, show_shared_nexthops=False):
         else:
             if label not in current["path_labels"]:
                 current["path_labels"].append(label)
+            left, right = _l3_freshness_state(current), _l3_freshness_state(edge)
+            current["freshness_state"] = ("UNKNOWN" if "UNKNOWN" in {left, right}
+                                          else left if left == right else "MIXED")
             current["route_count"] = int(current.get("route_count") or 0) + int(
                 edge.get("route_count") or 0
             )
@@ -1235,6 +1373,19 @@ def _topology_view_tabs(active, *, show_inferred=False,
             '<a href="/topology?view=l3#route-learning">Check route learning status</a></p></div>')
 
 
+def _topology_svg_export_control():
+    return ('<button type="button" class="ghost" id="topology-export-svg">Download selected diagram SVG</button>'
+            '<span id="topology-export-status" role="status" class="muted"></span>')
+
+
+def _topology_print_caption(view):
+    label = {"physical": "Physical (L2)", "l3": "Layer 3", "combined": "Combined"}[view]
+    return (f'<div class="topology-print-caption"><b>NetConfig · {label}</b><br>'
+            'Current visible diagram only; current pan and zoom may clip elements. '
+            'Saved evidence is not live connectivity or forwarding proof. '
+            'Internal — Restricted. Not a sanitized or complete evidence export.</div>')
+
+
 def _render_l3_topology_page(handler, q, sess, view):
     from .web_evidence import route_learning_panel
     include_stale = _topology_flag(q, "include_stale")
@@ -1269,8 +1420,9 @@ def _render_l3_topology_page(handler, q, sess, view):
         detail = f'{prefix} · {interface} · VRF {edge.get("vrf") or "default"}'
         if addresses:
             detail += " · " + addresses
-        if edge.get("fresh") is False:
-            detail += " · out of date"
+        freshness = _l3_freshness_state(edge)
+        if freshness != "FRESH":
+            detail += " · " + freshness + " freshness"
         connected_details.setdefault(edge.get("from"), []).append(detail)
     evidence_node_ids = {
         str(value) for edge in edges for value in (edge.get("from"), edge.get("to"))
@@ -1311,7 +1463,12 @@ def _render_l3_topology_page(handler, q, sess, view):
                  f'{edge.get("route_origin") or "-"} · {edge.get("route_confidence") or "-"} · '
                  f'{edge.get("resolution_state") or "-"} · {edge.get("evidence_ref") or ""} · '
                  f'Destinations: {", ".join(edge.get("destination_prefixes") or []) or "-"}')
+        freshness = _l3_freshness_state(edge)
         edge_label = _topology_edge_label(edge)
+        if freshness not in {"FRESH", "NOT_APPLICABLE"}:
+            css += " freshness-" + freshness.lower()
+            title += " · " + freshness + " freshness"
+            edge_label = (edge_label + " · " if edge_label else "") + freshness
         svg.append(
             f'<line class="topology-edge {css}" data-from="{html.escape(src, quote=True)}" '
             f'data-to="{html.escape(dst, quote=True)}" x1="{x1:.1f}" y1="{y1:.1f}" '
@@ -1355,6 +1512,7 @@ def _render_l3_topology_page(handler, q, sess, view):
             f'<td>{html.escape(str(edge.get("next_hop") or "-"))}</td>'
             f'<td>{html.escape(str(edge.get("outgoing_interface") or "-"))}</td>'
             f'<td>{html.escape(str(edge.get("evidence_state") or ""))}</td>'
+            f'<td>{html.escape(_l3_freshness_state(edge))} freshness</td>' 
             f'<td>{html.escape(str(edge.get("route_origin") or ""))}</td>'
             f'<td>{html.escape(str(edge.get("route_confidence") or ""))}</td>'
             f'<td>{html.escape(str(edge.get("resolution_state") or ""))}</td>'
@@ -1405,10 +1563,11 @@ def _render_l3_topology_page(handler, q, sess, view):
            f'{"Hide" if show_shared_nexthops else "Show"} next-hop lines on shared subnets</a> ' if not combined else '')
         + f'<a class="badge {"b-chg" if show_unconnected else "b-dim"}" href="{html.escape(unconnected_link, quote=True)}">'
         f'{"Hide" if show_unconnected else "Show"} unconnected inventory ({hidden_nodes})</a> '
-        f'<button type="button" class="ghost" id="topology-fit">Reset view</button><button type="button" class="ghost" id="topology-reset">Reset layout</button></div></div>')
+        f'<button type="button" class="ghost" id="topology-fit">Reset view</button><button type="button" class="ghost" id="topology-reset">Reset layout</button><button type="button" class="ghost" id="topology-print">Print visible diagram</button>{_topology_svg_export_control()}</div></div>')
     note = ('<div class="topology-legend"><span><i class="topology-swatch"></i>PHYSICAL LLDP/CDP</span>'
             + ('' if combined else '<span><i class="topology-swatch connected"></i>DIRECTLY CONNECTED SUBNET</span>')
             + '<span><i class="topology-swatch routing"></i>RESOLVED NEXT-HOP ROUTE</span>'
+            + '<span>STALE / MIXED / UNKNOWN freshness: warning lines; not current forwarding proof</span>'
             + ('<span><i class="topology-swatch inferred"></i>FDB REACHABILITY</span>' if show_inferred else '')
             + ('' if combined else '<span><i class="topology-swatch unknown"></i>Subnet / unknown evidence</span>')
             + '</div>'
@@ -1421,16 +1580,171 @@ def _render_l3_topology_page(handler, q, sess, view):
                if combined else
                'Interface addresses create connected subnet nodes. Use Show next-hop lines on shared subnets to keep directional routing visible alongside the subnet. ')
             + 'FDB/MAC learning is an optional reachability overlay, never a physical or routing link.</p>')
-    learning = route_learning_panel(handler, sess, summary=summary, include_stale=include_stale)
+    learning = route_learning_panel(handler, sess, summary=summary, include_stale=include_stale,
+                                    stale_link=stale_link)
     return (_topology_view_tabs(
                 view, show_inferred=show_inferred,
                 show_unconnected=show_unconnected, include_stale=include_stale,
                 show_shared_nexthops=show_shared_nexthops)
-            + learning + f'<div class="panel">{toolbar}{note}{"".join(svg)}</div>{_TOPOLOGY_JS}'
-            f'<div class="panel"><h3>L3 evidence</h3><table><tr><th>Kind</th><th>From</th><th>To</th><th>VRF</th><th>Next hop</th><th>Interface</th><th>Evidence</th><th>Route source</th><th>Route proof</th><th>Resolution</th><th>Confidence</th><th>Resolution evidence</th><th>Routes</th></tr>'
-            f'{edge_rows or "<tr><td colspan=13 class=muted>No fresh L3 graph evidence yet. Run normal configuration collection on supported Layer-3 devices.</td></tr>"}</table></div>'
+            + learning + f'<div class="panel topology-print-panel">{_topology_print_caption(view)}{toolbar}{note}{"".join(svg)}</div>{_TOPOLOGY_JS}'
+            f'<div class="panel"><h3>L3 evidence</h3><table><tr><th>Kind</th><th>From</th><th>To</th><th>VRF</th><th>Next hop</th><th>Interface</th><th>Evidence</th><th>Freshness</th><th>Route source</th><th>Route proof</th><th>Resolution</th><th>Confidence</th><th>Resolution evidence</th><th>Routes</th></tr>'
+            f'{edge_rows or "<tr><td colspan=14 class=muted>No visible L3 graph evidence yet. Run normal configuration collection on supported Layer-3 devices.</td></tr>"}</table></div>'
             f'<div class="panel"><h3>Unresolved / ambiguous next hops</h3><table><tr><th>State</th><th>Device</th><th>VRF</th><th>Destination</th><th>Next hop</th><th>Route source</th><th>Route proof</th><th>Evidence</th></tr>'
             f'{issue_rows or "<tr><td colspan=8 class=muted>No unresolved or ambiguous next-hop evidence.</td></tr>"}</table></div>')
+
+
+_ASSET_EXPORT_COLUMNS = ("Device", "sysName", "Chassis serial", "Chassis MAC",
+                         "Chassis ID", "Reported model", "Capabilities", "Saved identity source",
+                         "Identity observed (UTC)", "Saved interfaces")
+
+
+def _asset_export_value(value):
+    """Conservative export-only refusal of unsafe or credential-like text.
+
+    Not a general secret detector: arbitrary mislabeled values cannot be certified
+    by inspecting text. The source must already be the admitted display projection.
+    """
+    import unicodedata
+
+    if not isinstance(value, str) or not value.strip():
+        return "Unknown"
+    normalized = unicodedata.normalize("NFKC", value)
+    if (len(value) > 256 or any(c in normalized for c in "<>")
+            or any(unicodedata.category(c).startswith("C") for c in value)
+            or re.search(r"\b(?:password|passwd|passphrase|secret|community|token|credential|authorization)\b"
+                         r"|\b(?:private|api|access)[ _-]*key\b|-----BEGIN|://", normalized, re.I)):
+        return "Excluded (unsafe text)"
+    return value
+
+
+def _asset_csv_export_panel(rows):
+    """Serialize only the fixed columns of the already displayed identity rows."""
+    import csv
+    import io
+    import json
+    import unicodedata
+
+    from .web_evidence import _csv_cell
+
+    if not rows:
+        return '<p class="muted">Asset CSV unavailable: no displayed identity rows.</p>'
+
+    def cell(value):
+        # Use the existing CSV formula defense, including compatibility-form prefixes.
+        safe = _csv_cell(value)
+        if not safe.startswith("'") and unicodedata.normalize("NFKC", safe).lstrip().startswith(("=", "+", "-", "@")):
+            safe = "'" + safe
+        output = io.StringIO(newline="")
+        csv.writer(output, quoting=csv.QUOTE_ALL).writerow([safe])
+        return output.getvalue().removesuffix("\r\n")
+
+    safe_rows = [tuple(_asset_export_value(v) for v in row) for row in rows]
+    if any(len(row) != len(_ASSET_EXPORT_COLUMNS) for row in safe_rows):
+        return '<p class="muted">Asset CSV unavailable: inconsistent displayed fields.</p>'
+    payload = html.escape(json.dumps({"headers": [cell(v) for v in _ASSET_EXPORT_COLUMNS],
+                                      "rows": [[cell(v) for v in row] for row in safe_rows]},
+                                     ensure_ascii=False), quote=True)
+    columns = " ".join(f'<label><input type="checkbox" data-asset-column="{i}"'
+                       + (' checked' if i in (0, 7, 8) else '') + f'> {html.escape(label)}</label>'
+                       for i, label in enumerate(_ASSET_EXPORT_COLUMNS))
+    options = "".join(f'<option value="{i}">Row {i + 1}: {html.escape(row[0])}</option>'
+                      for i, row in enumerate(safe_rows))
+    return (f'<details id="asset-csv-export" data-asset-csv="{payload}">'
+            '<summary>Export displayed asset evidence (CSV)</summary>'
+            '<p class="muted">Local download from this loaded page only. No fresh data or session check. '
+            'Choose the fields and range; review before sharing. Unsafe or credential-like text is excluded; '
+            'this is not a general secret scanner. Source and UTC time describe the saved record.</p>'
+            f'<fieldset><legend>Columns</legend>{columns}</fieldset>'
+            '<label>Range <select data-asset-range><option value="all">All displayed rows</option>'
+            f'{options}</select></label> '
+            '<button type="button" data-asset-download disabled>Download CSV</button> '
+            '<span role="status" data-asset-status>CSV unavailable until page script is ready.</span>'
+            '</details>' + _ASSET_EXPORT_JS)
+
+
+_ASSET_EXPORT_JS = r"""<script>
+(function(){
+  const root=document.getElementById('asset-csv-export');
+  if(!root)return;
+  const button=root.querySelector('[data-asset-download]');
+  const range=root.querySelector('[data-asset-range]');
+  const status=root.querySelector('[data-asset-status]');
+  const columns=Array.from(root.querySelectorAll('[data-asset-column]'));
+  let data;
+  try{
+    data=JSON.parse(root.getAttribute('data-asset-csv'));
+    if(!Array.isArray(data.headers)||data.headers.length!==10||!Array.isArray(data.rows)||!data.rows.length||
+       !data.headers.every(v=>typeof v==='string')||
+       !data.rows.every(r=>Array.isArray(r)&&r.length===10&&r.every(v=>typeof v==='string')))throw Error('Invalid export data');
+  }catch(e){status.textContent='CSV unavailable: invalid displayed data.';return;}
+  function selection(){
+    const indices=columns.filter(c=>c.checked).map(c=>Number(c.getAttribute('data-asset-column')));
+    if(!indices.length||indices.some(i=>!Number.isInteger(i)||i<0||i>=data.headers.length)||
+       new Set(indices).size!==indices.length)return null;
+    let rows;
+    if(range.value==='all')rows=data.rows;
+    else if(/^(0|[1-9][0-9]*)$/.test(range.value)&&Number(range.value)<data.rows.length)rows=[data.rows[Number(range.value)]];
+    else return null;
+    return {indices,rows};
+  }
+  function update(){
+    const selected=selection();
+    button.disabled=!selected;
+    status.textContent=selected?selected.rows.length+' row(s), '+selected.indices.length+' column(s)':'Select at least one column and a valid range.';
+  }
+  columns.forEach(c=>c.addEventListener('change',update));
+  range.addEventListener('change',update);
+  button.addEventListener('click',function(){
+    const selected=selection();
+    if(!selected){update();return;}
+    const csv='\uFEFF'+[data.headers,...selected.rows].map(row=>selected.indices.map(i=>row[i]).join(',')).join('\r\n')+'\r\n';
+    let url,link;
+    try{
+      url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+      link=document.createElement('a');link.href=url;link.download='netconfig-asset-evidence.csv';
+      document.body.appendChild(link);link.click();
+      status.textContent='Local CSV download requested. Review before sharing.';
+    }catch(e){status.textContent='Local CSV download failed.';}
+    finally{if(link)link.remove();if(url)setTimeout(()=>URL.revokeObjectURL(url),1000);}
+  });
+  update();
+})();
+</script>"""
+
+
+def _managed_identity_table(identities):
+    """Display only admitted saved identity metadata, not identity inference."""
+    def value(raw):
+        return raw if isinstance(raw, str) and raw.strip() else "Unknown"
+
+    def observed_at(raw):
+        if type(raw) not in (int, float) or not raw > 0:
+            return "Unknown"
+        try:
+            return time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(raw))
+        except (ValueError, OverflowError, OSError):
+            return "Unknown"
+
+    rows = []
+    export_rows = []
+    for record in identities:
+        fields = ("device", "sys_name", "chassis_serial", "chassis_mac",
+                  "chassis_id", "chassis_model", "sys_cap_enabled", "source")
+        display = tuple(value(record.get(key)) for key in fields) + (
+            observed_at(record.get("ts")), str(len(record.get("interfaces") or [])))
+        export_rows.append(display)
+        cells = "".join(f'<td>{html.escape(v)}</td>' for v in display)
+        rows.append(f'<tr>{cells}</tr>')
+    empty = '<tr><td colspan="10" class="muted">No saved managed identity rows available.</td></tr>'
+    return ('<div class="panel"><h3>Managed identity</h3>'
+            '<p class="muted">Saved identity record only; source and observation time belong to that record, '
+            'not independent per-field verification or current physical identity. '
+            'Missing fields are Unknown. OS and module coverage are not established by this view. '
+            'Interface count is the number of available saved interface rows, not a complete hardware inventory.</p>'
+            '<table><tr><th>Device</th><th>sysName</th><th>Chassis serial</th><th>Chassis MAC</th>'
+            '<th>Chassis ID</th><th>Reported model</th><th>Capabilities</th><th>Saved identity source</th>'
+            '<th>Identity observed (UTC)</th><th>Saved interfaces</th></tr>'
+            + ("".join(rows) or empty) + '</table>' + _asset_csv_export_panel(export_rows) + '</div>')
 
 
 def render_topology_page(handler, q, sess):
@@ -1439,9 +1753,7 @@ def render_topology_page(handler, q, sess):
         view = "physical"
     if view in {"l3", "combined"}:
         return _render_l3_topology_page(handler, q, sess, view)
-    rows = handler.manager.db.get_neighbors()
-    identities = handler.manager.topology_identities()
-    graph = handler.manager.topology_graph()
+    rows, identities, graph = handler.manager.physical_topology_context()
     show_inferred = _topology_flag(q, "show_inferred")
     show_unconnected = _topology_flag(q, "show_unconnected")
     show_shared_nexthops = _topology_flag(q, "show_shared_nexthops")
@@ -1535,12 +1847,6 @@ def render_topology_page(handler, q, sess):
                      f'<td>{html.escape(r.get("sys_name") or r.get("chassis_id") or "?")}</td>'
                      f'<td>{html.escape(r.get("port_id", ""))}</td><td>{html.escape(r.get("protocol", ""))}</td><td>{state}</td>'
                      f'<td class="muted">{html.escape(r.get("resolution_evidence", ""))}</td></tr>')
-    identity_rows = ''
-    for r in identities:
-        chassis = r.get("chassis_serial") or r.get("chassis_mac") or r.get("chassis_id") or ""
-        identity_rows += (f'<tr><td>{html.escape(r.get("device", ""))}</td><td>{html.escape(r.get("sys_name", ""))}</td>'
-                          f'<td>{html.escape(chassis)}</td><td>{html.escape(r.get("chassis_model", ""))}</td>'
-                          f'<td>{html.escape(r.get("sys_cap_enabled", ""))}</td><td>{len(r.get("interfaces") or [])}</td></tr>')
     root = (q.get("impact_device") or [""])[0].strip()
     root_port = (q.get("impact_port") or [""])[0].strip()
     impact_html = '<p class="muted">Choose a managed root device to inspect observed downstream L2 impact.</p>'
@@ -1579,22 +1885,21 @@ def render_topology_page(handler, q, sess):
                f'<a class="badge {"b-chg" if show_unconnected else "b-dim"}" '
                f'href="{html.escape(unconnected_link, quote=True)}">{"Hide" if show_unconnected else "Show"} unconnected inventory ({hidden_nodes})</a>'
                f'<button type="button" class="ghost" id="topology-fit">Reset view</button>'
-               f'<button type="button" class="ghost" id="topology-reset">Reset layout</button>{action}</div></div>')
+               f'<button type="button" class="ghost" id="topology-reset">Reset layout</button><button type="button" class="ghost" id="topology-print">Print visible diagram</button>{_topology_svg_export_control()}{action}</div></div>')
     legend = ('<div class="topology-legend"><span><i class="topology-swatch"></i>OBSERVED LLDP/CDP</span>'
               + ('<span><i class="topology-swatch inferred"></i>INFERRED FDB/MAC reachability (not adjacency)</span>' if show_inferred else '')
               + '<span><i class="topology-swatch unknown"></i>No adjacency evidence</span></div>'
               '<p class="topology-note">Physical defaults to confirmed LLDP/CDP adjacency. FDB/MAC learning paths and devices without evidence are hidden unless explicitly enabled. '
               'Drag nodes to arrange the canvas. Wheel to zoom; drag empty space to pan. Layout is stored only in this browser and never changes network truth.</p>')
-    inner = (f'<div class="panel">{toolbar}{legend}{"".join(svg)}</div>{_TOPOLOGY_JS}'
+    inner = (f'<div class="panel topology-print-panel">{_topology_print_caption("physical")}{toolbar}{legend}{"".join(svg)}</div>{_TOPOLOGY_JS}'
              f'<div class="panel topology-evidence-table"><h3>Visible topology evidence</h3><table><tr><th>Evidence</th><th>From</th><th>Local port</th><th>To</th><th>Remote port</th><th>Protocol</th><th>Confidence</th><th>Evidence detail</th></tr>'
              f'{evidence_rows or "<tr><td colspan=8 class=muted>No confirmed managed adjacency yet. Use Discover now, or explicitly show inferred/unconnected evidence.</td></tr>"}</table>'
              f'<p class="muted">Only LLDP/CDP OBSERVED edges are physical adjacency and are traversed by downstream-impact analysis.</p></div>'
              + (f'<details class="panel"><summary>Inferred FDB/MAC reachability evidence · {len(inferred_edges)} path(s) · not physical adjacency</summary>'
                 f'<table><tr><th>Evidence</th><th>From</th><th>Local port</th><th>To</th><th>Remote port</th><th>Protocol</th><th>Confidence</th><th>Evidence detail</th></tr>'
                 f'{inferred_rows or "<tr><td colspan=8 class=muted>No inferred FDB/MAC paths.</td></tr>"}</table></details>' if not show_inferred else '')
-             + f'<div class="panel"><h3>Managed identity</h3><table><tr><th>Device</th><th>sysName</th><th>Chassis identity</th><th>Model</th><th>Capabilities</th><th>Interfaces</th></tr>'
-             f'{identity_rows or "<tr><td colspan=6 class=muted>Device identity has not been collected yet.</td></tr>"}</table></div>'
-             f'<div class="panel"><h3>Downstream impact</h3><form method=get action="/topology"><select name=impact_device>{"".join(impact_opts)}</select> '
+             + _managed_identity_table(identities)
+             + f'<div class="panel"><h3>Downstream impact</h3><form method=get action="/topology"><select name=impact_device>{"".join(impact_opts)}</select> '
              f'<input name=impact_port value="{html.escape(root_port)}" placeholder="optional root port"> <button class="ghost">Analyze</button></form>{impact_html}</div>'
              f'<details class="panel"><summary>Raw LLDP/CDP observations · {len(rows)} rows · {len(unmanaged)} unmanaged · {len(ambiguous)} ambiguous</summary>'
              f'<table><tr><th>Device</th><th>Local port</th><th>Neighbour</th><th>Remote port</th><th>Protocol</th><th>State</th><th>Resolution evidence</th></tr>'
@@ -1604,6 +1909,28 @@ def render_topology_page(handler, q, sess):
         show_unconnected=show_unconnected,
         show_shared_nexthops=show_shared_nexthops) + inner
 
+
+
+def _interface_event_context(event):
+    """Explain the saved event without inferring its historical policy."""
+    kind = str(event.get("event_type") or "")
+    source = event.get("source_type")
+    if not (event.get("entity_type") == "interface" or kind in {"LINK_DOWN", "LINK_UP"}):
+        return ""
+    notes = []
+    if source == "snmp_trap" and kind in {"LINK_DOWN", "LINK_UP"}:
+        from .operational_events import _json_dict
+        if _json_dict(event.get("metadata")).get("protocol") == "snmp-trap":
+            notes.append("Saved wire trap is observation evidence, not a confirmed link alert.")
+    if source == "sensor_transition" and kind.startswith(("interface.errors.", "interface.discards.")):
+        if event.get("source") == "interface_channels":
+            notes.append("Saved cumulative count is not the evaluated rate.")
+        elif event.get("source") == "interface_stats":
+            notes.append("Legacy cumulative counter evidence; a rate is not established by this event.")
+    suppression = ("Marked suppressed" if event.get("suppressed") else "Not marked suppressed")
+    notes.append("Recorded suppression: " + suppression + "; not proof of notification delivery.")
+    notes.append("Current related Sensor is not proof of the historical policy or interface identity.")
+    return '<div class="interface-event-context">' + ''.join('<p>' + html.escape(n) + '</p>' for n in notes) + '</div>'
 
 
 def render_events_page(handler, q, sess):
@@ -1639,6 +1966,8 @@ def render_events_page(handler, q, sess):
             event = handler.manager.events.get(int(event_id_raw))
             if event:
                 related = handler.manager.events.related_sensor(event)
+                from .monitor_diagnostics import public_sensor_event
+                event=public_sensor_event(event)
                 related_html = '<span class="muted">No related current Sensor.</span>'
                 if related:
                     related_html = (
@@ -1659,7 +1988,8 @@ def render_events_page(handler, q, sess):
                     f'<div><span class="muted">Evidence reference</span><b>{html.escape(str(event.get("evidence_ref") or "-"))}</b></div>'
                     f'<div><span class="muted">Current related Sensor</span><b>{related_html}</b></div>'
                     '</div>'
-                    f'<p>{html.escape(str(event.get("message") or ""))}</p></div>'
+                    f'<p>{html.escape(str(event.get("message") or ""))}</p>'
+                    + _interface_event_context(event) + '</div>'
                 )
 
         suppressions = handler.manager.events.suppressions(True)
@@ -1711,16 +2041,16 @@ def render_netflow_section(handler, dev, collector):
     # datagrams, which must equal the device's Host/IP. When nothing matches,
     # explain WHY instead of a dead-end "no flows" note: the device may export
     # from a different source IP, or datagrams may have arrived without decoded
-    # flow records yet (awaiting a v9 template; IPFIX/v10 is not decoded).
+    # flow records yet (awaiting a v9 template; IPFIX has separate profile keys).
     empty = ""
     if col and not flows:
-        exporters = col.exporters() or {}
+        exporters = {k: v for k, v in (col.exporters() or {}).items() if not str(k).startswith("ipfix:")}
         host_pkts = col.packet_count(dev["host"])
         if host_pkts:
             empty = (f'<p class="muted">{host_pkts} datagram(s) received from '
                      f'<code>{html.escape(dev["host"])}</code>, but no flow records decoded yet. '
                      f'NetFlow v9 sends a template datagram before its data records, so the first '
-                     f'records appear shortly after the exporter starts; IPFIX/v10 is not yet decoded.</p>')
+                     f'records appear after an appropriate template. IPFIX/v10 requires a separate authorized profile.</p>')
         elif exporters:
             other = sorted(exporters.items(), key=lambda kv: kv[1], reverse=True)
             exp_rows = "".join(
@@ -1735,7 +2065,10 @@ def render_netflow_section(handler, dev, collector):
         else:
             empty = (f'<p class="muted">No flows received yet. Configure this device to export NetFlow to '
                      f'this server on <code>udp/{port}</code>.</p>')
-    return (f'<div class="panel"><h2>NetFlow traffic</h2><p class="muted">Traffic exported by <b>{html.escape(dev["host"])}</b>, '
+    from .web_traffic_health import link
+    review = f'<p>{link(dev["name"])}</p>' if dev.get("name") else ""
+    from .web_ipfix import device_links
+    return (review + device_links(m, dev) + f'<div class="panel"><h2>NetFlow traffic</h2><p class="muted">Traffic exported by <b>{html.escape(dev["host"])}</b>, '
             f'for the past 7 days. {status}</p>{history_notice(storage)}{offnote}{empty}</div>' + views + raw)
 
 

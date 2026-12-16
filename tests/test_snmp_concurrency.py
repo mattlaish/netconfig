@@ -17,7 +17,8 @@ def test_snmp_poll_all_uses_bounded_parallel_workers():
     active = 0
     maximum = 0
 
-    def poll(name, vendor_force=False):
+    def poll(name, vendor_force=False, *, refresh_aggregate=True):
+        assert refresh_aggregate is False
         nonlocal active, maximum
         with lock:
             active += 1

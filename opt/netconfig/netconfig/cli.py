@@ -150,6 +150,15 @@ def cmd_vault(m, args):
             fields["snmp_port"] = str(args.snmp_port)
         m.vault.set_secret(args.name, **fields)
         print(f"secret '{args.name}' stored")
+    elif args.action == "nxapi-set":
+        from .site_nxapi import enroll
+        _master(m)
+        if not args.confirm_restricted_role:
+            raise ValueError("Confirm dedicated device-side read-only role and ACL before enrollment")
+        ref=enroll(m,args.site,args.device,serial=args.serial,pin=args.certificate_sha256,username=args.username,
+                   password=getpass.getpass("Dedicated NX-API account password: "),
+                   scopes=[dict(vrf=vrf,prefix=prefix) for vrf,prefix in args.scope])
+        print(f"NX-API enrollment stored in {ref}; device role and report semantics not verified")
     elif args.action == "list":
         _master(m)
         for name, present in m.vault.list_secrets().items():
@@ -199,10 +208,7 @@ def _apply_inline_creds(m, device_name, args, secret_name=None):
         return None, None
     _master(m)  # unlock (prompt / env), exits with a clear message if it can't
     name = secret_name or f"{device_name}-cred"
-    try:
-        fields = dict(m.vault.get_secret(name))
-    except KeyError:
-        fields = {}
+    fields = {}
     if args.username:
         fields["username"] = args.username
     if args.ask_password:
@@ -221,7 +227,7 @@ def _apply_inline_creds(m, device_name, args, secret_name=None):
         fields["snmp_priv_pass"] = getpass.getpass("SNMP priv password: ")
     if args.snmp_port:
         fields["snmp_port"] = str(args.snmp_port)
-    m.vault.set_secret(name, **fields)
+    m.vault.merge_secret(name, fields)
     print(f"stored credentials in vault secret '{name}'")
     return (name if have_ssh else None), (name if have_snmp else None)
 
@@ -736,7 +742,12 @@ def cmd_snmp(m, args):
                 v /= 1000
             return f"{v:.0f}Tbps"
         print(f"{'#':<4} {'interface':<16} {'oper':<6} {'in':>11} {'out':>11} {'errs':>6}")
+        from .site_snmp_controller import current_topology_rows
+        current = {r['ifindex'] for r in current_topology_rows(m,ifs,'interfaces')}
         for i in ifs:
+            if i['ifindex'] not in current:
+                print(f"{i['ifindex']:<4} {i['descr'][:16]:<16} Unknown (retained observation)")
+                continue
             errs = (i["in_errors"] or 0) + (i["out_errors"] or 0)
             print(f"{i['ifindex']:<4} {i['descr'][:16]:<16} {i['oper']:<6} "
                   f"{_bps(i['in_bps']):>11} {_bps(i['out_bps']):>11} {errs:>6}")
@@ -882,7 +893,7 @@ def cmd_topology(m, args):
         for r in value["devices"]:
             print(f"  depth={r['depth']} {r['device']} via {r['via']}")
         return
-    rows = m.db.get_neighbors(args.device)
+    rows = m.topology(args.device)
     if args.json:
         print(json.dumps(rows, indent=2, sort_keys=True)); return
     for n in rows:
@@ -918,7 +929,8 @@ def cmd_endpoints(m, args):
 
 
 def cmd_events(m, args):
-    rows = m.events.list(limit=args.limit, device=args.device, include_suppressed=not args.unsuppressed_only)
+    from .monitor_diagnostics import public_sensor_event
+    rows = [public_sensor_event(row) for row in m.events.list(limit=args.limit, device=args.device, include_suppressed=not args.unsuppressed_only)]
     if args.json:
         print(json.dumps({"events": rows, "suppressions": m.events.suppressions(active_only=True)}, indent=2, sort_keys=True))
         return
@@ -930,18 +942,19 @@ def cmd_events(m, args):
 
 
 def cmd_alerts(m, args):
+    from .monitor_diagnostics import public_alerts
     life = m.alert_lifecycle
     if args.action == "list":
-        rows = life.list(state=args.state, device=args.device, limit=args.limit)
+        rows = public_alerts(m,life.list(state=args.state, device=args.device, limit=args.limit))
         if args.json:
             print(json.dumps(rows, indent=2, sort_keys=True)); return
         for r in rows:
             print(f"#{r['id']} {r['state']} {r['severity']} {r['device'] or '-'} {r['event_type']} x{r['event_count']} {r['message']}")
         return
     if args.action == "ack":
-        row=life.acknowledge(args.id,args.actor,args.note); print(json.dumps(row,indent=2,sort_keys=True) if args.json else f"alert #{row['id']} {row['state']}"); return
+        row=life.acknowledge(args.id,args.actor,args.note); print(json.dumps(public_alerts(m,[row])[0],indent=2,sort_keys=True) if args.json else f"alert #{row['id']} {row['state']}"); return
     if args.action == "resolve":
-        row=life.resolve(args.id,args.actor,args.note); print(json.dumps(row,indent=2,sort_keys=True) if args.json else f"alert #{row['id']} {row['state']}"); return
+        row=life.resolve(args.id,args.actor,args.note); print(json.dumps(public_alerts(m,[row])[0],indent=2,sort_keys=True) if args.json else f"alert #{row['id']} {row['state']}"); return
     if args.action == "maintenance-add":
         row=life.add_maintenance(args.name,args.actor,minutes=args.minutes,device=args.device or "",reason=args.reason or "")
         print(json.dumps(row,indent=2,sort_keys=True) if args.json else f"maintenance #{row['id']} {row['name']}"); return
@@ -1003,7 +1016,7 @@ def _cmd_lifecycle_offline(args):
                 sys.exit(1)
         elif args.action == "restore-local":
             out = restore_local_snapshot(
-                args.snapshot, home=home, config_path=args.config_path, confirm=args.confirm
+                args.snapshot, home=home, config_path=args.config_path, confirm=args.confirm, offline_confirm=args.offline_confirm
             )
         elif args.action == "verify-live":
             out = verify_live_state(
@@ -1015,7 +1028,8 @@ def _cmd_lifecycle_offline(args):
         elif args.action == "retention-candidates":
             out = {"candidates": retention_candidates(args.root, keep=args.keep), "keep": args.keep}
         elif args.action == "switch-postgres-rollback":
-            out = switch_postgres_database(home, args.target_dbname, confirm=args.confirm)
+            out = switch_postgres_database(home, args.target_dbname, confirm=args.confirm, offline_confirm=args.offline_confirm,
+                                           verify_source_fence=getattr(args, 'verify_source_fence', False))
         else:
             raise LifecycleError(f"unsupported lifecycle action: {args.action}")
     except LifecycleError as exc:
@@ -1026,6 +1040,8 @@ def _cmd_lifecycle_offline(args):
 
 def cmd_storage(m, args):
     import time
+    def task_time():
+        return None if getattr(m.db,"dialect","sqlite")=="postgres" else time.time()
     if args.action == "status":
         out = m.storage_status()
         out["nodes"] = m.db.list_cluster_nodes(time.time() - max(0, int(args.node_max_age)))
@@ -1041,30 +1057,30 @@ def cmd_storage(m, args):
         except Exception:
             print("--payload must be valid JSON", file=sys.stderr); sys.exit(2)
         row = m.db.enqueue_distributed_task(
-            args.queue, args.kind, payload, time.time(), replay_safe=args.replay_safe)
+            args.queue, args.kind, payload, task_time(), replay_safe=args.replay_safe)
         print(json.dumps(row, indent=2, sort_keys=True)); return
     if args.action == "claim":
         row = m.db.claim_distributed_task(
-            args.queue, args.worker, time.time(), args.lease_seconds,
+            args.queue, args.worker, task_time(), args.lease_seconds,
             instance_id=getattr(m, "cluster_instance_id", ""))
         print(json.dumps(row, indent=2, sort_keys=True)); return
     if args.action == "finish":
         row = m.db.finish_distributed_task(
-            args.id, args.worker, time.time(), ok=not args.failed,
+            args.id, args.worker, task_time(), ok=not args.failed,
             result=args.result or "", error=args.error or "",
             claim_token=args.claim_token, claim_generation=args.claim_generation)
         print(json.dumps(row, indent=2, sort_keys=True)); return
     if args.action == "renew":
         row = m.db.renew_distributed_task(
             args.id, args.worker, args.claim_token, args.claim_generation,
-            time.time(), args.lease_seconds)
+            task_time(), args.lease_seconds)
         print(json.dumps(row, indent=2, sort_keys=True)); return
     if args.action == "recover-expired":
         rows = m.ha.recover_expired_tasks(limit=args.limit)
         print(json.dumps(rows, indent=2, sort_keys=True)); return
     if args.action == "requeue-recovery":
         row = m.db.requeue_distributed_task(
-            args.id, time.time(), reason=args.reason or "explicit operator replay")
+            args.id, task_time(), reason=args.reason or "explicit operator replay")
         print(json.dumps(row, indent=2, sort_keys=True)); return
     if args.action == "migrate-sqlite":
         from .credentials import postgres_core_password
@@ -1110,6 +1126,8 @@ def _cmd_restore_postgres_offline(args):
     from . import config as _cfg
     from .credentials import postgres_core_password
     from .postgres_backup import restore_core_database
+    from .r8_hold import require_unheld
+    require_unheld()
 
     paths = _cfg.Paths(args.home)
     settings = _cfg.load_settings(paths)
@@ -1541,6 +1559,11 @@ def build_parser():
                       help="prompt for SNMPv3 priv password")
     sset.add_argument("--snmp-priv-proto", choices=["aes","aes192","aes256","aes192c","aes256c"])
     sset.add_argument("--snmp-port", type=int, help="non-standard SNMP port (default 161)")
+    nx=vs.add_parser("nxapi-set",help="Store a dedicated SITE-04 NX-API enrollment, no device access")
+    nx.add_argument("site"); nx.add_argument("device"); nx.add_argument("--serial",required=True)
+    nx.add_argument("--certificate-sha256",required=True); nx.add_argument("--username",required=True)
+    nx.add_argument("--scope",nargs=2,action="append",required=True,metavar=("VRF","PREFIX"))
+    nx.add_argument("--confirm-restricted-role",action="store_true")
     vs.add_parser("list")
     srm = vs.add_parser("rm"); srm.add_argument("name")
     vs.add_parser("unlock", help="verify the master password (CLI is stateless)")
@@ -1920,6 +1943,7 @@ def build_parser():
     lcr = lcs.add_parser("restore-local", help="restore local state after a failed upgrade")
     lcr.add_argument("snapshot")
     lcr.add_argument("--config-path", default="/etc/default/netconfig")
+    lcr.add_argument("--offline-confirm", required=True, help="must be ALL_NETCONFIG_WRITERS_STOPPED")
     lcr.add_argument("--confirm", required=True, help="must be RESTORE_LOCAL_STATE")
     lcl = lcs.add_parser("verify-live", help="compare current local state with a pre-upgrade snapshot")
     lcl.add_argument("snapshot")
@@ -1930,7 +1954,10 @@ def build_parser():
     lcc.add_argument("--keep", type=int, default=3)
     lcp = lcs.add_parser("switch-postgres-rollback", help="repoint settings to a pre-restored validated rollback database")
     lcp.add_argument("--target-dbname", required=True)
+    lcp.add_argument("--offline-confirm", required=True, help="must be ALL_NETCONFIG_WRITERS_STOPPED")
     lcp.add_argument("--confirm", required=True, help="must be SWITCH_POSTGRES_ROLLBACK")
+    lcp.add_argument('--verify-source-fence', action='store_true',
+                     help='require retired source closed/drained on the same PostgreSQL cluster over verify-full TLS; no HA rejoin')
     lc.set_defaults(func=None)
 
     ql = sub.add_parser("qualify", help="Q-1 runtime preflight or MC-10 correlation qualification")
@@ -2034,7 +2061,28 @@ def build_parser():
     dbgs.add_parser("status", help="show R66 read-only supportability snapshot")
     dbg.set_defaults(func=cmd_debug)
 
+    ping = sub.add_parser("ping",help="ICMP Ping settings and saved status")
+    ping_sub = ping.add_subparsers(dest="action",required=True)
+    ping_status=ping_sub.add_parser("status")
+    ping_status.add_argument("device")
+    ping_setup=ping_sub.add_parser("configure")
+    ping_setup.add_argument("device")
+    ping_setup.add_argument("--enabled",choices=["on","off"],required=True)
+    ping_setup.add_argument("--packets",type=int,default=4)
+    ping_setup.add_argument("--interval",type=int,default=60)
+    ping_setup.add_argument("--timeout-ms",type=int,default=1000)
+    ping.set_defaults(func=cmd_ping)
     return p
+
+
+def cmd_ping(manager,args):
+    if args.action=="status":
+        print(json.dumps({"settings":manager.ping.config(args.device),
+                          "current":manager.ping.current(args.device)},indent=2))
+    else:
+        manager.ping.configure(args.device,enabled=args.enabled=="on",
+                               packets=args.packets,interval_seconds=args.interval,timeout_ms=args.timeout_ms,actor=args.actor)
+        print("Ping settings saved. Background checks use the configured interval.")
 
 
 def main(argv=None):

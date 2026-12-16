@@ -27,11 +27,22 @@ class FakeRaw:
         self.executed = []
         self.closed = False
         self.claim_row = None
+        self.meta = {}
+        self.integer_columns = ["speed", "in_octets"]
     def execute(self, sql, params=()):
         self.executed.append((sql, tuple(params)))
         low = sql.lower()
         if "information_schema.columns" in low:
+            if "table_name='interface_stats' and data_type='integer'" in low:
+                assert not params
+                return FakeCursor([{"column_name": name} for name in self.integer_columns],
+                                  [("column_name",)], len(self.integer_columns))
+            assert "table_name=%s and column_name=%s" in low and len(params) == 2
             return FakeCursor([{"column_name": params[1]}], [("column_name",)], 1)
+        if low.startswith("insert into storage_meta"):
+            assert len(params) == 3
+            self.meta[params[0]] = {"value": params[1], "updated_ts": params[2]}
+            return FakeCursor(rowcount=1)
         if "pg_try_advisory_lock" in low:
             return FakeCursor([{"locked": True}], [("locked",)], 1)
         if "pg_advisory_unlock" in low:
@@ -39,10 +50,19 @@ class FakeRaw:
         if "for update skip locked" in low:
             row = self.claim_row
             return FakeCursor([row] if row else [], [("id",)], 1 if row else 0)
+        if low.startswith("update distributed_tasks set state='claimed'"):
+            worker, instance, claim_ts, lease_until, attempts, generation, token, updated, task_id = params
+            assert self.claim_row is not None and self.claim_row["id"] == task_id
+            self.claim_row.update(state="CLAIMED", claimed_by=worker, claimed_instance=instance, recovery_reason="",
+                                  claim_ts=claim_ts, lease_until=lease_until, attempts=attempts,
+                                  claim_generation=generation, claim_token=token, updated_ts=updated)
+            return FakeCursor(rowcount=1)
         if low.startswith("select * from distributed_tasks where id="):
-            return FakeCursor([{"id": int(params[0]), "attempts": 2, "state": "CLAIMED"}], [("id",)], 1)
+            assert self.claim_row is not None and self.claim_row["id"] == int(params[0])
+            return FakeCursor([dict(self.claim_row)], [("id",)], 1)
         if "select value,updated_ts from storage_meta" in low:
-            return FakeCursor([{"value": "ph2-1", "updated_ts": 1.0}], [("value",)], 1)
+            row = self.meta.get(params[0])
+            return FakeCursor([row] if row else [], [("value",)], int(row is not None))
         if low.startswith("select 1 as ok"):
             return FakeCursor([{"ok": 1}], [("ok",)], 1)
         if "returning id" in low:
@@ -90,7 +110,11 @@ def test_postgres_database_bootstrap_and_readiness_with_fake_driver():
         status = db.readiness()
         assert status["backend"] == "postgres"
         assert status["distributed_capable"] is True
-        assert status["schema_revision"] == "ph2-1"
+        assert status["schema_revision"] == Database.schema_revision
+        assert status["ok"] is True
+        assert drv.raw.meta["schema_revision"]["value"] == Database.schema_revision
+        assert ("ALTER TABLE interface_stats ALTER COLUMN speed TYPE BIGINT", ()) in drv.raw.executed
+        assert ("ALTER TABLE interface_stats ALTER COLUMN in_octets TYPE BIGINT", ()) in drv.raw.executed
         sql = "\n".join(q for q, _ in drv.raw.executed)
         assert "BIGSERIAL PRIMARY KEY" in sql.upper()
         assert "AUTOINCREMENT" not in sql.upper()
@@ -102,9 +126,13 @@ def test_postgres_claim_uses_skip_locked_and_advisory_lock():
     drv = FakeDriver()
     db = PostgresDatabase(params={"host": "db", "dbname": "netconfig"}, driver=drv)
     try:
-        drv.raw.claim_row = {"id": 7, "attempts": 1, "state": "PENDING"}
+        drv.raw.claim_row = {"id": 7, "attempts": 1, "state": "PENDING", "queue": "jobs",
+                             "kind": "collect", "payload": "{}", "available_ts": 90.,
+                             "replay_safe": 0, "created_ts": 90., "result": "", "error": ""}
         row = db.claim_distributed_task("jobs", "worker-a", 100.0, 60)
         assert row["id"] == 7
+        assert row["state"] == "CLAIMED" and row["claimed_by"] == "worker-a"
+        assert row["attempts"] == 2 and row["claim_generation"] == 1 and row["claim_token"]
         assert any("FOR UPDATE SKIP LOCKED" in q for q, _ in drv.raw.executed)
         assert db.try_advisory_lock("scheduler") is True
         assert db.try_advisory_lock("scheduler") is True
@@ -190,3 +218,17 @@ def test_sqlite_to_postgres_migration_copies_portable_rows(tmp_path):
         assert "setval(pg_get_serial_sequence" in sql
     finally:
         target.close()
+
+
+def test_postgres_fake_catalog_handles_empty_and_unknown_integer_columns():
+    # Explicitly cover the two real catalog query shapes without fabricating a
+    # column name from a nonexistent parameter, or broadening runtime DDL.
+    for columns in ([], ["unrelated_integer"]):
+        drv = FakeDriver()
+        drv.raw.integer_columns = columns
+        db = PostgresDatabase(params={"host": "db", "dbname": "netconfig"}, driver=drv)
+        try:
+            assert not any("ALTER TABLE interface_stats ALTER COLUMN" in q for q, _ in drv.raw.executed)
+            assert db.readiness()["ok"] is True
+        finally:
+            db.close()

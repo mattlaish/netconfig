@@ -34,6 +34,8 @@ class HistoryMaintenance:
             self.thread.start()
 
     def run_once(self, now=None, tables=CORE_HISTORY, postgres_history=True, before=None):
+        from .r8_hold import require_unheld
+        require_unheld()
         now = time.time() if now is None else float(now)
         counts, errors = {}, {}
         is_pg = getattr(self.manager.db, "dialect", "sqlite") == "postgres"
@@ -66,18 +68,51 @@ class HistoryMaintenance:
                             return result
                         count = self.manager.db.run_retryable_transaction(work)
                     else:
-                        deadline = time.monotonic() + 0.25
+                        deadline = time.monotonic() + (1.0 if table == "sensor_channel_samples" else 0.25)
                         raw.set_progress_handler(lambda deadline=deadline: time.monotonic() >= deadline, 1000)
+                        require_unheld()
                         raw.execute("BEGIN IMMEDIATE")
                         ensure_schema(raw)
                         count = retire_batch(raw, table, now=now, before=before)
                         expire_daily(raw, now)
+                        require_unheld()
                         raw.commit()
                     counts[table] = count
                 except Exception as exc:
                     if raw is not None:
                         raw.rollback()
                     errors[table] = type(exc).__name__
+            # Compact replay identities and closed gap metadata are not
+            # availability samples. Expire them separately even when no new
+            # check is being saved. Do not change a targeted history prune.
+            if is_pg and tables == CORE_HISTORY and before is None:
+                try:
+                    from .monitor_persistence import prune_receipts_and_closed_gaps
+                    from .storage_transactions import write_transaction
+                    def prune_shared(conn):
+                        conn.execute("SET LOCAL statement_timeout = '1000ms'")
+                        conn.execute("SET LOCAL lock_timeout = '50ms'")
+                        with write_transaction(conn):
+                            return prune_receipts_and_closed_gaps(conn,now)
+                    counts.update(self.manager.db.run_retryable_transaction(prune_shared))
+                except Exception as exc:
+                    errors['monitor_receipts_and_gaps']=type(exc).__name__
+            if not is_pg and tables == CORE_HISTORY and before is None:
+                try:
+                    names={r[0] for r in raw.execute("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('monitor_skipped_receipts','monitor_history_gaps')")}
+                    if len(names)==2:
+                        from .monitor_persistence import prune_receipts_and_closed_gaps
+                        deadline=time.monotonic()+0.25
+                        raw.set_progress_handler(lambda: time.monotonic()>=deadline,1000)
+                        require_unheld()
+                        raw.execute("BEGIN IMMEDIATE")
+                        retired=prune_receipts_and_closed_gaps(raw,now,staged=True)
+                        require_unheld()
+                        raw.commit()
+                        counts.update(retired)
+                except Exception as exc:
+                    raw.rollback()
+                    errors['monitor_receipts_and_gaps']=type(exc).__name__
         finally:
             if raw is not None:
                 raw.set_progress_handler(None, 0)
@@ -85,6 +120,12 @@ class HistoryMaintenance:
                     raw.close()
             if shared_lock is not None:
                 shared_lock.release()
+        try:
+            from .site_snmp_controller import prune_history
+            if hasattr(self.manager.db,"conn"):
+                counts["site_snmp_history"] = prune_history(self.manager,now)
+        except Exception as exc:
+            errors["site_snmp_history"] = type(exc).__name__
         self.status = {"retention_days": 7, "summary_days": 30, "last_cleanup": now,
                        "deleted": counts, "errors": errors}
         if errors and time.monotonic() >= self._last_log + 60:
@@ -113,8 +154,15 @@ class HistoryMaintenance:
         while not self.stop_event.is_set():
             try:
                 counts = self.run_once()
-                delay = (0.25 if any(n >= BATCH_ROWS for n in counts.values()) else
-                         1 if self._pg_backlog else 60)
+                try:
+                    from .site_sla_schedule import run_due
+                    if not self.stop_event.is_set():
+                        run_due(self.manager,stop=self.stop_event)
+                except Exception as exc:
+                    self.status["errors"]["site_sla_report_schedule"] = type(exc).__name__
+                    LOG.warning("Site SLA report schedule deferred (%s)", type(exc).__name__)
+                delay = (0.25 if any(n >= BATCH_ROWS or (key in {"monitor_skipped_receipts","monitor_history_gaps","monitor_projection_history_gaps"} and n >= 128) for key,n in counts.items()) else
+                         1 if self._pg_backlog or counts.get("sensor_channel_samples",0)>0 else 60)
             except Exception as exc:
                 self.status["errors"]["maintenance"] = type(exc).__name__
                 LOG.warning("History maintenance deferred (%s)", type(exc).__name__)

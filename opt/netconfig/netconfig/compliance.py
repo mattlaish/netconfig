@@ -341,3 +341,108 @@ def evaluate_fleet(store, devices, standard=None):
                                             r.get("unknown", 0) == 0),
                    "device_count": sum(1 for r in dev_reports if not r["skipped"])},
     }
+
+
+# Interpretation of saved reports only. Never calls an evaluator or writes history.
+def saved_device_summary(device):
+    counts = dict(passed=0, failed=0, unknown=0, not_applicable=0, unscored=0)
+    results = device.get("results")
+    invalid = not isinstance(results, list) or type(device.get("skipped", False)) is not bool
+    for row in results if isinstance(results, list) else []:
+        if not isinstance(row, dict) or type(row.get("scored", True)) is not bool:
+            invalid = True
+            continue
+        if not row.get("scored", True):
+            counts["unscored"] += 1
+            continue
+        key = {"pass": "passed", "fail": "failed", "unknown": "unknown",
+               "not_applicable": "not_applicable"}.get(str(row.get("status")))
+        if key is None:
+            invalid = True
+        else:
+            counts[key] += 1
+    for key in ("passed", "failed", "unknown", "not_applicable"):
+        if key in device and (type(device[key]) is not int or device[key] != counts[key]):
+            invalid = True
+    if device.get("skipped") and (not isinstance(results, list) or results):
+        invalid = True
+    if counts["failed"]:
+        state, label = "bad", "Needs attention"
+    elif invalid or counts["unknown"]:
+        state, label = "dim", "Not fully evaluated"
+    elif device.get("skipped"):
+        state, label = "dim", "No config"
+    elif counts["passed"]:
+        state, label = "ok", "Passed"
+    else:
+        state, label = "dim", "Not evaluated"
+    return dict(counts, state=state, label=label, inconsistent=invalid)
+
+
+def saved_report_summary(report):
+    """Read-only interpretation; legacy totals are not evaluation authority."""
+    if not isinstance(report, dict) or not isinstance(report.get("devices"), list):
+        return None
+    devices = report["devices"]
+    if any(not isinstance(d, dict) or not isinstance(d.get("device"), str) or not d["device"]
+           for d in devices):
+        return None
+    if len({d["device"] for d in devices}) != len(devices):
+        return None
+    rows = [saved_device_summary(d) for d in devices]
+    totals = {k: sum(row[k] for row in rows)
+              for k in ("passed", "failed", "unknown", "not_applicable", "unscored")}
+    totals["passing_devices"] = sum(row["state"] == "ok" for row in rows)
+    totals["device_count"] = len(rows)
+    totals["incomplete_devices"] = sum(row["state"] == "dim" for row in rows)
+    return dict(devices=devices, rows=rows, totals=totals)
+
+
+def evaluate_saved_config_fleet(store, devices, standard=None):
+    """Explicit saved-only audit. No live checks, collection, or raw config evidence."""
+    from collections import Counter
+    from .store import _safe_name
+
+    if standard is not None and standard not in standards():
+        raise ValueError("Unsupported standard")
+    names = Counter(_safe_name(d["name"]) for d in devices)
+    rows = []
+    for dev in devices:
+        types = _types_of(dev)
+        name = dev["name"]
+        results = []
+        provenance = None
+        if "network" in types:
+            snapshot = (store.verified_current_config(name)
+                        if names[_safe_name(name)] == 1 else None)
+            if snapshot is not None:
+                results = evaluate_device(snapshot["text"], dev["platform"], standard)
+                if results:
+                    provenance = {key: snapshot[key] for key in ("sha256", "version")}
+                    # Rule evidence may contain credentials even in stored archives.
+                    # Preserve result and remediation without copying config lines.
+                    for row in results:
+                        row["evidence"] = "Evaluated saved configuration; raw evidence omitted."
+            if not results:
+                results.append(_r("SAVED-CONFIG-UNAVAILABLE", "Saved configuration evaluation",
+                                  standard or "Saved configuration", "medium", None,
+                                  "No eligible verified snapshot or applicable rule.",
+                                  "Review the saved archive and platform. No collection was run."))
+        if types - {"network"} or not results:
+            results.append(_r("SAVED-ONLY-SCOPE", "Other device checks not evaluated",
+                              standard or "Saved configuration", "medium", None,
+                              "Saved configuration audit does not perform live checks.",
+                              "Use existing authorized review procedures if appropriate."))
+        counts = {state: sum(r["status"] == state for r in results)
+                  for state in ("pass", "fail", "unknown", "not_applicable")}
+        rows.append({"device": name, "platform": dev["platform"], "types": sorted(types),
+                     "passed": counts["pass"], "failed": counts["fail"],
+                     "unknown": counts["unknown"], "not_applicable": counts["not_applicable"],
+                     "skipped": False, "results": results, "saved_config": provenance})
+    totals = {state: sum(row[key] for row in rows) for state, key in
+              (("pass", "passed"), ("fail", "failed"), ("unknown", "unknown"),
+               ("not_applicable", "not_applicable"))}
+    totals["checks"] = totals["pass"] + totals["fail"] + totals["unknown"]
+    totals["compliant_devices"] = sum(saved_device_summary(row)["state"] == "ok" for row in rows)
+    totals["device_count"] = len(rows)
+    return {"mode": "saved-config", "devices": rows, "totals": totals}

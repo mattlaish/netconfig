@@ -55,7 +55,7 @@ def _neighbor_port_keys(row):
     return keys
 
 
-def correlate(db, device=None, *, inventory=None, max_age=1800, now=None, port_filters=None):
+def correlate(db, device=None, *, inventory=None, max_age=1800, now=None, port_filters=None, row_filter=None, neighbor_filter=None, unknown_adjacency_devices=()):
     """Return endpoint attachment records with explicit confidence/provenance.
 
     Fresh FDB observations on ports with LLDP/CDP neighbours are treated as
@@ -68,10 +68,12 @@ def correlate(db, device=None, *, inventory=None, max_age=1800, now=None, port_f
     # Correlate globally first. ARP/IP-neighbour evidence often lives on an L3
     # gateway while FDB evidence lives on access/distribution switches. Filtering
     # either table by device before the MAC join breaks the IP -> MAC -> port chain.
-    ip_rows = db.get_ip_neighbors()
-    fdb_rows = db.get_vlan_fdb()
-    topo = db.get_neighbors()
+    select = row_filter or (lambda rows, category: rows)
+    ip_rows = select(db.get_ip_neighbors(), "ip_neighbors")
+    fdb_rows = select(db.get_vlan_fdb(), "vlan_fdb")
+    topo = neighbor_filter() if neighbor_filter else db.get_neighbors()
 
+    unknown_adjacency_devices = set(unknown_adjacency_devices)
     neighbor_ports = {}
     downstream = {}
     for n in topo:
@@ -93,8 +95,8 @@ def correlate(db, device=None, *, inventory=None, max_age=1800, now=None, port_f
     if inventory:
         try:
             inferred = _topology.infer_fdb_edges(
-                fdb_rows, inventory, db.get_topology_device_identities(),
-                db.get_topology_interfaces())
+                fdb_rows, inventory, select(db.get_topology_device_identities(), "identity"),
+                select(db.get_topology_interfaces(), "interfaces"))
         except Exception:
             inferred = []
         for edge in inferred:
@@ -129,6 +131,7 @@ def correlate(db, device=None, *, inventory=None, max_age=1800, now=None, port_f
         match = sorted(keys & nkeys)
         item["fresh"] = _fresh(row.get("ts"), now, max_age)
         item["neighbor_facing"] = bool(match)
+        item["adjacency_coverage_unknown"] = item.get("device") in unknown_adjacency_devices and not bool(match)
         filters = (port_filters or {}).get(item.get("device"), {})
         matching_keys = row_port_keys(item) & set(filters)
         # An exception identified by either name or index wins over trunk rules.
@@ -146,12 +149,17 @@ def correlate(db, device=None, *, inventory=None, max_age=1800, now=None, port_f
         ips = sorted(by_mac_ip.get(mac, []), key=lambda r: (r.get("ip", ""), r.get("device", "")))
         fdb = by_mac_fdb.get(mac, [])
         fresh = [r for r in fdb if r.get("fresh")]
-        direct = [r for r in fresh if not r.get("neighbor_facing") and not r.get("trunk_filtered")]
+        unknown_location = [r for r in fresh if r.get("adjacency_coverage_unknown") and not r.get("trunk_filtered")]
+        direct = [r for r in fresh if not r.get("neighbor_facing") and not r.get("trunk_filtered") and not r.get("adjacency_coverage_unknown")]
         fresh_ip = [r for r in ips if r.get("fresh")]
         status = "UNRESOLVED"
         confidence = "NONE"
         observation = None
-        if len(direct) == 1:
+        if unknown_location and len(direct) <= 1:
+            # Absence of an LLDP/CDP row under positive-only coverage is not
+            # evidence that this port is non-transit or that a sibling is unique.
+            status, confidence = "UNRESOLVED", "NONE"
+        elif len(direct) == 1:
             observation = direct[0]
             # One observed non-neighbour-facing port is NOT proof of direct
             # attachment: an unmanaged bridge may exist beyond it.
@@ -177,6 +185,7 @@ def correlate(db, device=None, *, inventory=None, max_age=1800, now=None, port_f
             "direct_connection_proven": False,
             "location_note": "FDB observations do not prove a direct physical connection.",
             "candidates": direct,
+            "unknown_location_observations": unknown_location,
             "transit_observations": transit,
             "neighbor_observations": ips,
             "max_age_seconds": max_age,
@@ -193,6 +202,7 @@ def correlate(db, device=None, *, inventory=None, max_age=1800, now=None, port_f
                     "vlan_id": r.get("vlan_id", ""), "source": r.get("source", ""),
                     "fresh": bool(r.get("fresh")),
                     "transit": bool(r.get("neighbor_facing") or r.get("trunk_filtered")),
+                    "adjacency_coverage_unknown": bool(r.get("adjacency_coverage_unknown") and not r.get("trunk_filtered")),
                     "trunk_filtered": bool(r.get("trunk_filtered")),
                     "filter_reason": r.get("filter_reason") or "",
                 } for r in fdb],
@@ -228,7 +238,7 @@ def endpoint_matches(row, needle):
     values.extend([attachment.get("device", ""), attachment.get("ifdescr", ""),
                    attachment.get("ifindex", ""), attachment.get("bridge_port", ""),
                    attachment.get("vlan_id", "")])
-    for item in (row.get("candidates") or []) + (row.get("transit_observations") or []):
+    for item in (row.get("candidates") or []) + (row.get("transit_observations") or []) + (row.get("unknown_location_observations") or []):
         values.extend([item.get("device", ""), item.get("ifdescr", ""),
                        item.get("ifindex", ""), item.get("bridge_port", "")])
     return any(needle in str(value or "").lower() for value in values)

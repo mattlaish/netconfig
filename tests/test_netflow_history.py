@@ -155,7 +155,7 @@ def test_exporter_filter_is_bound_and_query_limit_is_explicit(store):
     got, truncated = store.read(now - 60, now, limit=1)
     assert truncated and len(got) == 1
     html = history_notice({"source": "postgres", "truncated": True, "query_limit": 1})
-    assert "Results are incomplete" in html and "Older records remain stored" in html
+    assert "Results are incomplete" in html and "Older records may remain stored" in html
 
 
 def test_history_backend_reuses_vault_password_without_interface_enable(tmp_path):

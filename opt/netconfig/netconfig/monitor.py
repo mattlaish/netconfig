@@ -10,6 +10,7 @@ Metrics an alert rule can target (kind -> what is compared):
 """
 import re
 import time
+import uuid
 
 from . import portmon, appmon, mailer
 from .workspaces import enabled as workspace_enabled
@@ -47,18 +48,19 @@ def _types(dev):
 
 def saved_check_targets(dev):
     """Use the same targets as the background and on-demand checks."""
-    types = _types(dev)
-    targets = {}
-    if "system" in types:
-        targets.update({("port", f"{proto}/{port}"): None
-                        for proto, port in portmon.parse_ports(dev.get("monitor_ports"))})
-    if "application" in types:
-        targets.update({("http", url): expected for url, expected in
-                        appmon.parse_targets(dev.get("monitor_urls"), dev["host"])})
-    return targets
+    from .monitor_checks import saved_targets
+    return saved_targets(dev, _types(dev))
 
 
 def check_availability(kind, status, expected=None):
+    if kind=="cloud_read":
+        return "unknown"
+    if kind in {"sql_health","vcenter","hyperv","azure_health"}:
+        return "up" if status=="normal" else "down" if status=="abnormal" else "unknown"
+    if kind == "ntp":
+        return "up" if status == "within_limit" else "down" if status in {"offset_exceeded","unsynchronized"} else "unknown"
+    if kind == "dns":
+        return "up" if status == "match" else "down" if status in {"mismatch", "not_found"} else "unknown"
     if kind == "port":
         if status == "open":
             return "up"
@@ -87,11 +89,19 @@ def status_is_current(timestamp, interval, now=None):
         return False
 
 
-def snmp_availability(facts, settings, now=None):
+def snmp_availability(facts, settings, now=None, *, manager=None, device=None):
+    if manager is not None and device:
+        from .site_snmp_controller import system_state
+        state=system_state(manager,device)
+        if state is not None:
+            return "out of date" if state=="unknown" else state
     if not facts:
         return "not polled"
     if not status_is_current(facts.get("last_polled"), settings.get("snmp_poll_interval"), now):
         return "out of date"
+    from .monitor_diagnostics import snmp_fact_reason
+    if snmp_fact_reason(facts):
+        return "unknown"
     return "up" if facts.get("reachable") else "unreachable"
 
 
@@ -99,15 +109,31 @@ def saved_availability(manager, dev, now, rows=None):
     targets = saved_check_targets(dev)
     if rows is None:
         rows = manager.db.latest_monitor_results(dev["name"], targets)
-    interval = int(manager.settings.get("monitor_poll_interval") or 0)
+    from .monitor_inheritance import effective
+    interval = effective(manager,dev["name"])["seconds"]
     counts = dict(up=0, down=0, unknown=0)
     for key, expected in targets.items():
+        # Provider observations (including CPU sampling) are not device availability.
+        if key[0]=="cloud_read":
+            continue
         row = rows.get(key)
+        from .service_channels import current,PARENTS
+        service=current(manager,dev["name"],PARENTS[key[0]],key[1],now)
+        if service:
+            counts[service["state"] if service["state"] in counts else "unknown"]+=1
+            continue
+        if key[0] in {"dns","ntp","sql_health","vcenter","hyperv","azure_health","cloud_read"}:
+            # No legacy scalar fallback for a new, typed, context-bound check.
+            counts["unknown"] += 1
+            continue
         if row and status_is_current(row["ts"], interval, now):
             state = check_availability(key[0], row["status"], expected)
         else:
             state = "unknown"
         counts[state] += 1
+    ping = getattr(manager,"ping",None)
+    if ping and ping.active(dev["name"]):
+        counts[ping.current(dev["name"],now)["state"]] += 1
     return counts
 
 
@@ -150,47 +176,68 @@ def endpoint_detail(result, tls=False):
     return ""
 
 
-def run_device_checks(manager, dev):
+def run_device_checks(manager, dev, *, include_events=False):
     from .site_collectors import assigned_devices
     if dev["name"] in assigned_devices(manager):
         raise ValueError("This device is checked by its site collector. Review the site's connection or release its assignment before checking from this server.")
-    from .monitor_schedule import claim_check, release_check
+    from .monitor_schedule import claim_check, release_check, require_work_claim
+    from .stop_checks import active
+    if active(manager, dev["name"],key="*"):
+        raise ValueError("Central Ping/Service Stop-check hold is active.")
     if not claim_check(manager, dev["name"], "*"):
         raise ValueError("A check is already running for this device. Wait for its result before checking again.")
     try:
-        return _run_device_checks(manager, dev)
+        require_work_claim(manager,dev["name"],"*")
+        rows = _run_device_checks(manager, dev)
+        from .monitor_diagnostics import DEFERRED_CODES
+        executed = [r for r in rows if not (r.get("status")=="not_executed" and
+                    r.get("kind") in {"cloud_read","azure_health"} and r.get("reason_code") in DEFERRED_CODES)]
+        if getattr(manager.db,"dialect","sqlite")=="postgres":
+            with manager.db.conn.transaction():
+                require_work_claim(manager,dev["name"],"*")
+                events = persist_results(manager, dev, executed)
+                require_work_claim(manager,dev["name"],"*")
+        else:
+            events = persist_results(manager, dev, executed)
+        from .monitor_diagnostics import fields
+        for row in executed:
+            row.update(fields(row["status"],row.get("detail") or ""))
+            if "retry_after_seconds" in row:
+                row["retry_at"]=row["observed_at"]+row["retry_after_seconds"]
+        return (rows, events) if include_events else rows
     finally:
         release_check(manager, dev["name"], "*")
 
 
 def _run_device_checks(manager, dev):
-    """Run the checks appropriate to the device's type(s) and record history.
+    """Acquire completed checks; persistence is owned by run_device_checks.
     Returns a list of result dicts: {kind, target, status, value}."""
     out = []
     types = _types(dev)
     host = dev["host"]
     if "system" in types and (dev.get("monitor_ports") or "").strip():
-        for c in portmon.check_ports(host, dev["monitor_ports"], timeout=1.5):
-            tgt = f'{c["proto"]}/{c["port"]}'
-            detail = (f"{tgt}: no UDP reply; the port may be open or filtered. Use an application-level check to confirm."
-                      if c["state"] == "open|filtered" else "")
-            out.append({"kind": "port", "target": tgt, "status": c["state"],
-                        "value": c.get("ms"), "detail": detail})
+        # Existing admitted Port checks share the bounded child lifecycle.
+        # No advanced PostgreSQL adapter admission is granted here.
+        from .monitor_schedule import manual_service_checks
+        out.extend(manual_service_checks(manager,dev,"port"))
+    if "system" in types and dev.get("enabled") and getattr(manager.db,"dialect","sqlite") == "sqlite":
+        from .dns_adapter import manual
+        out.extend(manual(dev, manager=manager))
+        from .ntp_adapter import manual as ntp_manual
+        out.extend(ntp_manual(dev, manager=manager))
+        from .sql_health_adapter import manual as sql_manual
+        out.extend(sql_manual(dev, manager=manager))
+        from .vcenter_adapter import manual as vc_manual
+        out.extend(vc_manual(dev, manager=manager))
+        from .hyperv_adapter import manual as hv_manual
+        out.extend(hv_manual(dev, manager=manager))
+        from .azure_health_adapter import manual as az_manual
+        out.extend(az_manual(manager,dev))
+        from .cloud_read_adapter import manual as cloud_manual
+        out.extend(cloud_manual(manager,dev))
     if "application" in types:
-        spec = (dev.get("monitor_urls") or "").strip() or f"https://{host}/"
-        for r in appmon.check_all(spec, host, timeout=5.0):
-            code = r.get("status")
-            out.append({"kind": "http", "target": r["url"],
-                        "status": str(code) if code is not None else "down",
-                        "value": r.get("ms"), "detail": endpoint_detail(r)})
-            tls = r.get("tls")
-            if tls:
-                out.append({"kind": "tls", "target": r["url"],
-                            "status": "valid" if tls.get("valid") else "invalid",
-                            "value": tls.get("expires_days"), "detail": endpoint_detail(r, tls=True)})
-    for r in out:
-        manager.db.record_result(dev["name"], r["kind"], r["target"], r["status"],
-                                 r.get("value"), detail=r.get("detail", ""))
+        from .monitor_schedule import manual_service_checks
+        out.extend(manual_service_checks(manager,dev,"http"))
     return out
 
 
@@ -267,6 +314,12 @@ def _sensor_status_for_metric(manager, dev, metric, result):
 
     status = str(result.get("status") or "").lower()
     value = result.get("value")
+    if metric in {"sql_health","vcenter","hyperv","azure_health","cloud_read"}:
+        return {"normal":"OK","abnormal":"CRITICAL"}.get(status,"UNKNOWN"), []
+    if metric == "ntp_sync":
+        return {"within_limit":"OK","offset_exceeded":"CRITICAL","unsynchronized":"CRITICAL"}.get(status,"UNKNOWN"), []
+    if metric == "dns_answer":
+        return {"match":"OK", "mismatch":"CRITICAL", "not_found":"CRITICAL"}.get(status, "UNKNOWN"), []
     if metric == "port_state":
         if status == "open|filtered":
             return "UNKNOWN", []
@@ -297,7 +350,21 @@ def _monitor_sensor_specs(manager, dev, results):
         kind = result.get("kind")
         target = str(result.get("target") or "")
         metrics = []
-        if kind == "port":
+        if kind == "cloud_read":
+            metrics = [("cloud_read","cloud.read_observation",result.get("status"),"")]
+        elif kind == "azure_health":
+            metrics = [("azure_health","cloud.azure_resource_health",result.get("status"),"")]
+        elif kind == "hyperv":
+            metrics = [("hyperv","virtualization.hyperv_resource",result.get("status"),"")]
+        elif kind == "vcenter":
+            metrics = [("vcenter","virtualization.vcenter_resource",result.get("status"),"")]
+        elif kind == "sql_health":
+            metrics = [("sql_health","application.sql_health",result.get("status"),"")]
+        elif kind == "ntp":
+            metrics = [("ntp_sync","application.ntp_sync",result.get("status"),"")]
+        elif kind == "dns":
+            metrics = [("dns_answer", "application.dns_answer", result.get("status"), "")]
+        elif kind == "port":
             metrics = [("port_state", "service.port_state", result.get("status"), "")]
         elif kind == "http":
             metrics = [
@@ -325,7 +392,23 @@ def _monitor_sensor_specs(manager, dev, results):
     return specs
 
 
-def normalize_results(manager, dev, results):
+def persist_results(manager, dev, results):
+    """Commit one completed central service acquisition and all projections.
+
+    The retained raw identity is the transaction receipt. Legacy and Site
+    ingestion retain their separate existing contracts; no device I/O here.
+    """
+    from .monitor_persistence import persist
+    return persist(manager, dev, results)
+
+
+def normalize_results(manager, dev, results, *, observed_at=None, source_key=None, target_only=False):
+    from . import service_channels
+    return _normalize_results(manager, dev, results, observed_at=observed_at, source_key=source_key,
+                              target_only=target_only, projector=service_channels.project)
+
+
+def _normalize_results(manager, dev, results, *, observed_at=None, source_key=None, target_only=False, projector):
     """Persist monitor observations as Sensors and bridge only state changes.
 
     The function performs no network I/O. First-seen WARNING/CRITICAL evidence is
@@ -334,14 +417,56 @@ def normalize_results(manager, dev, results):
     """
     before = manager.sensors.latest_transition_id()
     initial_events = []
-    for spec in _monitor_sensor_specs(manager, dev, results):
+    specs=[]
+    stamp=time.time() if observed_at is None else float(observed_at)
+    from . import service_channels
+    # An adapter retry of the same completed result retains its acquisition
+    # identity. A later real check returns a new result object/token.
+    for result in results:
+        if result.get("kind") in service_channels.PARENTS or result.get("kind") == "ping":
+            result.setdefault("observed_at", stamp)
+            result.setdefault("sample_token", uuid.uuid4().hex)
+    from .storage_transactions import write_transaction
+    # Group the Channel writes for this completed target batch. Keep legacy
+    # scalar and alert projection on their existing recoverable path; no I/O
+    # or fleet-wide refresh runs inside this transaction.
+    with write_transaction(manager.db.conn):
+        for result in results:
+            if result.get("kind") in service_channels.PARENTS:
+                legacy=_monitor_sensor_specs(manager,dev,[result])
+                specs.extend(projector(manager,dev,result,legacy,
+                    observed_at=float(result.get("observed_at",stamp)),
+                    source_key=source_key or getattr(manager,"cluster_owner_id","controller")))
+        for result in results:
+            if result.get("kind")=="ping":
+                from .icmp import DEFINITIONS,DEFAULT_LIMITS
+                specs.append(manager.channels.record(
+                    sensor_type="network.ping",device=dev["name"],resource="icmp",
+                    definitions=DEFINITIONS,values=result["values"],primary="latency",
+                    default_limits=DEFAULT_LIMITS,quality="unknown" if result["status"]=="unknown" else "valid",
+                    message=result.get("detail") or "",
+                    observed_at=float(result.get("observed_at",stamp)),
+                    context_key=result.get("assignment_key") or result.get("context_key", ""),
+                    observer=result.get("observer") or getattr(manager,"cluster_node_id","controller"),
+                    source_key=source_key or result.get("source_key") or getattr(manager,"cluster_owner_id","controller"),
+                    max_gap_seconds=max(30,min(259200,manager.ping.config(dev["name"])["interval_seconds"]*3)),
+                    sample_token=result.get("sample_token", "")))
+    for spec in specs:
+        if not spec.get("projection_allowed", True):
+            continue
         previous = manager.db.conn.execute(
             "SELECT * FROM sensors WHERE sensor_type=? AND device=? AND resource=?",
             (spec["sensor_type"], spec["device"], spec["resource"])).fetchone()
+        repaired=service_channels.repair_alert_projection(manager,spec,previous)
+        if repaired is not None:
+            initial_events.append(repaired)
+        if spec.get("replayed") and previous and previous["updated_at"]>=spec["observed_at"]:
+            continue
         manager.sensors.upsert(
             spec["sensor_type"], device=spec["device"], resource=spec["resource"],
             value=spec["value"], unit=spec["unit"], status=spec["status"],
-            message=spec["message"], threshold=spec["threshold"], source=spec["source"])
+            message=spec["message"], threshold=spec["threshold"], source=spec["source"],
+            observed_at=spec.get("observed_at"))
         if previous is None and spec["status"] in {"WARNING", "CRITICAL"}:
             sensor_key = manager.sensors.sensor_key(
                 spec["sensor_type"], spec["device"], spec["resource"])
@@ -354,14 +479,19 @@ def normalize_results(manager, dev, results):
                           "transition_reason": "initial_bad_state"},
                 domain="APPLICATION" if spec["sensor_type"].startswith("application.") else "SYSTEM",
                 entity_type="application" if spec["sensor_type"].startswith("application.") else "service",
-                entity_id=spec["resource"], resource=spec["resource"], status=spec["status"])
+                entity_id=spec["resource"], resource=spec["resource"], status=spec["status"],
+                now=spec.get("observed_at"))
             initial_events.append(event)
     bridged = list(initial_events)
     for transition in manager.sensors.transitions_after_id(before, device=dev["name"]):
         event = manager.events.record_sensor_transition(transition)
         if event is not None:
             bridged.append(event)
-    manager.alert_lifecycle.reconcile_sensor_conditions(device=dev["name"])
+    if target_only:
+        identities = {(s["sensor_type"], s["resource"]) for s in specs if s.get("projection_allowed", True)}
+        manager.alert_lifecycle.reconcile_sensor_conditions(device=dev["name"], identities=identities)
+    else:
+        manager.alert_lifecycle.reconcile_sensor_conditions(device=dev["name"])
     return bridged
 
 def evaluate_alerts(manager, dev, results):
@@ -423,11 +553,11 @@ def poll_once(manager):
     events = []
     for dev in manager.inv.all(only_enabled=True):
         try:
-            results = run_device_checks(manager, dev)
+            results, observed_events = run_device_checks(manager, dev, include_events=True)
         except Exception:
             continue
-        checks += len(results)
-        events.extend(normalize_results(manager, dev, results))
+        checks += sum(r.get("status")!="not_executed" and r.get("sample_disposition") not in {"unchanged","replayed"} for r in results)
+        events.extend(observed_events)
     return checks, events
 
 
