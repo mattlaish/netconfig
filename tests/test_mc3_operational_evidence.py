@@ -190,12 +190,16 @@ def test_legacy_syslog_and_trap_calls_are_normalized_at_event_boundary(tmp_path)
     m.db.close()
 
 
+def _link(device, port, neighbor, ts):
+    return {"device": device, "local_port": port, "neighbor_device": neighbor,
+            "managed_neighbor": True, "resolution_state": "RESOLVED", "ts": ts}
+
+
 def test_dependency_suppression_semantics_are_preserved(tmp_path, monkeypatch):
+    # Suppression now follows current neighbour evidence (D09); fresh core->access link.
     m = Manager(str(tmp_path / "home"))
-    monkeypatch.setattr(m, "downstream_impact", lambda *a, **k: {
-        "devices": [{"device": "core"}, {"device": "access"}]
-    })
     base = time.time()
+    monkeypatch.setattr(m, "topology", lambda device=None: [_link("core", "Gi1", "access", base)])
     root = m.events.record(
         source_type="snmp_trap", device="core", interface="Gi1",
         event_type="LINK_DOWN", severity="MAJOR", message="down", now=base)
@@ -205,6 +209,24 @@ def test_dependency_suppression_semantics_are_preserved(tmp_path, monkeypatch):
         severity="WARNING", message="child", now=base + 1)
     assert child["suppressed"] == 1
     assert m.events.suppressions(True)[0]["target_device"] == "access"
+    assert m.events.suppression_skips(base - 60) == []
+    m.db.close()
+
+
+def test_stale_topology_skips_suppression_visibly(tmp_path, monkeypatch):
+    m = Manager(str(tmp_path / "home"))
+    base = time.time()
+    monkeypatch.setattr(m, "topology", lambda device=None: [_link("core", "Gi1", "access", base - 86400)])
+    root = m.events.record(
+        source_type="snmp_trap", device="core", interface="Gi1",
+        event_type="LINK_DOWN", severity="MAJOR", message="down", now=base)
+    assert m.events.suppress_downstream("core", "Gi1", root["id"], now=base) == []
+    child = m.events.record(
+        source_type="syslog", device="access", event_type="SYSLOG",
+        severity="WARNING", message="child", now=base + 1)
+    assert child["suppressed"] == 0
+    skips = m.events.suppression_skips(base - 60)
+    assert skips and skips[0]["target"] == "core:Gi1" and "older than" in skips[0]["detail"]
     m.db.close()
 
 
@@ -247,3 +269,18 @@ def test_events_web_detail_shows_mc3_semantics_and_current_sensor(tmp_path):
     finally:
         server.shutdown(); server.server_close(); thread.join(timeout=5)
         web._SESSIONS.clear(); m.db.close()
+
+
+def test_events_page_reports_skipped_suppression(tmp_path):
+    from test_web_ux import _Console
+    from netconfig import web
+    web._SESSIONS.clear()
+    m = Manager(str(tmp_path / "home"))
+    m.users.create("tester", "tester-password-1", role="admin")
+    m.db.audit("system", "suppression_skipped", "core:Gi1", "neighbour data for core is older than 15 min")
+    c = _Console(m)
+    try:
+        code, _, page = c.request("GET", "/events", token=c.session())
+        assert code == 200 and "were not suppressed 1 time(s)" in page and "core:Gi1" in page
+    finally:
+        c.close()

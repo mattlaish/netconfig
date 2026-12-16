@@ -1994,12 +1994,19 @@ def render_events_page(handler, q, sess):
 
         suppressions = handler.manager.events.suppressions(True)
         sup_rows = ''.join(f'<tr><td>{html.escape(x.get("root_device", ""))}:{html.escape(x.get("root_port", ""))}</td><td>{html.escape(x.get("target_device", ""))}</td><td>{_fmt_ts(x.get("expires_ts"))}</td><td>{html.escape(x.get("reason", ""))}</td></tr>' for x in suppressions)
+        skips = handler.manager.events.suppression_skips(time.time() - 86400)
+        skip_html = ""
+        if skips:
+            skip_html = ('<p class="err">Downstream alerts were not suppressed '
+                         f'{len(skips)} time(s) in the last 24 hours, so related devices may have alerted too. Latest: '
+                         f'{html.escape(skips[0]["target"])} — {html.escape(skips[0]["detail"])} '
+                         f'({_fmt_ts(skips[0]["ts"])}). Details are in the <a href="/audit">audit log</a>.</p>')
         tabs = handler._correlation_workspace_tabs("events") if hasattr(handler, "_correlation_workspace_tabs") else ""
         inner = (tabs + detail +
                  f'<div class="panel"><h2>Operational Events</h2><p class="muted">Events record changes in monitoring status across devices, systems and applications. Unknown means data is missing, not automatically a critical fault.</p>'
                  f'<form method=get action="/events"><div class="row"><select name=device>{options}</select><select name=domain>{domain_options}</select><button class=ghost>Filter</button></div></form>'
                  f'<div class="table-wrap"><table><tr><th>Observed</th><th>Domain</th><th>Severity</th><th>Event</th><th>Entity</th><th>Resource</th><th>Status</th><th>Count</th><th>State</th></tr>{body_rows or "<tr><td colspan=9 class=muted>No operational events.</td></tr>"}</table></div></div>'
-                 f'<div class="panel"><h3>Active dependency suppressions</h3><div class="table-wrap"><table><tr><th>Upstream</th><th>Suppressed device</th><th>Expires</th><th>Reason</th></tr>{sup_rows or "<tr><td colspan=4 class=muted>None.</td></tr>"}</table></div></div>')
+                 f'<div class="panel"><h3>Active dependency suppressions</h3>{skip_html}<div class="table-wrap"><table><tr><th>Upstream</th><th>Suppressed device</th><th>Expires</th><th>Reason</th></tr>{sup_rows or "<tr><td colspan=4 class=muted>None.</td></tr>"}</table></div></div>')
         return handler._send(handler._page("Events", inner, sess))
 
 

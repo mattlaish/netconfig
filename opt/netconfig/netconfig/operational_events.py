@@ -493,13 +493,20 @@ class OperationalEventStore:
         return None
 
     def _downstream_targets(self, root_device, root_port, now, *, scoped=False):
+        self._skip_reason = ""
         if not root_port:
             return None
         try:
             from .topology import downstream_impact
             max_age = max(60, min(3600, 3 * int(self.manager.settings.get("snmp_poll_interval") or 300)))
-            rows = [row for row in self.manager.topology()
+            all_rows = self.manager.topology()
+            rows = [row for row in all_rows
                     if isinstance(row.get("ts"), (int, float)) and 0 <= now - row["ts"] <= max_age]
+            touches = lambda r: root_device in (r.get("device"), r.get("neighbor_device"))
+            if not any(touches(r) for r in rows) and any(touches(r) for r in all_rows):
+                # Old neighbour data is not trusted for suppression; say so instead of failing silently.
+                self._skip_reason = (f"neighbour data for {root_device} is older than "
+                                     f"{max_age // 60} min; poll or rediscover topology")
             if scoped:
                 from .site_roster import owner
                 root_scope = owner(self.db.conn, root_device)
@@ -512,10 +519,12 @@ class OperationalEventStore:
             impact = downstream_impact(rows, root_device, root_port=root_port,
                 max_depth=int(self.manager.settings.get("operational_impact_max_depth", 16)))
             if impact.get("truncated"):
+                self._skip_reason = "downstream path exceeds the configured depth limit"
                 return None
             return sorted({item["device"] for item in impact.get("devices", [])
                            if item.get("device") and item["device"] != root_device})
-        except Exception:
+        except Exception as exc:
+            self._skip_reason = f"topology lookup failed ({type(exc).__name__})"
             return None
 
     def suppress_downstream(self, root_device, root_port, parent_event_id, ttl=None, now=None, *, scoped=False, observed_at=None):
@@ -535,6 +544,12 @@ class OperationalEventStore:
                 return []
             expiry = observed + ttl
         targets = self._downstream_targets(root_device, root_port, now, scoped=scoped)
+        reason = getattr(self, "_skip_reason", "")
+        if reason and not targets:
+            try:
+                self.db.audit("system", "suppression_skipped", f"{root_device}:{root_port}", reason[:300])
+            except Exception:
+                pass
         if targets is None:
             return []
         out = []
@@ -551,6 +566,13 @@ class OperationalEventStore:
                 int(parent_event_id), "upstream_link_down")
             out.append(row)
         return out
+
+    def suppression_skips(self, since):
+        """Recent upstream events that could not suppress downstream alerts, newest first."""
+        rows = self.db.conn.execute(
+            "SELECT ts, target, detail FROM audit WHERE action='suppression_skipped' AND ts>=? "
+            "ORDER BY ts DESC LIMIT 20", (float(since),)).fetchall()
+        return [dict(r) for r in rows]
 
     def clear_upstream(self, root_device, root_port, now=None):
         return self.db.clear_operational_suppressions(
