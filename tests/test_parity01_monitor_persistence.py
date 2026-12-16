@@ -68,9 +68,14 @@ def test_conflicting_replay_refused(manager, field, value):
 
 
 def test_mixed_new_and_previous_rolls_back(manager):
+    # Local sample identity is derived from content: a resent sample without its
+    # token is the same sample (replay, no write); a changed one makes the batch mixed.
     batch=rows();save(manager,batch)
     before=state(manager)
-    batch[1].pop('sample_token')
+    replay=copy.deepcopy(batch); replay[1].pop('sample_token')
+    assert save(manager,replay)==[] and state(manager)==before
+    assert [r['sample_disposition'] for r in replay]==['replayed','replayed']
+    batch[1].pop('sample_token'); batch[1]['status']='valid'
     with pytest.raises(ValueError,match='Mixed new'): save(manager,batch)
     assert state(manager)==before
 
