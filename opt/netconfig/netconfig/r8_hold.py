@@ -24,9 +24,12 @@ def require_unheld():
         os.lstat(HOLD_PATH)
     except FileNotFoundError:
         return
-    except OSError:
-        raise RuntimeError('Cannot establish absence of local R8 writer HOLD') from None
-    raise RuntimeError('External HA profile is not admitted: persistent local R8 writer HOLD')
+    except OSError as exc:
+        raise RuntimeError(f'Cannot establish absence of local R8 writer HOLD at {HOLD_PATH} '
+                           f'({type(exc).__name__}); NetConfig will not write until this path can be checked') from None
+    raise RuntimeError(f'External HA profile is not admitted: persistent local R8 writer HOLD at {HOLD_PATH}. '
+                       'This host was retired or quarantined by the HA tools and must not write shared data; '
+                       'do not delete the file to start NetConfig. Use the documented HA reconciliation procedure.')
 
 
 def establish(value, *, accept_prepared=False):
