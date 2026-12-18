@@ -404,7 +404,14 @@ check("dark theme stylesheet and persisted toggle are present",
       'data-theme="dark"' in _web._CSS and
       "netconfig-theme" in _web._THEME_JS and
       "netconfigToggleTheme" in _web._THEME_JS)
+class _FakeConn:
+    # Device save holds the DB lock across inventory and Vault writes.
+    def __init__(self):
+        import threading
+        self.lock = threading.RLock()
 class _FakeAudit:
+    def __init__(self):
+        self.conn = _FakeConn()
     def audit(self, *args):
         pass
 class _FakeManager:
@@ -458,10 +465,15 @@ class _CaptureInventory:
         return None
     def upsert(self, **kwargs):
         self.saved = kwargs
+class _NoVaultFile:
+    # No Vault has been created; any credential read still trips vault_ready below.
+    def exists(self):
+        return False
 class _AppSaveManager:
     def __init__(self):
         self.inv = _CaptureInventory()
         self.db = _FakeAudit()
+        self.vault = _NoVaultFile()
     def vault_ready(self):
         raise AssertionError("application-only save must not access the vault")
 _app_save = object.__new__(_web.Console)
@@ -508,8 +520,13 @@ class _NoChannelResults:
     def list(self, device=None, limit=200):
         return []
 
+class _AppPageDB:
+    # Saved monitoring results only; the page must not collect or open device sessions.
+    def latest_monitor_results(self, device, targets):
+        return {}
 class _AppPageManager:
     def __init__(self):
+        self.db = _AppPageDB()
         self.inv = _AppInventory()
         self.store = _NoConfigStore()
         self.settings = {"backup_keep": 5}
@@ -617,6 +634,9 @@ class _SystemStore:
         return {"baselined": False, "drifted": False, "diff": ""}
     def get_baseline(self, name):
         return None
+    def saved_comparison(self, name, include_diff=False):
+        return {"baselined": False, "drifted": False, "comparison_state": "NOT_BASELINED",
+                "baseline_stamp": None, "baseline_ts": None, "reason": "No baseline selected.", "diff": ""}
 class _SystemInventory:
     device = {
         "name": "server", "host": "10.0.0.20", "port": 2222,
@@ -632,6 +652,7 @@ class _SystemInventory:
         return None
 class _SystemPageManager:
     def __init__(self):
+        self.db = _AppPageDB()
         self.inv = _SystemInventory()
         self.store = _SystemStore()
         self.settings = {"backup_keep": 5}

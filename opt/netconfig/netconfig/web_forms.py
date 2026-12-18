@@ -298,7 +298,10 @@ def save_device(handler, form, sess):
                     raise ValueError("Stale editor")
             except (ValueError, TypeError, UnicodeError):
                 return error("Device not saved: configuration changed; reload the editor.")
-        if m.vault.exists():
+        # Application-only entries never use credentials; lock the Vault only when
+        # this save can create, keep or release a credential reference.
+        touches_credentials = not app or any(old.get(k) for k in ("secret_ref", "snmp_ref", "enable_ref"))
+        if touches_credentials and m.vault.exists():
             try:
                 stack.enter_context(m.vault.guard())
             except (OSError,RuntimeError):
