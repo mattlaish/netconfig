@@ -12,7 +12,14 @@ from netconfig import ipam_local as ipam
 from netconfig.db import Database
 from netconfig.users import Users
 from netconfig.postgres_core import build_core_database, migrate_sqlite_to_postgres
-from test_web_ux import console, _managed_login
+from test_web_ux import console as _ux_console, _managed_login
+
+
+@pytest.fixture
+def console(_ux_console):
+    """Local IPAM is an optional feature (default off); these tests exercise it on."""
+    _ux_console.m.settings["optional_ipam"] = True
+    return _ux_console
 
 
 @pytest.fixture
@@ -274,3 +281,15 @@ def test_incomplete_registry_refuses_portability(local):
     db,svc=local
     db.conn.execute('DROP INDEX ipam_local_one_current');db.conn.commit()
     with pytest.raises(RuntimeError,match='contract'):ipam.file_contains_local_data(db.path)
+
+
+def test_ipam_is_off_by_default_and_hidden(_ux_console):
+    token = _ux_console.session()
+    code, _, page = _ux_console.request('GET', '/ipam', token=token)
+    assert code == 403 and 'Local IP address management is off' in page
+    _, _, home = _ux_console.request('GET', '/', token=token)
+    assert 'href="/ipam"' not in home
+    _ux_console.m.settings["optional_ipam"] = True
+    _, _, home = _ux_console.request('GET', '/', token=token)
+    assert 'href="/ipam"' in home
+    assert _ux_console.request('GET', '/ipam', token=token)[0] == 200

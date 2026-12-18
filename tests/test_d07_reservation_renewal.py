@@ -7,7 +7,14 @@ from netconfig import ipam_local as ipam
 from netconfig.db import Database
 from netconfig.users import Users
 from test_inv04_local_ipam import local, sub, record, row
-from test_web_ux import console
+from test_web_ux import console as _ux_console
+
+
+@pytest.fixture
+def console(_ux_console):
+    """Local IPAM is an optional feature (default off); these tests exercise it on."""
+    _ux_console.m.settings["optional_ipam"] = True
+    return _ux_console
 
 
 def test_renew_preserves_lineage_and_audit(local):

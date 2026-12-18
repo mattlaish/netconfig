@@ -24,6 +24,10 @@ class WebIPAMLocalMixin:
         if sess.get('role') != 'admin':
             self._ipam_error(sess, 'Administrator required.', 403)
             return False
+        from . import optional_features
+        if not optional_features.enabled(self.manager, 'ipam'):
+            self._ipam_error(sess, 'Local IP address management is off. Turn it on in Settings → Features.', 403)
+            return False
         if not supported(self.manager.db) or self.manager.settings.get('core_db_backend','sqlite') != 'sqlite':
             self._ipam_error(sess, 'Local IPAM is available only on the SQLite backend. PostgreSQL / HA qualification is not available.', 403)
             return False

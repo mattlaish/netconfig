@@ -10,6 +10,7 @@ LABELS = {
     "site_collectors": "Site collectors",
     "site_snmp": "Site SNMP collection",
     "high_availability": "High availability",
+    "ipam": "Local IP address management",
 }
 
 

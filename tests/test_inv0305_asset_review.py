@@ -11,7 +11,14 @@ from netconfig.inventory import Inventory
 from netconfig.ipam_asset_review import ACTION, MATCH_LIMIT, REVIEW_LIMIT
 from netconfig.users import Users
 from test_inv04_local_ipam import local, sub, record, row
-from test_web_ux import console, _device
+from test_web_ux import console as _ux_console, _device
+
+
+@pytest.fixture
+def console(_ux_console):
+    """Local IPAM is an optional feature (default off); these tests exercise it on."""
+    _ux_console.m.settings["optional_ipam"] = True
+    return _ux_console
 
 ADDR = '192.0.2.1'
 

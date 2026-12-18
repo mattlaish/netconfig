@@ -1742,7 +1742,7 @@ class Console(WebDutyPlanningMixin, WebIPAMLocalMixin, WebChannelsMixin, WebOpti
                               f'<select id="workspace_{area}" name="workspace_{area}">{options}</select>')
             options = []
             links = {"icmp_checks": "/?view=devices", "device_templates": "/device-templates", "site_collectors": "/sites", "site_snmp": "/sites",
-                     "high_availability": "/ha-management", "policy_inheritance": "/groups", "discovery_enrollment": "/discovery", "availability_reports": "/sensor-channels"}
+                     "high_availability": "/ha-management", "policy_inheritance": "/groups", "discovery_enrollment": "/discovery", "availability_reports": "/sensor-channels", "ipam": "/ipam"}
             descriptions={
                 "icmp_checks":"ICMP reachability, delay and packet loss. Enable Ping on each device’s Monitoring tab; unassigned checks run here and assigned checks run on their site collector when Site collectors is also on.",
                 "availability_reports":"Estimated availability and coverage from linked retained central samples. Unknown is not credited as Up; seven-day detail and thirty-calendar-day estimated summaries.",
@@ -1751,7 +1751,8 @@ class Console(WebDutyPlanningMixin, WebIPAMLocalMixin, WebChannelsMixin, WebOpti
                 "discovery_enrollment":"Review exact literal IPv4 scope and exclusions before a bounded manual Ping discovery; requires ICMP Ping enabled. No automatic enrollment.",
                 "site_collectors":"Read-only remote TCP/UDP and HTTP/TLS checks, plus ICMP Ping when ICMP Ping is also enabled. Assigned checks pause when this feature is off.",
                 "site_snmp":"Opt-in site SNMP v2c/v3 collection with explicit assigned Vault credentials and HTTPS. Requires Site collectors. PostgreSQL source support requires uniform controller versions and the designated primary Vault authority; native qualification is deferred. Source candidate; not qualified for production.",
-                "high_availability":"Requires PostgreSQL Core and verified shared storage. Turning this on pauses scheduled work until ready; restart participating Web services."
+                "high_availability":"Requires PostgreSQL Core and verified shared storage. Turning this on pauses scheduled work until ready; restart participating Web services.",
+                "ipam":"Local subnet and IP address records, reservations and conflict review for administrators. SQLite only; not qualified for PostgreSQL or HA."
             }
             for feature, label in optional_features.LABELS.items():
                 active = optional_features.enabled(self.manager, feature)

@@ -4,7 +4,14 @@ from netconfig.ipam_local import LocalIPAM
 from netconfig.ipam_offline_review import parse_review, MAX_BYTES
 from netconfig.users import Users
 from test_inv04_local_ipam import local, sub, record, row
-from test_web_ux import console
+from test_web_ux import console as _ux_console
+
+
+@pytest.fixture
+def console(_ux_console):
+    """Local IPAM is an optional feature (default off); these tests exercise it on."""
+    _ux_console.m.settings["optional_ipam"] = True
+    return _ux_console
 
 STAMP='2026-01-01T00:00:00Z'
 SOURCE='Manual export'

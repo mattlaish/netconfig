@@ -64,6 +64,7 @@ DEFAULT_SETTINGS = {
     "optional_site_collectors": False,
     "optional_site_snmp": False,
     "optional_high_availability": False,
+    "optional_ipam": False,
     "workspace_alerts": None,
     "workspace_incidents": None,
     "workspace_changes": None,

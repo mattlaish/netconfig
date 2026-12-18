@@ -335,7 +335,9 @@ def nav_groups(role, manager):
                         ("/diagnostics", "Diagnostics"), ("/traces", "Protocol Traces"), ("/collection-tasks", "Collection tasks")]),
         ("Administration", admin),
     ]
-    if role == "admin" and getattr(getattr(manager, "db", None), "dialect", None) == "sqlite":
+    from . import optional_features
+    if (role == "admin" and getattr(getattr(manager, "db", None), "dialect", None) == "sqlite"
+            and optional_features.enabled(manager, "ipam")):
         groups[2][1].insert(3, ("/ipam", "Local IPAM"))
     if workspaces.visible(manager, "changes"):
         groups.insert(4, ("Changes", [("/requests", "Change requests"),
