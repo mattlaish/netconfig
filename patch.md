@@ -1,3 +1,21 @@
+## PATCH-20261218-01 — Merge D09 onto main and repair six review findings
+
+- Branch `claude/test-633sv0`: main `3365be4` + D09 source imported unchanged
+  (`0abdfb1`; executable bits from git, built RPMs excluded), then six fixes:
+  1. HA writer HOLD refusals name `/etc/netconfig-r8-writer-hold` and the safe
+     recovery; the fence stays fail-closed (deliberately not tied to settings).
+  2. Skipped downstream alert suppression (stale neighbour data, depth limit,
+     lookup error) is recorded in the audit log and shown on Events (24 h count).
+  3. Mixed monitor batch: no defect (content-derived sample identity); test updated.
+  4. Local IPAM gets optional switch `ipam`, default Off (menu hidden, page refuses).
+  5. Dependencies page jargon replaced; two page tests aligned with current labels.
+  6. Application-only device saves no longer take the Vault guard; legacy
+     selftest stand-ins updated — selftest ALL PASS.
+- Full suite on the branch: 5,972 passed, 25 failed (all pre-existing D09
+  housekeeping: web.py size gate, one-line statements, stale fixtures, release
+  metadata/installer, HA/site fakes), 53 skipped. Live/device/PG/AlmaLinux NOT_RUN.
+  Release metadata not regenerated; no RPM; status unchanged.
+
 **Inherited fixture correction:** broader R8 regression reproduced `test_site_tick_cancels_active_workers` failure on the exact 719-file parent. Test-only configuration/request fixture now supplies the existing Collector site identity before exercising unchanged writer HOLD cancellation and transport denial. Original failed logs retained; no runtime weakening or scope expansion.
 
 ## 2026-12-10 — SITE-04 R8 independent pre-commit exclusion and admission prerequisites

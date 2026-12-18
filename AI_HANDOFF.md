@@ -1,3 +1,11 @@
+# 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)
+
+See `patch.md` PATCH-20261218-01. Open next: the 25 pre-existing test failures
+(housekeeping list), document de-duplication (ROADMAP/AI_HANDOFF/DEVELOPMENT/
+CURRENT-STATUS each embed ~7 prior copies; AGENTS.md carries progress logs),
+release metadata regeneration, and `PRODUCT_CAPABILITIES` status refresh for
+D-series work. All D-series features remain partial; optional ones stay Off.
+
 # 2026-12-13 — D07 INV-04 atomic administrative reservation renewal (PARTIAL / NO-GO)
 
 Exact sole parent: 948-file D06-TLS-Verification-Evidence SHA-256 `acb303388d2221277ba861922c57e14f2d7c71a79d22f9d3a0aa1cbd5896624b`. Owner pauses D06 residuals and authorizes existing NET/INV authority only. INV-04: add explicit renewal to existing admin-only `/ipam` POST and LocalIPAM; compose existing cancellation and restoration in one SQLite transaction, exact record/revision, same address/subnet/kind/label, new expiry 1–365 days from current clock and strictly later than original expiry, no automatic expiry action or clock rollback before creation. Current (including expired) reservation only; reported use/cancelled/stale records rejected. Prior record retained with new revision/cancellation; replacement linked by existing restored_from; validate registry and paired existing audit receipts before commit. No new schema, service, query endpoint, acquisition, assignment, provider sync, inference, alert or authority. Existing caps apply including retained history. Renewal is represented by the existing cancel/restore lineage and audit pair, not a separate historical event category. Explicitly administrative, actual network use remains Unknown. Existing review tokens change because local record history changes; no rewrite of saved reviews. Existing port evidence and topology unchanged.
