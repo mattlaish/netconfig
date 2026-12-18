@@ -292,7 +292,7 @@ def test_unmatched_mib_profile_explains_missing_semantics(console):
     console.m.inv.set_facts('linux', reachable=True, sysname='Linux', sysdescr='AlmaLinux', uptime='1d',
                             sysobjectid='1.3.6.1.4.1.8072.3.2.10', contact='', location='', error='')
     code, _, page = console.request('GET', '/snmp?device=linux', token=console.session())
-    assert code==200 and 'No monitoring profile matches' in page and 'do not automatically define CPU' in page
+    assert code==200 and 'no profile matches the saved sysObjectID' in page and 'do not automatically define CPU' in page
 
 
 def test_structured_profile_is_not_silently_bypassed_for_route_learning(console):

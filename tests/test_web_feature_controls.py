@@ -97,7 +97,7 @@ def test_user_enable_disable_delete_revokes_existing_managed_sessions(console):
 def test_netflow_history_settings_roundtrip_and_access_guards(console):
     settings = console.manager.settings
     status, _, body = console.request("GET", "/settings?section=netflow")
-    assert status == 200 and "Save flow history for 24 hours" in body
+    assert status == 200 and "Save 7-day flow detail and daily totals through 30 days" in body
     original = dict(settings)
     form = {"section": "netflow", "netflow_enabled": "1", "netflow_history_enabled": "1"}
     assert console.request("POST", "/settings-save", form, csrf=False)[0] == 403

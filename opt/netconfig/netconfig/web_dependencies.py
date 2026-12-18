@@ -244,7 +244,7 @@ class WebDependenciesMixin:
                         f'<td>{rule["recovery_seconds"]} s</td><td>{esc(rule["phase"])} · current expression {_badge(result)}'
                         f'{sensor_dependency_phase_details(rule)}</td><td>{actions}</td></tr>')
         out = ['<div class="panel" id="sensor-dependency"><h2>Explicit Sensor alert dependencies</h2>'
-               '<p class="muted">Separate from the service evidence graph. AND suppresses when all selected masters are confirmed Down; OR when any is confirmed Down. Unknown or paused is not Down. Collection and existing open alerts continue. Rules use canonical bundle alert identities only.</p>'
+               '<p class="muted">Separate from the service evidence graph. AND suppresses when all selected masters are confirmed Down; OR when any is confirmed Down. Unknown or paused is not Down. Collection and existing open alerts continue. Rules match each alert by its exact Sensor identity.</p>'
                '<form method=get action="/dependencies#sensor-dependency">'
                '<label>Direct dependency lookup — exact Sensor UUID</label>'
                f'<input name=sensor_rule_uuid maxlength=64 value="{esc(selected_uuid if not invalid_filter else "")}">'
