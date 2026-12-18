@@ -204,7 +204,8 @@ def test_topology_cli_discover_unlocks_vault_in_same_process(monkeypatch, capsys
         def get_neighbors(self, device=None):
             return []
 
-    manager = SimpleNamespace(inv=Inv(), db=DB(), discover_neighbors=lambda name: [])
+    manager = SimpleNamespace(inv=Inv(), db=DB(), discover_neighbors=lambda name: [],
+                              topology=lambda device=None: [])
     args = SimpleNamespace(discover=True, device="fw", identities=False, impact=None,
                            json=True, port=None, max_depth=16)
     cli.cmd_topology(manager, args)

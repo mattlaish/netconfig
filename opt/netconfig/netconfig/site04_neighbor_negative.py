@@ -175,7 +175,8 @@ def collect(job, collect_quality):
             for idx in sorted(_candidates(row,d)):
                 try:
                     a=_read_invalid(job,kwargs,idx); b=_read_invalid(job,kwargs,idx)
-                    if a==b: invalid.append(a)
+                    if a==b:
+                        invalid.append(a)
                 except FAILURES:
                     continue
             legacy=[]
@@ -183,7 +184,8 @@ def collect(job, collect_quality):
                 for idx in sorted(_legacy_candidates(d)):
                     try:
                         a=_read_legacy_invalid(job,kwargs,idx); b=_read_legacy_invalid(job,kwargs,idx)
-                        if a==b: legacy.append(a)
+                        if a==b:
+                            legacy.append(a)
                     except FAILURES:
                         continue
             if _empty_base(row,d):

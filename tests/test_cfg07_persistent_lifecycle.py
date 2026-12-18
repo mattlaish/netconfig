@@ -42,7 +42,8 @@ def test_version_restore_reference_only(console,local):
     assert local.change('tester','5','unlink',name='fixture')==6
     snap=local.snapshot('tester');assert not snap['links'] and 'fixture' in snap['history'][1]['state']['links']
     other=Database(local.db.path)
-    try: assert Lifecycle(other).snapshot('tester')['state']==snap['state']
+    try:
+        assert Lifecycle(other).snapshot('tester')['state']==snap['state']
     finally: other.close()
 
 @pytest.mark.parametrize('products,references',[
@@ -51,7 +52,8 @@ def test_version_restore_reference_only(console,local):
     (PRODUCTS+'\nExample,Model A,1.0',HEADER),
 ])
 def test_invalid_catalog_atomic(local,products,references):
-    with pytest.raises(ValueError):local.change('tester','0','catalog',products=products,references=references)
+    with pytest.raises(ValueError):
+        local.change('tester','0','catalog',products=products,references=references)
     assert local.snapshot('tester')['revision']==0
 
 def test_reference_comparison_semantics(local):
@@ -64,9 +66,12 @@ def test_reference_comparison_semantics(local):
 
 def test_catalog_stale_and_noop(local):
     save(local)
-    with pytest.raises(ValueError):save(local,'0',20)
-    with pytest.raises(ValueError):save(local,'1')
-    with pytest.raises(ValueError):local.change('tester','1','restore',origin='1')
+    with pytest.raises(ValueError):
+        save(local,'0',20)
+    with pytest.raises(ValueError):
+        save(local,'1')
+    with pytest.raises(ValueError):
+        local.change('tester','1','restore',origin='1')
     assert local.snapshot('tester')['revision']==1
 
 def test_asset_read_only_no_target(console,local):
@@ -84,12 +89,15 @@ def test_asset_read_only_no_target(console,local):
 def test_stale_asset_confirmation(console,local,change):
     _device(console.m,'fixture','192.0.2.1',enabled=False);save(local)
     selected=local.select_asset('tester','1','fixture','0')
-    if change=='edit':console.m.inv.upsert(name='fixture',notes='changed')
+    if change=='edit':
+        console.m.inv.upsert(name='fixture',notes='changed')
     elif change=='delete_recreate':
         console.m.inv.delete('fixture');_device(console.m,'fixture','192.0.2.1',enabled=False)
-    elif change=='delete':console.m.inv.delete('fixture')
+    elif change=='delete':
+        console.m.inv.delete('fixture')
     else:save(local,'1',20)
-    with pytest.raises(ValueError):local.change('tester','1','link',name='fixture',index='0',stamp=selected['stamp'])
+    with pytest.raises(ValueError):
+        local.change('tester','1','link',name='fixture',index='0',stamp=selected['stamp'])
     assert not local.snapshot('tester')['links']
 
 def test_existing_association_requires_reconfirmation(console,local):
@@ -103,45 +111,58 @@ def test_existing_association_requires_reconfirmation(console,local):
 def test_invalid_asset_and_index(local):
     save(local)
     for name,index in [('missing','0'),('missing','1'),('missing','-1')]:
-        with pytest.raises(ValueError):local.select_asset('tester','1',name,index)
+        with pytest.raises(ValueError):
+            local.select_asset('tester','1',name,index)
     assert local.snapshot('tester')['revision']==1
 
 def test_audit_failure_rolls_back(local,monkeypatch):
     save(local)
-    def fail(*a,**kw):raise RuntimeError('audit unavailable')
+    def fail(*a,**kw):
+        raise RuntimeError('audit unavailable')
     with monkeypatch.context() as m:
         m.setattr(local.db,'audit',fail)
-        with pytest.raises(RuntimeError):save(local,'1',20)
+        with pytest.raises(RuntimeError):
+            save(local,'1',20)
     assert local.snapshot('tester')['revision']==1
 
 @pytest.mark.parametrize('sql', ['DELETE FROM local_support_lifecycle_revisions', "DELETE FROM audit WHERE action='local_support_lifecycle_revision'", "UPDATE local_support_lifecycle_revisions SET payload='{}'", "UPDATE local_support_lifecycle_revisions SET restored_from=1"])
 def test_damaged_history_refused(local,sql):
     save(local);local.conn.execute(sql);local.conn.commit()
-    with pytest.raises(ValueError):local.snapshot('tester')
-    with pytest.raises(ValueError):save(local,'1',20)
+    with pytest.raises(ValueError):
+        local.snapshot('tester')
+    with pytest.raises(ValueError):
+        save(local,'1',20)
 
 def test_schema_loss_refused(local):
     save(local);local.conn.execute('DROP TABLE local_support_lifecycle_revisions');local.conn.commit()
-    with pytest.raises(RuntimeError):contains_local_data(local.conn)
-    with pytest.raises(RuntimeError):local.snapshot('tester')
+    with pytest.raises(RuntimeError):
+        contains_local_data(local.conn)
+    with pytest.raises(RuntimeError):
+        local.snapshot('tester')
 
 def test_backend_guard(local,monkeypatch):
     assert not contains_local_data(local.conn);save(local)
     assert file_contains_local_data(local.db.path)
-    def forbidden(*a,**kw):pytest.fail('External database must not open')
+    def forbidden(*a,**kw):
+        pytest.fail('External database must not open')
     monkeypatch.setattr('netconfig.postgres_core.PostgresDatabase',forbidden)
-    with pytest.raises(RuntimeError,match='Saved setup templates'):build_core_database({'core_db_backend':'postgres'},local.db.path)
-    with pytest.raises(RuntimeError,match='saved setup templates'):migrate_sqlite_to_postgres(local.db.path,object())
+    with pytest.raises(RuntimeError,match='Saved setup templates'):
+        build_core_database({'core_db_backend':'postgres'},local.db.path)
+    with pytest.raises(RuntimeError,match='saved setup templates'):
+        migrate_sqlite_to_postgres(local.db.path,object())
 
 def test_concurrent_revision(local):
     save(local)
     def writer(days):
         other=Database(local.db.path)
         try:
-            try:return save(Lifecycle(other),'1',days)
-            except ValueError:return 'stale'
+            try:
+                return save(Lifecycle(other),'1',days)
+            except ValueError:
+                return 'stale'
         finally:other.close()
-    with concurrent.futures.ThreadPoolExecutor(2) as pool:result=list(pool.map(writer,[20,25]))
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        result=list(pool.map(writer,[20,25]))
     assert sorted(map(str,result))==['2','stale'] and local.snapshot('tester')['revision']==2
 
 def test_backup_reopen(local,tmp_path):
@@ -151,15 +172,18 @@ def test_backup_reopen(local,tmp_path):
         assert dest.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
         assert not dest.execute('PRAGMA foreign_key_check').fetchall()
     db=Database(target)
-    try:assert Lifecycle(db).snapshot('tester')['state']==local.snapshot('tester')['state']
+    try:
+        assert Lifecycle(db).snapshot('tester')['state']==local.snapshot('tester')['state']
     finally:db.close()
 
 def test_web_full_workflow(console,local,monkeypatch):
     _device(console.m,'fixture','192.0.2.1',enabled=False)
-    def forbid(*a,**kw):pytest.fail('Unexpected device operation')
+    def forbid(*a,**kw):
+        pytest.fail('Unexpected device operation')
     monkeypatch.setattr(console.m,'_connect',forbid)
     token=console.session()
-    def req(action,**kw):return console.request('POST',PATH,{'csrf':'ux-csrf','action':'catalog_'+action,**kw},token=token)
+    def req(action,**kw):
+        return console.request('POST',PATH,{'csrf':'ux-csrf','action':'catalog_'+action,**kw},token=token)
     assert 'Manage saved product lifecycle references' in console.request('GET',PATH,token=token)[2]
     assert req('open')[0]==200
     assert req('save',expected='0',products=PRODUCTS,references=refs())[0]==200
@@ -183,14 +207,16 @@ def test_web_authorization_and_fields(console,local):
     assert console.request('POST',PATH,dict(data,extra='x'),token=token)[0]==400
     console.m.users.set_disabled('tester',True)
     assert console.request('POST',PATH,data,token=token)[0]==403
-    with pytest.raises(PermissionError):local.snapshot('tester')
+    with pytest.raises(PermissionError):
+        local.snapshot('tester')
 
 
 def test_confirmation_binds_product_selection(console,local):
     _device(console.m,'fixture','192.0.2.1',enabled=False)
     local.change('tester','0','catalog',products=PRODUCTS+'\nExample,Model B,2.0',references=refs())
     chosen=local.select_asset('tester','1','fixture','0')
-    with pytest.raises(ValueError):local.change('tester','1','link',name='fixture',index='1',stamp=chosen['stamp'])
+    with pytest.raises(ValueError):
+        local.change('tester','1','link',name='fixture',index='1',stamp=chosen['stamp'])
     assert not local.snapshot('tester')['links']
 
 
@@ -207,8 +233,10 @@ def test_stale_and_missing_dates_remain_unknown(local):
 
 def test_admin_role_rechecked(console,local):
     save(local);console.m.users.set_role('tester','viewer')
-    with pytest.raises(PermissionError):save(local,'1',20)
-    with pytest.raises(PermissionError):local.snapshot('tester')
+    with pytest.raises(PermissionError):
+        save(local,'1',20)
+    with pytest.raises(PermissionError):
+        local.snapshot('tester')
 
 
 def test_no_asset_rename_following(console,local):

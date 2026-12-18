@@ -61,13 +61,16 @@ def manifest(raw, pin):
             if field == 'sites':
                 if values != [None]:
                     for v in values:
-                        if v is None: raise ValueError('Global retirement must stand alone')
+                        if v is None:
+                            raise ValueError('Global retirement must stand alone')
                         local.marker(v)
-                    if values != sorted(set(values)): raise ValueError('Duplicate or unordered site')
+                    if values != sorted(set(values)):
+                        raise ValueError('Duplicate or unordered site')
             else:
                 if not all(isinstance(v,str) and IFACE.fullmatch(v) and v != 'lo' for v in values):
                     raise ValueError('Invalid retired interface')
-                if values != sorted(set(values)): raise ValueError('Duplicate or unordered interface')
+                if values != sorted(set(values)):
+                    raise ValueError('Duplicate or unordered interface')
     return m
 
 
@@ -100,7 +103,8 @@ def authority(fd, raw, pin):
     # TLS material belongs to independently managed root custody; verify the
     # ancestor chain as well as final files before use by OpenSSL.
     for k in ('ca','cert','key'):
-        with root_directory(Path(cfg[k]).parent): pass
+        with root_directory(Path(cfg[k]).parent):
+            pass
     ocf.check_tls_files(cfg)
     _, read = pub.transport(**{k:cfg[k] for k in ('host','port','pin','ca','cert','key')})
     observed = transfer.verify_remote(read,high)
@@ -129,7 +133,8 @@ def publish_manifest(fd, raw):
     if local.read_checked(fd,INSTALLED,LIMIT) != raw:
         raise ValueError('Conflicting distributed policy; retain HOLD')
     f = os.open(INSTALLED,os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC,dir_fd=fd)
-    try: os.fsync(f)
+    try:
+        os.fsync(f)
     finally: os.close(f)
     os.fsync(fd)
 
@@ -175,7 +180,8 @@ def main(argv=None):
     parser.add_argument('--state',required=True)
     parser.add_argument('--confirm-manifest-sha256',required=True)
     args = parser.parse_args(argv)
-    def timeout(*_): raise TimeoutError('Retirement distribution deadline')
+    def timeout(*_):
+        raise TimeoutError('Retirement distribution deadline')
     signal.signal(signal.SIGALRM,timeout); signal.alarm(90)
     try:
         if args.action == 'export':
@@ -189,4 +195,5 @@ def main(argv=None):
     finally: signal.alarm(0)
 
 
-if __name__ == '__main__': sys.exit(main())
+if __name__ == '__main__':
+    sys.exit(main())

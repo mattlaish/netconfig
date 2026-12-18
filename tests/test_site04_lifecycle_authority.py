@@ -61,7 +61,8 @@ def test_auto_authority_policy_and_atomic_owner_witness(setup,monkeypatch,case,e
     conn.execute('DELETE FROM cluster_nodes')
     m.db.register_cluster_node('old','old',1,now-10 if case=='fresh_old' else now-120,failure_domain='zone-a',instance_id='old-instance')
     m.db.register_cluster_node('new','new',2,now,failure_domain='zone-b',instance_id='new-instance')
-    if case=='drained': m.db.set_cluster_node_state('new','DRAINED','fixture')
+    if case=='drained':
+        m.db.set_cluster_node_state('new','DRAINED','fixture')
     from netconfig.site_contract import CONTRACT
     monkeypatch.setattr("netconfig.site_contract.fence_ready",lambda conn:True)  # Native catalog/trigger qualification is separate.
     conn.execute('CREATE TABLE site_controller_contracts(node_id TEXT PRIMARY KEY,instance_id TEXT NOT NULL,contract TEXT NOT NULL)')
@@ -89,7 +90,8 @@ def test_auto_authority_policy_and_atomic_owner_witness(setup,monkeypatch,case,e
         proofs=iter([proof,None]);monkeypatch.setattr(site,'authority_proof',lambda manager:next(proofs))
     try:
         if expected=='exception':
-            with pytest.raises(RuntimeError,match='injected'): site.automatic_authority_transfer(m)
+            with pytest.raises(RuntimeError,match='injected'):
+                site.automatic_authority_transfer(m)
         else:
             assert site.automatic_authority_transfer(m)==expected
         owner='new' if case=='success' else 'old'

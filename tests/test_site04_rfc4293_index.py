@@ -92,11 +92,16 @@ def test_readable_only_negative_fail_closed(monkeypatch,mode):
         if oids[0].startswith(d.IP_BASE):
             calls.append(1);oid=oids[0];val=data[oid]
             assert len(oids)==1 and oid==d.IP_BASE+'6.'+index(IP1)
-            if mode=='wrong_oid':return [(oid.rsplit('.',1)[0]+'.255',val)]
-            if mode=='duplicate':return [(oid,val),(oid,val)]
-            if mode=='missing_type':return [(oid,None)]
-            if mode=='bool_type':return [(oid,True)]
-            if mode=='valid_type' or mode=='changed_type' and len(calls)>1:return [(oid,3)]
+            if mode=='wrong_oid':
+                return [(oid.rsplit('.',1)[0]+'.255',val)]
+            if mode=='duplicate':
+                return [(oid,val),(oid,val)]
+            if mode=='missing_type':
+                return [(oid,None)]
+            if mode=='bool_type':
+                return [(oid,True)]
+            if mode=='valid_type' or mode=='changed_type' and len(calls)>1:
+                return [(oid,3)]
             if mode=='denied':
                 from netconfig.snmp import SNMPAccessError
                 raise SNMPAccessError('fixture')
@@ -120,7 +125,8 @@ def test_conflicting_optional_index_cannot_authorize_negative(monkeypatch,confli
     '1.2.4.192.0.2.10','1.1.5.192.0.2.10','1.1.4.192.0.2.256','1.1.4.0.0.0.0',
     '1.1.4.224.0.0.1','1.3.4.192.0.2.10','1.1.4.192.0.2.10.0','1.1.4.192.0.2.010'])
 def test_malformed_index_rejected(bad):
-    with pytest.raises(ValueError):p.modern_neighbor_index(bad)
+    with pytest.raises(ValueError):
+        p.modern_neighbor_index(bad)
 
 
 @pytest.mark.parametrize('col',[4,6,7])

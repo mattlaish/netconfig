@@ -20,21 +20,26 @@ def job(mp,creds=None):
 def test_cpu_contract(monkeypatch,bad):
     ts=int(time.time()//300)*300-300
     creds=json.loads(CREDS['aws'])
-    if bad=='expiry':creds['expires_at']=time.time()-1
+    if bad=='expiry':
+        creds['expires_at']=time.time()-1
     j=job(monkeypatch,json.dumps(creds));seen=[]
     def xml(host,region,service,params,creds):
         seen.append((host,params))
-        if service=='sts':return ET.fromstring(STS.replace(b'123456789012',b'000000000000') if bad=='account' else STS)
+        if service=='sts':
+            return ET.fromstring(STS.replace(b'123456789012',b'000000000000') if bad=='account' else STS)
         assert service=='monitoring' and host=='monitoring.us-east-1.amazonaws.com'
         assert params['Action']=='GetMetricStatistics' and params['Dimensions.member.1.Value']=='i-0123456789abcdef0'
         assert params['Period']=='300' and params['Namespace']=='AWS/EC2'
         return metric(ts-900 if bad=='stale' else ts+600 if bad=='future' else ts,'101' if bad=='range' else '21.5','Count' if bad=='unit' else 'Percent','Other' if bad=='label' else 'CPUUtilization')
     monkeypatch.setattr(c,'_aws_xml',xml)
     row=c.collect(j)
-    if bad:assert row==c.unknown(j['target'],{'account':'IDENTITY_MISMATCH','expiry':'AUTH_FAILED'}.get(bad,'RESPONSE_INVALID'))
+    if bad:
+        assert row==c.unknown(j['target'],{'account':'IDENTITY_MISMATCH','expiry':'AUTH_FAILED'}.get(bad,'RESPONSE_INVALID'))
     else:assert c.validate(row,PROFILE)['cpu_percent']==21.5 and len(seen)==2
-    if bad=='account':assert len(seen)==1
-    if bad=='expiry':assert not seen
+    if bad=='account':
+        assert len(seen)==1
+    if bad=='expiry':
+        assert not seen
 
 
 def test_shared_budget_and_projection(manager,monkeypatch):
@@ -47,7 +52,8 @@ def test_shared_budget_and_projection(manager,monkeypatch):
         manager.vault.set_cloud_monitor_credential('cloud-monitor-'+alias,expected,CREDS['aws'])
         jobs.append(monitor_schedule.jobs_for(manager.inv.get(alias))[0])
     j=jobs[0];material=c.reserve(manager,j)
-    with pytest.raises(c.BudgetExhausted):c.reserve(manager,jobs[1])
+    with pytest.raises(c.BudgetExhausted):
+        c.reserve(manager,jobs[1])
     monkeypatch.setenv(c.ENV,material)
     ts=int(time.time()//300)*300-300
     monkeypatch.setattr(c,'_aws_xml',lambda host,region,service,*a: ET.fromstring(STS) if service=='sts' else metric(ts))

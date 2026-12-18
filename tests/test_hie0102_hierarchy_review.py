@@ -85,23 +85,29 @@ def test_same_label_different_scope_not_joined(console):
 def test_malformed_saved_audit_fails_closed(console,bad):
     m=configured(console);r=policy.latest_revision(m);data=json.loads(r['detail']);data.update(bad)
     m.db.conn.execute('UPDATE audit SET detail=? WHERE id=?',(json.dumps(data,sort_keys=True),r['id']));m.db.conn.commit()
-    with pytest.raises(ValueError,match='audit cannot be verified'): review.review(m,'tester','device','a')
+    with pytest.raises(ValueError,match='audit cannot be verified'):
+        review.review(m,'tester','device','a')
 
 
 def test_corrupt_hierarchy_refused(console):
     m=configured(console);m.db.conn.execute("UPDATE monitor_group_policies SET parent_name='leaf' WHERE name='root'");m.db.conn.commit()
-    with pytest.raises(ValueError,match='cycle'):review.review(m,'tester','device','a')
+    with pytest.raises(ValueError,match='cycle'):
+        review.review(m,'tester','device','a')
 
 
 def test_missing_and_disabled_actor_and_feature(console):
     m=configured(console)
-    with pytest.raises(PermissionError):review.review(m,'missing','device','a')
+    with pytest.raises(PermissionError):
+        review.review(m,'missing','device','a')
     m.users.set_disabled('tester',True)
-    with pytest.raises(PermissionError):review.review(m,'tester','device','a')
+    with pytest.raises(PermissionError):
+        review.review(m,'tester','device','a')
     m.users.set_disabled('tester',False)
-    with pytest.raises(ValueError,match='no longer exists'):review.review(m,'tester','device','missing')
+    with pytest.raises(ValueError,match='no longer exists'):
+        review.review(m,'tester','device','missing')
     m.settings['optional_policy_inheritance']=False
-    with pytest.raises(ValueError):review.review(m,'tester','device','a')
+    with pytest.raises(ValueError):
+        review.review(m,'tester','device','a')
 
 
 def test_snapshot_read_only_no_new_audit_or_settings(console):
@@ -129,7 +135,8 @@ def test_web_existing_groups_entry_and_no_store(console):
 def test_bad_timestamp_is_refused(console):
     m=configured(console);r=policy.latest_revision(m)
     m.db.conn.execute('UPDATE audit SET ts=? WHERE id=?',(1e20,r['id']));m.db.conn.commit()
-    with pytest.raises(ValueError,match='audit cannot be verified'):review.review(m,'tester','device','a')
+    with pytest.raises(ValueError,match='audit cannot be verified'):
+        review.review(m,'tester','device','a')
 
 
 def test_history_bound_and_no_inferred_after_values(console):

@@ -57,7 +57,8 @@ def test_unstable_incomplete_view_unknown(monkeypatch,opts):
 @pytest.mark.parametrize('mutator',[lambda p:p.update(count_after=0),lambda p:p.update(context='default'),lambda p:p['rows'][0].update(destination_prefix='0.0.0.0/0'),lambda p:p['rows'][0].update(status=2),lambda p:p['rows'].append(p['rows'][0]),lambda p:p['rows'][0].update(index='01'+V4[1:])])
 def test_bad_proof_rejected(mutator):
     p=proof([V4]);mutator(p)
-    with pytest.raises(ValueError): site_snmp.validate_result(job('routes'),result('routes',p))
+    with pytest.raises(ValueError):
+        site_snmp.validate_result(job('routes'),result('routes',p))
 
 
 def test_missing_count_never_empty(monkeypatch):
@@ -110,8 +111,10 @@ def test_explicit_v3_scope_and_rotation(setup,monkeypatch):
     jobs=assignment(s,cfg,allow_routes=True); j=jobs['routes']; t=time.time()-10
     assert 'route_scope' not in jobs['interfaces']
     assert j['route_scope']=={'context_name':'vrf-blue','vrf_label':'BLUE'}
-    with pytest.raises(ValueError): site_snmp.validate_result(j,result('routes',proof([V4])))
-    with pytest.raises(ValueError): site_snmp.validate_result(j,site_snmp.unknown('routes'))
+    with pytest.raises(ValueError):
+        site_snmp.validate_result(j,result('routes',proof([V4])))
+    with pytest.raises(ValueError):
+        site_snmp.validate_result(j,site_snmp.unknown('routes'))
     evidence=proof([V4]);evidence.update(route.mapped_scope('vrf-blue','BLUE'))
     assert send(s,cfg,samples(j,result('routes',evidence),t))=={'ack':1}
     assert history.graph(m,'branch',t+1)['routes'][0]['vrf_label']=='BLUE'
@@ -134,7 +137,8 @@ def test_explicit_v3_scope_and_rotation(setup,monkeypatch):
 @pytest.mark.parametrize('cred',[{'username':'u'}, {'community':'c'}])
 def test_context_requires_v3_auth(cred):
     j=job('routes',version='v3' if 'username' in cred else 'v2c',credential=cred,route_scope={'context_name':'ctx','vrf_label':'blue'})
-    with pytest.raises(ValueError): site_snmp.validate_job(j)
+    with pytest.raises(ValueError):
+        site_snmp.validate_job(j)
 
 
 @pytest.mark.parametrize('privacy',[False,True])
@@ -155,7 +159,8 @@ def test_v3_context_wire_identity(monkeypatch,privacy,wrong_context):
         assert scope[1][1]==b'vrf-blue'
         scoped=snmp.enc_seq(snmp.enc_octet(engine[0]),snmp.enc_octet(b'vrf-red' if wrong_context else b'vrf-blue'),response_pdu(mid,oid))
         salt=b'p'*8 if privacy else b''
-        if privacy: scoped=snmp.aes.cfb128_encrypt(priv_key,struct.pack('>II',engine[1],engine[2])+salt,scoped)
+        if privacy:
+            scoped=snmp.aes.cfb128_encrypt(priv_key,struct.pack('>II',engine[1],engine[2])+salt,scoped)
         sec=snmp._usm_params(engine[0],engine[1],engine[2],b'test',bytes(12),salt)
         body=snmp._v3_message(mid,bytes([3 if privacy else 1]),sec,scoped,privacy)
         _,fields=snmp._strict_v3_header(body,mid,encrypted=privacy); start,end=fields[4]
@@ -163,7 +168,8 @@ def test_v3_context_wire_identity(monkeypatch,privacy,wrong_context):
     monkeypatch.setattr(snmp,'_udp_exchange',exchange)
     with snmp.strict_walks():
         if wrong_context:
-            with pytest.raises(snmp.SNMPError,match='scoped response identity'): snmp._v3_request('x',params,[oid],snmp.GET_REQUEST,engine)
+            with pytest.raises(snmp.SNMPError,match='scoped response identity'):
+                snmp._v3_request('x',params,[oid],snmp.GET_REQUEST,engine)
         else:
             assert snmp._v3_request('x',params,[oid],snmp.GET_REQUEST,engine)==[(oid,60)]
 
@@ -240,7 +246,8 @@ def test_route_worker_real_loopback_v2c():
     proc=monitor_schedule.CheckProcess(job('routes',host='127.0.0.1',port=port,credential={'community':community},hard_deadline=90))
     try:
         until=time.monotonic()+6
-        while not proc.done() and time.monotonic()<until: time.sleep(.01)
+        while not proc.done() and time.monotonic()<until:
+            time.sleep(.01)
         assert proc.done()
         r=proc.result();assert r[0]['status']=='observed'
         assert r[0]['evidence']['rows'][0]['destination_prefix']=='192.0.2.0/24'

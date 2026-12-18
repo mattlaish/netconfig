@@ -703,7 +703,8 @@ class WebChannelsMixin:
         if scope not in ('sensor','device','group','site') or not target or len(target)>255:
             return self._send('Invalid scope.',400,'text/plain')
         body='<div class=panel><h2>Pause / resume · '+e(scope)+' '+e(target)+'</h2><p>Checks, alert lifecycle and SLA continue. Only delivery of reviewed, existing supported typed Sensor alerts is held (Ping, Service, Interface status, and typed SNMP host/vendor). Site scope uses current pairing and membership evidence. No future members, legacy scalar aliases or non-Sensor alerts are included. Inventory or bound acquisition identity changes invalidate affected holds. A scheduled hold is not proof of actual SMTP deferral.</p>'
-        if error:body+='<p class=err>'+e(error)+'</p>'
+        if error:
+            body+='<p class=err>'+e(error)+'</p>'
         if scope == 'device' and can(sess.get('role'), 'view'):
             try:
                 body += recorded_device_maintenance(self.manager.alert_lifecycle.maintenance(False), target, time.time())
@@ -728,7 +729,8 @@ class WebChannelsMixin:
                 action=f'<form method=post action="/notification-pause">{self._csrf_field()}<input type=hidden name=scope value="{e(scope)}"><input type=hidden name=target value="{e(target)}"><input type=hidden name=batch value="{e(r["batch"])}"><button name=action value=resume>Resume batch</button></form>'
             body+=f'<tr><td>{e(stamp(r["start_ts"]))}</td><td>{e(stamp(r["end_ts"]))}</td><td>{e(stamp(r["cancelled_ts"]) if r["cancelled_ts"] else "—")} {e(r["cancelled_by"])}</td><td>{e(r["actor"])} · {e(r["reason"])}</td><td>{e(r["members"])}</td><td>{action}</td></tr>'
         body+='</table>'
-        if len(history)>100:body+='<p>More recorded batches exist; only the first 100 are shown.</p>'
+        if len(history)>100:
+            body+='<p>More recorded batches exist; only the first 100 are shown.</p>'
         if sess['role']=='admin':
             body+=f'<form method=post action="/notification-pause">{self._csrf_field()}<input type=hidden name=scope value="{e(scope)}"><input type=hidden name=target value="{e(target)}"><label>Batch UUID (from audit)</label><input name=batch maxlength=32 required><button name=action value=resume>Resume exact batch</button></form>'
         if scope in ('device','sensor','group'):
@@ -752,7 +754,8 @@ class WebChannelsMixin:
                     action=f'<form method=post action="/notification-pause">{self._csrf_field()}<input type=hidden name=scope value="{e(scope)}"><input type=hidden name=target value="{e(target)}"><input type=hidden name=batch value="{e(r["batch"])}"><button name=action value=stop_resume>Resume checks</button></form>'
                 body+=f'<tr><td>{e(r["batch"])}</td><td>{e(stamp(r["start_ts"]))}</td><td>{e(stamp(r["end_ts"]))}</td><td>{e(stamp(r["cancelled_ts"]) if r["cancelled_ts"] else "—")} {e(r["cancelled_by"])}</td><td>{e(r["actor"])} · {e(r["reason"])}</td><td>{action}</td></tr>'
             body+='</table>'
-            if len(records)>100:body+='<p>More records exist; only the first 100 are shown.</p>'
+            if len(records)>100:
+                body+='<p>More records exist; only the first 100 are shown.</p>'
         return self._send(self._page('Notification-only pause',body+'</div>',sess),status,headers=[('Cache-Control','no-store')])
 
     def _notification_pause_action(self, form, sess):
@@ -912,7 +915,8 @@ class WebChannelsMixin:
             result=group_report(self.manager,group,int(field(query,'days','30')))
         except ValueError as exc:
             return self._send(self._page('Group availability','<p><a href="/groups">Back to Groups</a></p><p class=err>'+e(exc)+'</p>',sess),400)
-        def pct(v):return 'Unknown' if v is None else f'{v:.2f}%'
+        def pct(v):
+            return 'Unknown' if v is None else f'{v:.2f}%'
         body='<p><a href="/groups">Back to Groups</a></p><div class=panel><h2>'+e(group)+' · Availability overview</h2>'
         body+=f'<form method=get action="/groups"><input type=hidden name=availability_group value="{e(group)}"><label>Calendar days (1–30)</label><input type=number min=1 max=30 name=days value="{result["days"]}"><button>Report</button></form>'
         body+='<p>Current ordinary-group membership; supported enabled central Sensors only. Sensor-seconds, not wall-clock business-service uptime or historical membership. Remote, disabled and no-supported-Sensor members are not represented; unsupported Sensor types are excluded.</p>'

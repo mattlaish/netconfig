@@ -102,7 +102,8 @@ def test_maintenance_frozen_clipped_and_not_recomputed(console):
 def test_archive_and_raw_retirement_rollback(console,trigger):
     m=setup(console.m);t=time.time()-20;ident=check(m,t)['id'];check(m,t+10)
     m.db.conn.execute('CREATE TRIGGER fail_archive '+trigger+" BEGIN SELECT RAISE(ABORT,'fixture'); END");m.db.conn.commit()
-    with pytest.raises(sqlite3.IntegrityError):retire(m,t+8*DAY)
+    with pytest.raises(sqlite3.IntegrityError):
+        retire(m,t+8*DAY)
     assert m.db.conn.execute('SELECT count(*) FROM sensor_channel_samples WHERE sensor_key=?',(ident,)).fetchone()[0]==2
     assert not daily._saved(m.db.conn,ident,day_start(t))
 
@@ -115,7 +116,8 @@ def test_legacy_missing_days_are_not_up_and_expire(console):
     assert r['availability'] is None and r['coverage']==0
     assert get_day(r,day)['reason']=='no_archived_evidence'
     assert daily._saved(m.db.conn,ident,day_start(t)) is not None
-    with m.db.conn.transaction():expire_daily(m.db.conn,t+31*DAY)
+    with m.db.conn.transaction():
+        expire_daily(m.db.conn,t+31*DAY)
     assert daily._saved(m.db.conn,ident,day_start(t)) is None
 
 
@@ -152,7 +154,8 @@ def test_target_coverage_gate(a,c,expected):
 
 @pytest.mark.parametrize('a,c',[(0,95),(101,95),(99,None),(float('nan'),90),(99,0)])
 def test_invalid_targets(a,c):
-    with pytest.raises(ValueError):daily.target_result(None,None,a,c)
+    with pytest.raises(ValueError):
+        daily.target_result(None,None,a,c)
 
 
 def test_saved_target_and_http_auth(console):
@@ -204,8 +207,10 @@ def test_recovery_binding_and_explicit_cancel(console):
     assert detail.recovery_wait(m,key,'a',t+70)
     m.alert_lifecycle.cancel_maintenance(w['id'],'admin',now=t+75)
     assert detail.recovery_wait(m,key,'a',t+75) is None
-    with pytest.raises(ValueError):m.alert_lifecycle.add_maintenance('global','admin',recovery_seconds=10)
-    with pytest.raises(ValueError):m.alert_lifecycle.add_maintenance('bad','admin',device='a',recovery_seconds=3601)
+    with pytest.raises(ValueError):
+        m.alert_lifecycle.add_maintenance('global','admin',recovery_seconds=10)
+    with pytest.raises(ValueError):
+        m.alert_lifecycle.add_maintenance('bad','admin',device='a',recovery_seconds=3601)
 
 
 def test_quick_window_ui_and_audit(console):
@@ -222,8 +227,10 @@ def test_corrupt_archive_refuses_report_and_retirement(console):
     m=setup(console.m);t=time.time()-20;ident=check(m,t)['id'];check(m,t+10)
     now=t+8*DAY;assert retire(m,now,limit=1)==1
     m.db.conn.execute('UPDATE history_daily SET stats_json=? WHERE kind=?',('[]',daily.KIND));m.db.conn.commit()
-    with pytest.raises(ValueError,match='Invalid archived'):daily.report(m,ident,30,now=now)
-    with pytest.raises(ValueError,match='Invalid archived'):retire(m,now)
+    with pytest.raises(ValueError,match='Invalid archived'):
+        daily.report(m,ident,30,now=now)
+    with pytest.raises(ValueError,match='Invalid archived'):
+        retire(m,now)
     assert m.db.conn.execute('SELECT count(*) FROM sensor_channel_samples WHERE sensor_key=?',(ident,)).fetchone()[0]==1
 
 

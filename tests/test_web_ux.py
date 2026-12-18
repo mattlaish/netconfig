@@ -495,9 +495,12 @@ def _stub_manual_worker(monkeypatch):
         def __init__(self,job):
             assert job.get("_local_claim_fds") and job.get("hard_deadline")
             self.rows=monitor_worker.collect(job)
-        def done(self):return True
-        def result(self):return self.rows
-        def stop(self):pass
+        def done(self):
+            return True
+        def result(self):
+            return self.rows
+        def stop(self):
+            pass
     monkeypatch.setattr(monitor_schedule,"CheckProcess",Process)
 
 
@@ -835,7 +838,8 @@ def test_structured_editor_preview_save_and_history_identity(console,monkeypatch
     for kind in ('port','dns','ntp','sql','vcenter','hyperv','azure','cloud','http'):
         assert f'name="monitor_edit_{kind}"' in body
     form.update(monitor_replace=['dns'],monitor_edit_dns='dns-a=192.0.2.8')
-    def forbidden(*a,**kw):raise AssertionError('network or credential read')
+    def forbidden(*a,**kw):
+        raise AssertionError('network or credential read')
     monkeypatch.setattr(console.m,'test_device_connection',forbidden)
     monkeypatch.setattr(console.m.vault,'get_secret',forbidden)
     prior=console.m.inv.get('editor-fixture')
@@ -867,7 +871,8 @@ def test_structured_editor_live_test_and_save_check_remain_closed(console,monkey
     _device(console.m,'editor-fixture','service.example.test',device_type='system',monitor_ports='25')
     token,form,_=_offline_editor_form(console,'editor-fixture')
     prior=console.m.inv.get('editor-fixture')
-    def forbidden(*a,**kw):raise AssertionError('unexpected execution')
+    def forbidden(*a,**kw):
+        raise AssertionError('unexpected execution')
     monkeypatch.setattr(console.m,'test_device_connection',forbidden)
     status,_,_=console.request('POST','/device-test',form,token=token)
     assert status==400
@@ -912,7 +917,8 @@ def test_typed_http_status_preview_save_preserves_history(console,monkeypatch):
     token,form,body=_offline_editor_form(console,'editor-fixture')
     assert 'name="monitor_edit_http_row"' in body and 'Saved row 2' in body and 'typed-hidden' not in body
     form.update(device_type=['application'],monitor_edit_http_row='2',monitor_edit_http_status='206')
-    def forbidden(*a,**kw):raise AssertionError('unexpected external operation')
+    def forbidden(*a,**kw):
+        raise AssertionError('unexpected external operation')
     monkeypatch.setattr(console.m,'test_device_connection',forbidden)
     monkeypatch.setattr(console.m.vault,'get_secret',forbidden)
     status,_,body=console.request('POST','/device-save',dict(form,preview_checks='1'),token=token)
@@ -944,7 +950,8 @@ def test_typed_ntp_limit_preview_save_preserves_history(console,monkeypatch):
     token,form,body=_offline_editor_form(console,'editor-fixture')
     assert 'name="monitor_edit_ntp_limit"' in body and 'Saved expectation: 100 ms' in body
     form.update(device_type=['system'],host='192.0.2.10',monitor_edit_ntp_limit='125')
-    def forbidden(*a,**kw):raise AssertionError('unexpected external operation')
+    def forbidden(*a,**kw):
+        raise AssertionError('unexpected external operation')
     monkeypatch.setattr(console.m,'test_device_connection',forbidden)
     monkeypatch.setattr(console.m.vault,'get_secret',forbidden)
     status,_,body=console.request('POST','/device-save',dict(form,preview_checks='1'),token=token)
@@ -966,7 +973,8 @@ def test_offline_identity_evidence_redacted_and_preview_does_not_audit(console,m
     assert 'Configuration identity evidence' in body and uid in body
     assert 'no historical attribution is asserted' in body and 'check-audit-fixture' not in body
     form.update(device_type=['application'],host=host,monitor_edit_http_row='1',monitor_edit_http_status='204')
-    def forbidden(*a,**kw):raise AssertionError('unexpected external operation')
+    def forbidden(*a,**kw):
+        raise AssertionError('unexpected external operation')
     monkeypatch.setattr(console.m,'test_device_connection',forbidden)
     monkeypatch.setattr(console.m.vault,'get_secret',forbidden)
     before=[dict(r) for r in db.conn.execute('SELECT * FROM audit ORDER BY id').fetchall()]

@@ -153,8 +153,10 @@ def test_capture_rollback_with_archive(setup,monkeypatch):
     def fail(*a,**kw):
         real(*a,**kw);raise RuntimeError('fixture rollback')
     monkeypatch.setattr(inv,'_save',fail)
-    try:send(s,cfg,samples(j,positive(proof([V4])),time.time()))
-    except RuntimeError:pass
+    try:
+        send(s,cfg,samples(j,positive(proof([V4])),time.time()))
+    except RuntimeError:
+        pass
     assert count(m,inv.TABLE)==0 and count(m,'site_snmp_history')==0 and count(m,'site_snmp_pending')==1
     monkeypatch.setattr(inv,'_save',real);controller.project(m,'branch')
     assert set(resources(m))=={V4} and count(m,'site_snmp_pending')==0
@@ -162,7 +164,8 @@ def test_capture_rollback_with_archive(setup,monkeypatch):
 
 def test_corrupt_checkpoint_refused_and_no_archive_fallback(setup,monkeypatch):
     m,s,cfg,j=start(setup,monkeypatch);send(s,cfg,samples(j,positive(proof([V4])),time.time()))
-    with controller.write_transaction(m.db.conn):m.db.conn.execute(f"UPDATE {inv.TABLE} SET body='[]'")
+    with controller.write_transaction(m.db.conn):
+        m.db.conn.execute(f"UPDATE {inv.TABLE} SET body='[]'")
     assert view(m)['state']=='invalid_checkpoint'
     send(s,cfg,samples(j,positive(proof([V6])),time.time(),2))
     assert count(m,'site_snmp_history')==2 and view(m)['state']=='invalid_checkpoint'

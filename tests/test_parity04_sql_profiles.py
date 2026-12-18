@@ -91,19 +91,26 @@ def test_invalid_configuration(suffix):
         sql.configured(dev, strict=True)
 
 
+def is_unknown(result, *codes):
+    """Unknown result with no value; detail is a fixed reason code, never driver text."""
+    return ({k: v for k, v in result.items() if k != "detail"}
+            == {k: v for k, v in sql.unknown().items() if k != "detail"}
+            and result["detail"] in codes)
+
+
 def test_exact_binding_and_driver_mismatch(monkeypatch):
     expected = bind(monkeypatch)
     calls = fake_driver(monkeypatch, "MySQL", [(0,)])
-    assert sql.collect(job(expected)) == sql.unknown()
+    assert is_unknown(sql.collect(job(expected)), "IDENTITY_MISMATCH")
     assert len(calls) == 3 and calls[1:] == ["rollback", "close"]
     calls.clear()
     for altered in (DSN, expected.replace("postgresql", "mysql"),
                     expected.replace("@health@", "@sync@"), expected.replace("R1", "R2")):
-        assert sql.collect(job(altered)) == sql.unknown()
+        assert is_unknown(sql.collect(job(altered)), "BINDING_UNAVAILABLE")
     assert not calls
     monkeypatch.setenv("NETCONFIG_SQL_HEALTH_BINDINGS",
                        '{"NC_HEALTH_TEST":{"host":"192.0.2.7","engine":"postgresql","profile":"health","revision":"R1","revision":"R1"}}')
-    assert sql.collect(job(expected)) == sql.unknown()
+    assert is_unknown(sql.collect(job(expected)), "BINDING_UNAVAILABLE")
     assert not calls
 
 
@@ -113,7 +120,8 @@ def test_exact_binding_and_driver_mismatch(monkeypatch):
 def test_invalid_result_or_cleanup(monkeypatch, rows, fail):
     expected = bind(monkeypatch, "oracle", "sync")
     fake_driver(monkeypatch, "Oracle", rows, "IS_ABNORMAL", fail)
-    assert sql.collect(job(expected)) == sql.unknown()
+    assert is_unknown(sql.collect(job(expected)),
+                      "WORKER_FAILED" if fail else "RESPONSE_INVALID")
 
 
 def test_profile_lifecycle_and_revision_fence(console, monkeypatch):

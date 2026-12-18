@@ -181,7 +181,8 @@ def test_guard_installation_sql_and_refuse_partial_guard(monkeypatch):
         return original(sql,args)
     monkeypatch.setattr(conn,'execute',execute)
     checks=iter([False,True]);monkeypatch.setattr(contract,'fence_ready',lambda conn:next(checks))
-    with conn.transaction():contract.install_fence(m)
+    with conn.transaction():
+        contract.install_fence(m)
     sqls=[x[0] for x in raw.calls]
     assert sum(s.startswith('CREATE TRIGGER') for s in sqls)==len(contract.GUARDED_TABLES)
     assert sum('ENABLE ALWAYS TRIGGER' in s for s in sqls)==len(contract.GUARDED_TABLES)
@@ -189,7 +190,8 @@ def test_guard_installation_sql_and_refuse_partial_guard(monkeypatch):
     monkeypatch.setattr(contract,'fence_ready',lambda conn:False)
     monkeypatch.setattr(contract,'_guards',lambda conn:[{}])
     with pytest.raises(RuntimeError,match='explicit repair'):
-        with conn.transaction():contract.install_fence(m)
+        with conn.transaction():
+            contract.install_fence(m)
 
 
 def test_sqlite_snapshot_is_read_only_and_wal_writer_does_not_change_view(setup):

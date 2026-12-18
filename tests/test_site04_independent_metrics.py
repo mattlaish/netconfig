@@ -33,7 +33,8 @@ def wire(monkeypatch, indexes, values=None, *, errors=None, count_after=None, up
         col=int(root.split('.')[-1])
         if col in route.METRIC_COLUMNS:
             assert kw['raw_values'] is True
-            if col in errors:raise errors[col]
+            if col in errors:
+                raise errors[col]
             return [(root+'.'+idx,val) for idx,val in values.get(col,[(i,-1) for i in indexes])]
         return [(root+'.'+i,str({7:1,8:4,9:2,17:1}[col])) for i in indexes]
     monkeypatch.setattr(snmp,'walk_subtree',walk)
@@ -73,7 +74,8 @@ def test_explicit_negotiation_and_hmac_bound_mode(setup,monkeypatch):
 
 @pytest.mark.parametrize('bad',[{'positive_route_resources':False},{'route_metrics':False},{'route_metric_resources':1},{'target':'route_neighbors'}])
 def test_invalid_assignment(bad):
-    with pytest.raises(ValueError):site_snmp.validate_job(dict(job('routes',**FLAGS),**bad))
+    with pytest.raises(ValueError):
+        site_snmp.validate_job(dict(job('routes',**FLAGS),**bad))
 
 
 def test_worker_partial_independent_and_legacy_unchanged(monkeypatch):
@@ -136,15 +138,20 @@ def test_final_bracket_still_required(monkeypatch):
 def test_invalid_cell_and_aggregate_evidence_rejected(mutate):
     r=observed([V4,V6],[[None,7,-1,-1,-1],[12,7,-1,-1,-1]])
     mutate(r)
-    with pytest.raises(ValueError):site_snmp.validate_result(job('routes',**FLAGS),r)
-    with pytest.raises(ValueError):projection.validate_archived(r[0])
+    with pytest.raises(ValueError):
+        site_snmp.validate_result(job('routes',**FLAGS),r)
+    with pytest.raises(ValueError):
+        projection.validate_archived(r[0])
 
 
 def test_unassigned_or_missing_mode_refused():
     r=observed([V4],[[1,2,3,4,5]])
-    with pytest.raises(ValueError):site_snmp.validate_result(job('routes',positive_route_resources=True,route_metrics=True),r)
-    with pytest.raises(ValueError):route.validate(r[0]['evidence'])
-    with pytest.raises(ValueError):site_snmp.validate_result(job('routes',**FLAGS),positive(proof([V4])))
+    with pytest.raises(ValueError):
+        site_snmp.validate_result(job('routes',positive_route_resources=True,route_metrics=True),r)
+    with pytest.raises(ValueError):
+        route.validate(r[0]['evidence'])
+    with pytest.raises(ValueError):
+        site_snmp.validate_result(job('routes',**FLAGS),positive(proof([V4])))
 
 
 def test_independent_archive_freshness_and_no_path_authority(setup,monkeypatch):
@@ -211,7 +218,8 @@ def test_stale_cell_retains_latest_missing_reason(setup,monkeypatch):
 def test_malformed_metric_ingest_rolls_back(setup,monkeypatch):
     m,s,cfg,j=enable(setup,monkeypatch)
     r=observed([V4],[[None,2,3,4,5]]);r[0]['evidence']['rows'][0]['metric_states'][0]='observed'
-    with pytest.raises(ValueError):send(s,cfg,samples(j,r,time.time()))
+    with pytest.raises(ValueError):
+        send(s,cfg,samples(j,r,time.time()))
     assert count(m,'site_snmp_history')==0
 
 
@@ -257,7 +265,8 @@ def test_contexts_and_late_observation_never_cross_join(setup,monkeypatch):
     assert views()['ctx-red'][0]['value']==17 and views()['ctx-red'][0]['observed_seq']==3
     assert views()['ctx-red'][0]['freshness_receipt']['seq']==2 and views()['ctx-red'][0]['state']=='retained_unknown'
     assert views()['ctx-blue'][0]['value']==99 and views()['ctx-blue'][0]['state']=='observed_at_view'
-    with pytest.raises(ValueError):site_snmp.validate_result(red,scoped(blue,[5,2,3,4,5]))
+    with pytest.raises(ValueError):
+        site_snmp.validate_result(red,scoped(blue,[5,2,3,4,5]))
 
 
 def test_worker_to_controller_and_archive_end_to_end(setup,monkeypatch):

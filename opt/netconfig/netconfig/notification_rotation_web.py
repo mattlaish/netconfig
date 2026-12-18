@@ -66,7 +66,8 @@ def proposal(manager,form):
         if set(target)=={'scope','target','binding'}:
             del entries[index]
     elif mode=='0':
-        if scoped:target['rotation']=None
+        if scoped:
+            target['rotation']=None
         else:target.pop('rotation',None)
     elif mode=='1':
         days=form['days'][0]

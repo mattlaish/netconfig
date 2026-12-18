@@ -38,14 +38,16 @@ def status(count=5, node='active-node'):
         active=idx<count
         r=ET.SubElement(group,'resource',{'id':ident,'managed':'true','failed':'false','blocked':'false','orphaned':'false',
             'role':'Started' if active else 'Stopped','active':'true' if active else 'false','nodes_running_on':'1' if active else '0'})
-        if active:ET.SubElement(r,'node',{'name':node})
+        if active:
+            ET.SubElement(r,'node',{'name':node})
     return ET.tostring(root)
 
 
 @pytest.mark.parametrize('change',[{'schema':True},{'owner_plan_sha256':'0'*64},{'layout_plan_sha256':'0'*64},{'cluster_plan_sha256':'0'*64},{'configuration_sha256':'z'*64},{'extra':1}])
 def test_bad_plan(change):
     raw=pub.canonical(PLAN|change)
-    with pytest.raises(ValueError):s.parse(raw,s.digest(raw),CRAW,ORAW,LRAW)
+    with pytest.raises(ValueError):
+        s.parse(raw,s.digest(raw),CRAW,ORAW,LRAW)
 
 
 def test_config_exact():
@@ -58,7 +60,8 @@ def test_config_exact():
 
 @pytest.mark.parametrize('old,new',[(b'netconfig-web',b'netconfig-site'),(b'fstype',b'other'),(b'requires',b'unexpected'),(b'heartbeat',b'other'),(b'<resources>',b'<resources/><resources>')])
 def test_group_drift(old,new):
-    with pytest.raises(ValueError):s.configuration(config().replace(old,new),CRAW,PLAN)
+    with pytest.raises(ValueError):
+        s.configuration(config().replace(old,new),CRAW,PLAN)
 
 
 @pytest.mark.parametrize('count',range(6))
@@ -68,11 +71,13 @@ def test_status_prefix(count):
 
 @pytest.mark.parametrize('old,new',[(b'with_quorum="true"',b'with_quorum="false"'),(b'managed="true"',b'managed="false"'),(b'blocked="false"',b'blocked="true"'),(b'failed="false"',b'failed="true"'),(b'unclean="false"',b'unclean="true"'),(b'no-quorum-policy="stop"',b'no-quorum-policy="ignore"'),(b'code="0"',b'code="1"')])
 def test_status_refusal(old,new):
-    with pytest.raises(ValueError):s.status(status().replace(old,new),'active-node')
+    with pytest.raises(ValueError):
+        s.status(status().replace(old,new),'active-node')
 
 
 def test_wrong_owner():
-    with pytest.raises(ValueError):s.status(status(node='retired-node'),'active-node')
+    with pytest.raises(ValueError):
+        s.status(status(node='retired-node'),'active-node')
 
 
 @pytest.fixture
@@ -84,7 +89,8 @@ def prepared(tmp_path,monkeypatch):
     @contextmanager
     def locked(path):
         assert path==CLUSTER_PLAN['state_dir']
-        with real_lock(state) as fd:yield fd
+        with real_lock(state) as fd:
+            yield fd
     monkeypatch.setattr(pub,'locked_state',locked)
     monkeypatch.setattr(hold,'HOLD_PATH',tmp_path/'hold')
     monkeypatch.setattr(q,'local_node',lambda o:None)
@@ -103,14 +109,17 @@ def prepared(tmp_path,monkeypatch):
         assert args==('--resource',s.GROUP,'--set-parameter','target-role','--meta','--set-name',s.SET_ID,'--nvpair',s.PAIR_ID,'--parameter-value','Stopped')
         assert (state/'cluster-stop-intent-2.json').is_file() and hold.HOLD_PATH.is_file()
         model['calls'].append(args);model['role']='Stopped'
-        if model['drain']:model['count']=0
-        if model['error']:raise model['error']
+        if model['drain']:
+            model['count']=0
+        if model['error']:
+            raise model['error']
         return b''
     monkeypatch.setattr(s,'run',run)
     def crm(tool,*args):
         assert tool=='crm_mon';return status(model['count'])
     monkeypatch.setattr(q,'run',crm)
-    def local(o):model['local']+=1
+    def local(o):
+        model['local']+=1
     monkeypatch.setattr(s,'stopped_local',local)
     return state,model
 
@@ -125,29 +134,35 @@ def test_actual_stop_request_once(prepared):
     assert m['local']==2 and len(m['calls'])==1
     assert (state/'cluster-stop-receipt-2.json').read_bytes()==pub.canonical(out)
     assert out['writer_hold_sha256']==hold.observed_sha256()
-    with pytest.raises(ValueError):action()
+    with pytest.raises(ValueError):
+        action()
     assert len(m['calls'])==1
 
 
 def test_lost_reply_reconcile_never_mutates(prepared):
     state,m=prepared;m['error']=TimeoutError('lost reply')
-    with pytest.raises(TimeoutError):action()
+    with pytest.raises(TimeoutError):
+        action()
     assert not (state/'cluster-stop-receipt-2.json').exists()
-    with pytest.raises(ValueError):action()
+    with pytest.raises(ValueError):
+        action()
     assert action(True)['state']=='cluster_group_stopped_observed' and len(m['calls'])==1
 
 
 def test_incomplete_drain(prepared):
     state,m=prepared;m['drain']=False
-    with pytest.raises(ValueError):action()
-    with pytest.raises(ValueError):action(True)
+    with pytest.raises(ValueError):
+        action()
+    with pytest.raises(ValueError):
+        action(True)
     assert len(m['calls'])==1 and m['local']==0
     m['count']=0;assert action(True)['state']=='cluster_group_stopped_observed'
 
 
 def test_configuration_drift_refuses(prepared):
     state,m=prepared;m['extra_config']=True
-    with pytest.raises(ValueError):action()
+    with pytest.raises(ValueError):
+        action()
     assert not m['calls'] and not hold.HOLD_PATH.exists()
 
 
@@ -159,23 +174,28 @@ def test_prepared_hold_retained(prepared):
 
 def test_wrong_hold_refuses(prepared):
     hold.establish({'schema':1,'state':'unrelated'})
-    with pytest.raises(ValueError):action()
+    with pytest.raises(ValueError):
+        action()
     assert not prepared[1]['calls']
 
 
 def test_missing_hold_reconcile_refuses(prepared):
     state,m=prepared;m['error']=TimeoutError()
-    with pytest.raises(TimeoutError):action()
+    with pytest.raises(TimeoutError):
+        action()
     hold.HOLD_PATH.unlink()
-    with pytest.raises(FileNotFoundError):action(True)
+    with pytest.raises(FileNotFoundError):
+        action(True)
     assert len(m['calls'])==1 and not hold.HOLD_PATH.exists()
 
 
 def test_post_mutation_config_drift(prepared):
     state,m=prepared;m['error']=TimeoutError()
-    with pytest.raises(TimeoutError):action()
+    with pytest.raises(TimeoutError):
+        action()
     m['extra_config']=True
-    with pytest.raises(ValueError):action(True)
+    with pytest.raises(ValueError):
+        action(True)
     assert len(m['calls'])==1 and not (state/'cluster-stop-receipt-2.json').exists()
 
 
@@ -188,21 +208,25 @@ def test_local_stopped(monkeypatch,tmp_path):
     monkeypatch.setattr(s,'Path',lambda p:tmp_path if p=='/sys/block' else Path(p))
     s.stopped_local(OWNER)
     monkeypatch.setattr(q,'read_unit_values',lambda unit:props(unit,False))
-    with pytest.raises(ValueError):s.stopped_local(OWNER)
+    with pytest.raises(ValueError):
+        s.stopped_local(OWNER)
 
 
 def test_unmanaged_writer_active_refuses_before_intent(prepared,monkeypatch):
     state,m=prepared
     monkeypatch.setattr(q,'read_unit_values',lambda unit:props(unit,unit!='netconfig-site.service'))
-    with pytest.raises(ValueError):action()
+    with pytest.raises(ValueError):
+        action()
     assert not m['calls'] and not hold.HOLD_PATH.exists() and not list(state.glob('cluster-stop-*2.json'))
 
 
 def test_active_storage_mismatch_refuses_before_intent(prepared,monkeypatch):
     state,m=prepared
-    def refuse(o):raise ValueError('wrong storage')
+    def refuse(o):
+        raise ValueError('wrong storage')
     monkeypatch.setattr(q,'read_owner_storage',refuse)
-    with pytest.raises(ValueError):action()
+    with pytest.raises(ValueError):
+        action()
     assert not m['calls'] and not hold.HOLD_PATH.exists()
 
 
@@ -210,14 +234,16 @@ def test_stop_hold_compatible_with_existing_layout(prepared):
     result=action()
     assert result['writer_hold_sha256']==layout.prepared_hold_sha(s.digest(LRAW))
     assert hold.HOLD_PATH.read_bytes()==pub.canonical({'schema':1,'state':'prepared_profile_hold','layout_plan_sha256':s.digest(LRAW)})
-    with pytest.raises(RuntimeError):hold.require_unheld()
+    with pytest.raises(RuntimeError):
+        hold.require_unheld()
 
 
 @pytest.mark.parametrize('kind',['intent','receipt'])
 def test_existing_db_retirement_blocks_group_stop(prepared,kind):
     state,m=prepared
     f=state/f'database-retirement-{kind}-2.json';f.write_bytes(b'{}');f.chmod(0o600)
-    with pytest.raises(ValueError):action()
+    with pytest.raises(ValueError):
+        action()
     assert not m['calls'] and not hold.HOLD_PATH.exists()
 
 
@@ -236,8 +262,10 @@ def test_interlock_absent_and_complete(prepared):
 
 def test_interlock_unresolved(prepared):
     state,m=prepared;m['error']=TimeoutError()
-    with pytest.raises(TimeoutError):action()
-    with pytest.raises(ValueError):interlock(state)
+    with pytest.raises(TimeoutError):
+        action()
+    with pytest.raises(ValueError):
+        interlock(state)
     action(True);interlock(state)
 
 
@@ -245,13 +273,15 @@ def test_interlock_unresolved(prepared):
 def test_interlock_corrupt_journal(prepared,name):
     state,m=prepared;action()
     f=state/name;f.write_bytes(b'{}')
-    with pytest.raises(ValueError):interlock(state)
+    with pytest.raises(ValueError):
+        interlock(state)
 
 
 def test_interlock_changed_plan(prepared):
     state,m=prepared;action()
     f=state/s.PLAN;f.write_bytes(pub.canonical(PLAN|{'configuration_sha256':'0'*64}))
-    with pytest.raises(ValueError):interlock(state)
+    with pytest.raises(ValueError):
+        interlock(state)
 
 
 def test_runner_fixed_env_and_no_force(monkeypatch):

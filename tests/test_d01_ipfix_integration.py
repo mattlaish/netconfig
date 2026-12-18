@@ -381,7 +381,8 @@ def test_history_pending_retry_and_provenance_does_not_become_missing(manager, b
     original = backend.write; calls=[]
     def uncertain(rows):
         original(rows); calls.append(1)
-        if len(calls)==1: raise OSError('private')
+        if len(calls)==1:
+            raise OSError('private')
     monkeypatch.setattr(backend,'write',uncertain)
     assert not worker.flush_once() and worker.status()['pending']==1
     assert worker.flush_once() and worker.status()['pending']==0
@@ -389,7 +390,8 @@ def test_history_pending_retry_and_provenance_does_not_become_missing(manager, b
     assert len(got)==1 and got[0]['ipfix_provenance']['version']==10
     bad=dict(got[0]);bad.pop('ipfix_provenance')
     worker.submit([bad]);assert worker.status()['dropped']==1
-    with pytest.raises(ValueError): backend.write([bad])
+    with pytest.raises(ValueError):
+        backend.write([bad])
 
 
 def test_ipfix_uint64_bound_to_db_without_float_conversion(manager):
@@ -401,8 +403,10 @@ def test_ipfix_uint64_bound_to_db_without_float_conversion(manager):
         calls=[]
         def execute(self,sql,args=()):
             self.calls.append((sql,args));return SimpleNamespace(description=[(k,) for k in nh.COLUMNS])
-        def executemany(self,sql,rows): self.calls.append((sql,rows))
-        def cursor(self): return nullcontext(self)
+        def executemany(self,sql,rows):
+            self.calls.append((sql,rows))
+        def cursor(self):
+            return nullcontext(self)
     c=Capture();nh.PgFlowHistory._insert(c,[row])
     vals=c.calls[-1][1][0]
     assert vals[-3:-1]==(2**64-1,2**64-1) and all(type(x) is int for x in vals[-3:-1])

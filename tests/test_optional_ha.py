@@ -82,9 +82,12 @@ def test_monitor_leadership_is_checked_again_before_each_iteration(monkeypatch):
     calls=[]
     class Schedule:
         active={}
+        status={"errors":{}}
         def __init__(self,*args):
             pass
-        def tick(self):
+        def bind_postgres_leadership(self):
+            calls.append("bind")
+        def tick(self,legacy=True):
             calls.append("tick")
         def close(self):
             calls.append("close")
@@ -100,6 +103,7 @@ def test_monitor_leadership_is_checked_again_before_each_iteration(monkeypatch):
     monkeypatch.setattr(monitor_schedule,"MonitorSchedule",Schedule)
     monitor_schedule.poller(manager,60,stop)
     assert calls.count("monitor-poller")==3 and calls.count("tick")==2 and calls.count("close")==2
+    assert calls.count("bind")==2 and not Schedule.status["errors"]
 
 
 def test_postgres_feature_switches_are_shared_and_connection_failure_disables_work(console,monkeypatch):

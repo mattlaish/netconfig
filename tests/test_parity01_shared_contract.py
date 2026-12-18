@@ -45,7 +45,8 @@ def test_token_conflict_refused_without_projection(local,changes):
     t=time.time()-2
     collect(local,t)
     before=[records(local,x) for x in ('channel_sensors','channel_conditions','sensor_channel_samples')]
-    with pytest.raises(ValueError): collect(local,t,**changes)
+    with pytest.raises(ValueError):
+        collect(local,t,**changes)
     assert before==[records(local,x) for x in ('channel_sensors','channel_conditions','sensor_channel_samples')]
 
 def test_exact_replay_and_stale_policy(local):
@@ -61,17 +62,20 @@ def test_exact_replay_and_stale_policy(local):
     assert primary_result(item,current=True)['value'] is None
     collect(local,t+1,sample_token='two')
     assert primary_result(local.channels.get(item['id']),current=True)['value'] is False
-    with pytest.raises(ValueError): collect(local,t+1.5)
+    with pytest.raises(ValueError):
+        collect(local,t+1.5)
     assert len(records(local,'sensor_channel_samples'))==2
 
 @pytest.mark.parametrize('value',[True,10**400,float('inf'),float('nan')])
 def test_invalid_numeric(value):
     assert not numeric(value)
-    with pytest.raises(ValueError): evaluate(DEFS,{'value':value},{})
+    with pytest.raises(ValueError):
+        evaluate(DEFS,{'value':value},{})
 
 @pytest.mark.parametrize('key,value',[('label',1),('unit',False),('required','yes'),('type',[])])
 def test_invalid_definition(key,value):
-    with pytest.raises(ValueError): evaluate([dict(DEFS[0],**{key:value})],{}, {})
+    with pytest.raises(ValueError):
+        evaluate([dict(DEFS[0],**{key:value})],{}, {})
 
 def test_unmapped_lookup_is_unknown():
     d=[{'id':'state','type':'lookup','required':True,'lookup':{'up':'OK'}}]
@@ -97,7 +101,8 @@ def test_rename_preserves_raw_and_rolled_history(local):
     t=time.time()
     local.sensors.upsert('test.number',device='sw',resource='x',value='1',unit='ms',status='OK',observed_at=t-8*86400)
     local.sensors.upsert('test.number',device='sw',resource='x',value='2',unit='ms',status='WARNING',observed_at=t-1)
-    with local.db.conn.transaction(): retire_batch(local.db.conn,'sensor_observations',now=t)
+    with local.db.conn.transaction():
+        retire_batch(local.db.conn,'sensor_observations',now=t)
     old=records(local,'sensor_observations'); summaries=records(local,'history_daily'); transitions=records(local,'sensor_transitions')
     assert old and summaries and transitions
     local.inv.rename('sw','new')
@@ -115,7 +120,8 @@ def test_rename_collision_rolls_back(local):
         local.sensors.upsert('test.number',device=name,resource='x',value='1',status='OK')
     local.db.conn.execute("DELETE FROM sensors WHERE device='new'"); local.db.conn.commit()
     before=records(local,'sensor_observations')
-    with pytest.raises(ValueError): local.inv.rename('sw','new')
+    with pytest.raises(ValueError):
+        local.inv.rename('sw','new')
     assert local.inv.get('sw') and not local.inv.get('new')
     assert records(local,'sensor_observations')==before
 
@@ -128,7 +134,8 @@ def test_primary_same_in_bundle_and_scalar_after_policy(console):
         view=m.channels.presentation(m.channels.get(item['id']))['primary_result']
         scalar=m.sensors.list(device='app',sensor_type='application.http_status')[0]['primary_result']
         assert view==scalar and view['value']==expected and view['id']=='latency_ms'
-        if expected is None: save(m,rows())
+        if expected is None:
+            save(m,rows())
 
 def test_monitor_channel_batch_rollback(console,monkeypatch):
     m=setup(console)
@@ -136,10 +143,12 @@ def test_monitor_channel_batch_rollback(console,monkeypatch):
     calls=[]
     def fail_second(**kwargs):
         calls.append(kwargs)
-        if len(calls)==2: raise ValueError('second result failure')
+        if len(calls)==2:
+            raise ValueError('second result failure')
         return original(**kwargs)
     monkeypatch.setattr(m.channels,'record',fail_second)
-    with pytest.raises(ValueError,match='second result failure'): save(m,rows())
+    with pytest.raises(ValueError,match='second result failure'):
+        save(m,rows())
     assert len(calls)==2
     assert not records(m,'channel_sensors') and not records(m,'sensor_channel_samples')
 
@@ -151,5 +160,6 @@ def test_completed_monitor_result_exact_retry(console):
     save(m,results)
     assert records(m,'sensor_channel_samples')==before
     results[0]['value']=99
-    with pytest.raises(ValueError): save(m,results)
+    with pytest.raises(ValueError):
+        save(m,results)
     assert records(m,'sensor_channel_samples')==before

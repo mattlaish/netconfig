@@ -60,14 +60,22 @@ def test_cursor_cannot_mix_views(setup,monkeypatch,change):
     t=time.time()
     seq=emit(s,cfg,j,monkeypatch,n=130,ts=t)
     a=inv.view(m,'branch'); cursor=a['next_cursor']; kwargs={}
-    if change=='receipt':emit(s,cfg,j,monkeypatch,seq=seq,ts=time.time(),n=130,start_ticks=1000)
-    elif change=='device':kwargs['device']='sw'
-    elif change=='cutoff':kwargs['as_of']=time.time()
-    elif change=='tamper':cursor=cursor.split(':')[0]+':'+('0'*64)
-    elif change=='past_end':cursor='256:'+cursor.split(':')[1]
-    elif change=='roster':monkeypatch.setattr(inv.site_roster,'as_of',lambda *a:dict(state='missing',members=[]))
-    elif change=='expire':monkeypatch.setattr(inv.time,'time',lambda:t+inv.RETENTION_SECONDS+1)
-    elif change=='disabled':m.settings['optional_site_snmp']=False
+    if change=='receipt':
+        emit(s,cfg,j,monkeypatch,seq=seq,ts=time.time(),n=130,start_ticks=1000)
+    elif change=='device':
+        kwargs['device']='sw'
+    elif change=='cutoff':
+        kwargs['as_of']=time.time()
+    elif change=='tamper':
+        cursor=cursor.split(':')[0]+':'+('0'*64)
+    elif change=='past_end':
+        cursor='256:'+cursor.split(':')[1]
+    elif change=='roster':
+        monkeypatch.setattr(inv.site_roster,'as_of',lambda *a:dict(state='missing',members=[]))
+    elif change=='expire':
+        monkeypatch.setattr(inv.time,'time',lambda:t+inv.RETENTION_SECONDS+1)
+    elif change=='disabled':
+        m.settings['optional_site_snmp']=False
     b=inv.view(m,'branch',cursor=cursor,**kwargs)
     assert b['state'] in {'inventory_page_changed','retention_expired','disabled_or_unsupported'}
     assert not flat(b) and b['count']==0 and b['next_cursor'] is None
@@ -75,7 +83,8 @@ def test_cursor_cannot_mix_views(setup,monkeypatch,change):
 
 @pytest.mark.parametrize('cursor',[True,0,'','01:'+('a'*64),'128:'+('A'*64),'4096:'+('a'*64),'129:'+('a'*64),'1:'+('a'*64),'128:'+('a'*65),'128:bad'])
 def test_cursor_strict_syntax(setup,cursor):
-    with pytest.raises(ValueError):inv.view(setup[0],'branch',cursor=cursor)
+    with pytest.raises(ValueError):
+        inv.view(setup[0],'branch',cursor=cursor)
 
 
 def test_real_http_navigation_and_cutoff(console,monkeypatch):
@@ -122,12 +131,15 @@ def test_fdb_negative_hint_parity(monkeypatch,change):
     j=spec('vlan_fdb',**{d.EXTENDED:True});r=neg_fdb(monkeypatch,j,True)
     assert r[0][d.FIELD][d.INVALID_FDB]==[INDEX]
     diagnostic=q.decode(r[0]['detail'])
-    if change=='contradictory':diagnostic['resources']=sorted(diagnostic['resources']+[['q_bridge_fdb',INDEX,'missing_join']])
-    elif change=='missing_table':diagnostic['tables'].pop('bridge_fdb')
+    if change=='contradictory':
+        diagnostic['resources']=sorted(diagnostic['resources']+[['q_bridge_fdb',INDEX,'missing_join']])
+    elif change=='missing_table':
+        diagnostic['tables'].pop('bridge_fdb')
     else:diagnostic['resources_truncated']=True
     r[0]['detail']=q.encode_resources(diagnostic['reason'],diagnostic['tables'],diagnostic['resources'],diagnostic.get('resources_truncated',False))
     assert not d.invalid_fdb_scopes(j,{},r[0]) and d.archived('vlan_fdb',r[0]) is None
-    with pytest.raises(ValueError):site.validate_result(j,r)
+    with pytest.raises(ValueError):
+        site.validate_result(j,r)
 
 
 @pytest.mark.parametrize('raw,valid',[('0',True),('4294967295',True),('4294967296',False),('-1',False),('1.25',False),('NaN',False)])

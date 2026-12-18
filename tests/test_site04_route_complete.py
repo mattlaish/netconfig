@@ -33,26 +33,46 @@ def test_valid_wire(indexes):
 @pytest.mark.parametrize('change',['unassigned','missing_parent','false','wrong_scope','count_bool','count','boot','uptime','digest','short','null','inside','nonadvancing','invalid_oid','inactive','timeout','gap','no_diagnostic','partial'])
 def test_reject_contradiction(change):
     j=assignment(); r=complete(); p=r[0][c.FIELD]
-    if change=='unassigned': j.pop(c.FLAG)
-    elif change=='missing_parent': j.pop(w.FLAG)
-    elif change=='false': j[c.FLAG]=False
-    elif change=='wrong_scope': r[0]['route_scope']=route.mapped_scope(**scopes()[1])
-    elif change=='count_bool': p['count']=False
-    elif change=='count': p['count']=1
-    elif change=='boot': p['identity']['boots']=0
-    elif change=='uptime': p['uptime_after']=99
-    elif change=='digest': p['core_sha256']='0'*64
-    elif change=='short': p['boundaries'].pop()
-    elif change=='null': p['boundaries'][0]=None
-    elif change=='inside': p['boundaries'][0]=c.ROOTS[0]+'.'+V4
-    elif change=='nonadvancing': p['boundaries'][0]='1.3.6.1.2.1.4.1'
-    elif change=='invalid_oid': p['boundaries'][0]='1.3.6.01.999'
-    elif change=='inactive': r=report([],[V4]);r[0][c.FIELD]=p
-    elif change=='timeout': r=site_snmp.unknown('routes',job=j,reason='timeout');r[0][c.FIELD]=p
-    elif change=='gap': r[0]['detail']=q.encode_resources('empty_unproven',{'route_rows':'invalid_or_incomplete'},[['route_rows',V4,'missing_identity']],False)
-    elif change=='no_diagnostic': r[0]['detail']=q.encode('empty_unproven')
-    elif change=='partial': r=report([V6],[V4]);r[0][c.FIELD]=complete([V6])[0][c.FIELD]
-    with pytest.raises(ValueError): site_snmp.validate_result(j,r)
+    if change=='unassigned':
+        j.pop(c.FLAG)
+    elif change=='missing_parent':
+        j.pop(w.FLAG)
+    elif change=='false':
+        j[c.FLAG]=False
+    elif change=='wrong_scope':
+        r[0]['route_scope']=route.mapped_scope(**scopes()[1])
+    elif change=='count_bool':
+        p['count']=False
+    elif change=='count':
+        p['count']=1
+    elif change=='boot':
+        p['identity']['boots']=0
+    elif change=='uptime':
+        p['uptime_after']=99
+    elif change=='digest':
+        p['core_sha256']='0'*64
+    elif change=='short':
+        p['boundaries'].pop()
+    elif change=='null':
+        p['boundaries'][0]=None
+    elif change=='inside':
+        p['boundaries'][0]=c.ROOTS[0]+'.'+V4
+    elif change=='nonadvancing':
+        p['boundaries'][0]='1.3.6.1.2.1.4.1'
+    elif change=='invalid_oid':
+        p['boundaries'][0]='1.3.6.01.999'
+    elif change=='inactive':
+        r=report([],[V4]);r[0][c.FIELD]=p
+    elif change=='timeout':
+        r=site_snmp.unknown('routes',job=j,reason='timeout');r[0][c.FIELD]=p
+    elif change=='gap':
+        r[0]['detail']=q.encode_resources('empty_unproven',{'route_rows':'invalid_or_incomplete'},[['route_rows',V4,'missing_identity']],False)
+    elif change=='no_diagnostic':
+        r[0]['detail']=q.encode('empty_unproven')
+    elif change=='partial':
+        r=report([V6],[V4]);r[0][c.FIELD]=complete([V6])[0][c.FIELD]
+    with pytest.raises(ValueError):
+        site_snmp.validate_result(j,r)
 
 
 @pytest.mark.parametrize('mode',['empty','positive','null','same','inside','empty_response','duplicate','changed_core','extra_row','changed_boot','changed_count','inner_count','second_sweep','timeout','denied'])
@@ -66,8 +86,10 @@ def test_actual_collector(monkeypatch,mode):
         boots=2 if mode=='changed_boot' and sum(w.identity.ENGINE_ID.lstrip('.') in a for a in get_calls)>1 else 1
         kw['v3']._engines[(host,j['port'])]=(engine,boots,tick)
         known={w.identity.ENGINE_ID.lstrip('.'):engine,w.identity.ENGINE_BOOTS.lstrip('.'):boots,route.COUNT.lstrip('.'):n,snmp.SYS['sysUpTime'].lstrip('.'):tick}
-        if mode=='changed_count' and sum(route.COUNT.lstrip('.') in a for a in get_calls)>2: known[route.COUNT.lstrip('.')]=1
-        if mode=='inner_count' and sum(route.COUNT.lstrip('.') in a for a in get_calls)==2: known[route.COUNT.lstrip('.')]=1
+        if mode=='changed_count' and sum(route.COUNT.lstrip('.') in a for a in get_calls)>2:
+            known[route.COUNT.lstrip('.')]=1
+        if mode=='inner_count' and sum(route.COUNT.lstrip('.') in a for a in get_calls)==2:
+            known[route.COUNT.lstrip('.')]=1
         tick+=1
         return [(o,known[o]) for o in names]
     def walk(host,root,**kw):
@@ -75,29 +97,41 @@ def test_actual_collector(monkeypatch,mode):
     def nxt(host,params,oids,eng,*args):
         cursor=oids[0].lstrip('.'); calls.append(cursor)
         assert params.context_name==SCOPE['context_name'].encode() and snmp._STRICT_WALKS.get()
-        if mode=='null': return [(OUT,None)]
-        if mode=='same': return [(cursor,1)]
-        if mode=='inside': return [(c.ROOTS[0]+'.'+V4,1)]
-        if mode=='empty_response': return []
-        if mode=='duplicate': return [(OUT,1),(OUT,1)]
-        if mode=='timeout': raise snmp.SNMPNoResponse('fixture')
-        if mode=='denied': raise snmp.SNMPAccessError('fixture')
-        if mode=='second_sweep' and len(calls)>5: return [(c.ROOTS[0]+'.'+V4,1)]
+        if mode=='null':
+            return [(OUT,None)]
+        if mode=='same':
+            return [(cursor,1)]
+        if mode=='inside':
+            return [(c.ROOTS[0]+'.'+V4,1)]
+        if mode=='empty_response':
+            return []
+        if mode=='duplicate':
+            return [(OUT,1),(OUT,1)]
+        if mode=='timeout':
+            raise snmp.SNMPNoResponse('fixture')
+        if mode=='denied':
+            raise snmp.SNMPAccessError('fixture')
+        if mode=='second_sweep' and len(calls)>5:
+            return [(c.ROOTS[0]+'.'+V4,1)]
         if indexes and cursor in c.ROOTS:
             col=int(cursor.split('.')[-1]); return [(cursor+'.'+V4,99 if mode=='changed_core' else {7:1,8:4,9:2,17:1}[col])]
-        if mode=='extra_row': return [(cursor+'.1',1)]
+        if mode=='extra_row':
+            return [(cursor+'.1',1)]
         return [(OUT,1)]
     monkeypatch.setattr(snmp,'get_oids',get);monkeypatch.setattr(snmp,'walk_subtree',walk);monkeypatch.setattr(snmp,'getnext_v3',nxt)
     r=site_snmp.collect(j)[0]
     assert (c.FIELD in r)==(mode in {'empty','positive'}),r
-    if mode=='empty': assert calls==list((c.TABLE,*c.ROOTS)*2) and r['status']=='unknown'
-    if mode=='positive': assert len(calls)==8 and r['status']=='observed'
+    if mode=='empty':
+        assert calls==list((c.TABLE,*c.ROOTS)*2) and r['status']=='unknown'
+    if mode=='positive':
+        assert len(calls)==8 and r['status']=='observed'
 
 
 def enable(setup,monkeypatch):
     m,s,cfg,_=start(setup,monkeypatch)
     monkeypatch.setenv(c.ENV,'1')
-    def jobs(**kw): return s.assignment(cfg['site'],cfg['token'],cfg['instance'],allow_routes=True,allow_positive_routes=True,allow_route_withdrawal=True,**kw)['jobs']
+    def jobs(**kw):
+        return s.assignment(cfg['site'],cfg['token'],cfg['instance'],allow_routes=True,allow_positive_routes=True,allow_route_withdrawal=True,**kw)['jobs']
     assert not any(j['target']=='routes' for j in jobs())
     return m,s,cfg,next(j for j in jobs(allow_route_complete_scope=True) if j['target']=='routes' and j['route_scope']==SCOPE)
 
@@ -133,9 +167,11 @@ def test_archive_eviction_and_rollback(setup,monkeypatch):
     m,s,cfg,j=enable(setup,monkeypatch);t=time.time();send(s,cfg,samples(j,complete([V4]),t))
     monkeypatch.setattr(inv.time,'time',lambda:t+2)
     real=inv._save
-    def fail(*a,**kw): real(*a,**kw);raise RuntimeError('fixture rollback')
+    def fail(*a,**kw):
+        real(*a,**kw);raise RuntimeError('fixture rollback')
     monkeypatch.setattr(inv,'_save',fail)
-    with pytest.raises(RuntimeError): send(s,cfg,samples(j,complete(up=104),t+1,2))
+    with pytest.raises(RuntimeError):
+        send(s,cfg,samples(j,complete(up=104),t+1,2))
     assert checkpoint(m)['complete_observation']['count']==1
     monkeypatch.setattr(inv,'_save',real);monkeypatch.setattr(controller,'ARCHIVE_ROWS',1)
     controller.project(m,'branch');assert checkpoint(m)['complete_observation']['count']==0 and count(m,'site_snmp_history')==1

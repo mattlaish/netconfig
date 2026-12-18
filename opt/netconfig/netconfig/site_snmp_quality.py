@@ -318,13 +318,20 @@ def resource_detail(reason, tables, report, proof=None):
 
 def failure_reason(exc):
     from . import snmp
-    if isinstance(exc, EvidenceError): return exc.reason
-    if isinstance(exc, snmp.SNMPNoResponse): return 'no_response'
-    if isinstance(exc, snmp.SNMPAccessError): return 'reported_access_denied'
-    if isinstance(exc, snmp.SNMPBudgetError): return 'budget_exceeded'
-    if isinstance(exc, TimeoutError): return 'timeout'
-    if isinstance(exc, snmp.SNMPError): return 'snmp_failure'
-    if isinstance(exc, (ValueError, TypeError, KeyError, OverflowError)): return 'invalid_snapshot'
+    if isinstance(exc, EvidenceError):
+        return exc.reason
+    if isinstance(exc, snmp.SNMPNoResponse):
+        return 'no_response'
+    if isinstance(exc, snmp.SNMPAccessError):
+        return 'reported_access_denied'
+    if isinstance(exc, snmp.SNMPBudgetError):
+        return 'budget_exceeded'
+    if isinstance(exc, TimeoutError):
+        return 'timeout'
+    if isinstance(exc, snmp.SNMPError):
+        return 'snmp_failure'
+    if isinstance(exc, (ValueError, TypeError, KeyError, OverflowError)):
+        return 'invalid_snapshot'
     return 'internal_failure'
 
 

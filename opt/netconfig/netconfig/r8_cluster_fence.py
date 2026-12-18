@@ -136,7 +136,8 @@ def execute(state, confirm, *, reconcile=False):
         cfg=bmc.connection(p.read_file(fd,bmc.CONNECTION))
         from .r8_layout import root_directory
         for k in ('ca','cert','key'):
-            with root_directory(Path(cfg[k]).parent): pass
+            with root_directory(Path(cfg[k]).parent):
+                pass
         _,read=p.transport(**cfg)
         intent_name=f'cluster-fence-intent-{high["epoch"]}.json'; receipt_name=f'cluster-fence-receipt-{high["epoch"]}.json'
         if p.exists(fd,receipt_name):
@@ -199,7 +200,8 @@ def postcommit_power(fd, previous, high, successor):
     cfg=bmc.connection(p.read_file(fd,bmc.CONNECTION))
     from .r8_layout import root_directory
     for k in ('ca','cert','key'):
-        with root_directory(Path(cfg[k]).parent): pass
+        with root_directory(Path(cfg[k]).parent):
+            pass
     _,read=p.transport(**cfg); secret=bmc.password_bytes(fd)
     start=time.monotonic_ns(); samples=[]
     for _ in range(2):

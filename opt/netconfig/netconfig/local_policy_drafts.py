@@ -169,7 +169,8 @@ class Drafts:
                 pack=self._pack(name,pack_revision)
                 editable=not rows or rows[-1]['pack']==pack
             except ValueError:
-                if not rows: raise
+                if not rows:
+                    raise
                 pack=rows[-1]['pack'];editable=False
             return {'pack':pack,'history':rows,'editable':editable}
 
@@ -206,7 +207,8 @@ class Drafts:
         with self.conn.read_transaction():
             self._authorize(actor)
             history=self._history(name,pack_revision);v=_rev(revision)
-            if not 1<=v<=len(history): raise ValueError('Draft revision unavailable.')
+            if not 1<=v<=len(history):
+                raise ValueError('Draft revision unavailable.')
             saved,differences=saved_comparison(self.conn,history[v-1],capability,sensor_id)
             return saved['revision'],differences
 
@@ -227,7 +229,8 @@ def saved_comparison(conn,row,capability,sensor_id):
     limits=_decode(saved['limits_json']);validate_limits(definitions,limits)
     result=[]
     for f in fields(pack):
-        if f['capability']!=capability: continue
+        if f['capability']!=capability:
+            continue
         val=limits.get(f['channel'],{}).get(f['rule'])
         result.append((f['key'],val,row['proposal'][f['key']]))
     return dict(saved),result

@@ -69,15 +69,21 @@ def test_recipient_bound_actions(console,monkeypatch,mutation):
     monkeypatch.setenv(ea.ACCOUNT_ENV,json.dumps({A:'tester'}))
     assert m.alert_lifecycle.process_notifications(now=t+1)[0]['state']=='SENT'
     code=tokens(mail)[0];sess={'username':'tester','role':'admin'}
-    if mutation=='wrong_user':sess['username']='other'
-    elif mutation=='mapping':monkeypatch.setenv(ea.ACCOUNT_ENV,json.dumps({A:'other'}))
-    elif mutation=='role':m.db.conn.execute("UPDATE users SET role='operator' WHERE username='tester'");m.db.conn.commit();sess['role']='operator'
-    elif mutation=='recreate':m.db.conn.execute("DELETE FROM users WHERE username='tester'");m.db.conn.commit();m.users.create('tester','fixture-password',role='admin')
-    elif mutation=='off':monkeypatch.delenv(ea.ACCOUNT_ENV)
+    if mutation=='wrong_user':
+        sess['username']='other'
+    elif mutation=='mapping':
+        monkeypatch.setenv(ea.ACCOUNT_ENV,json.dumps({A:'other'}))
+    elif mutation=='role':
+        m.db.conn.execute("UPDATE users SET role='operator' WHERE username='tester'");m.db.conn.commit();sess['role']='operator'
+    elif mutation=='recreate':
+        m.db.conn.execute("DELETE FROM users WHERE username='tester'");m.db.conn.commit();m.users.create('tester','fixture-password',role='admin')
+    elif mutation=='off':
+        monkeypatch.delenv(ea.ACCOUNT_ENV)
     if mutation=='none':
         assert ea.execute(m,code,sess)=='ack';assert m.alert_lifecycle.get(alert['id'])['state']=='ACKNOWLEDGED'
     else:
-        with pytest.raises(ValueError):ea.execute(m,code,sess)
+        with pytest.raises(ValueError):
+            ea.execute(m,code,sess)
         assert m.alert_lifecycle.get(alert['id'])['state']=='OPEN'
 
 
@@ -95,11 +101,13 @@ def test_shared_envelope_no_personalized_link(console,monkeypatch):
 def test_https_unknown_annotation(console,monkeypatch,crash):
     m,t,_=independent(console,monkeypatch)
     def send(*a):
-        if crash:raise KeyboardInterrupt
+        if crash:
+            raise KeyboardInterrupt
         return ('UNKNOWN',None,None)
     monkeypatch.setattr(nh,'send',send)
     if crash:
-        with pytest.raises(KeyboardInterrupt):m.alert_lifecycle.process_notifications(now=t+1)
+        with pytest.raises(KeyboardInterrupt):
+            m.alert_lifecycle.process_notifications(now=t+1)
     else:m.alert_lifecycle.process_notifications(now=t+1)
     ident=rows(m)[0]['delivery_id'];tok=console.session();path=f'/notification-policy?delivery={ident}'
     assert 'Record HTTPS observation' in console.request('GET',path,token=tok)[2]
@@ -122,7 +130,8 @@ def test_independent_escalation_predecessors(console,monkeypatch,unknown):
         calls.append(a)
         return ('UNKNOWN',None,None) if unknown and len(calls)==2 else ('ACCEPTED',200,None)
     monkeypatch.setattr(nh,'send',send)
-    for dt in [1,61,121,181,241]:m.alert_lifecycle.process_notifications(now=t+dt)
+    for dt in [1,61,121,181,241]:
+        m.alert_lifecycle.process_notifications(now=t+dt)
     assert len(calls)==(2 if unknown else 4)
     assert not m.db.conn.execute('SELECT * FROM notification_recipient_receipts').fetchall()
     assert not m.db.conn.execute('SELECT * FROM notification_email_actions').fetchall()
@@ -147,7 +156,8 @@ def test_strict_mapping_does_not_adopt_old_link(console,monkeypatch):
     m,t,item,alert,mail=case(console,monkeypatch,(),actions=True)
     m.alert_lifecycle.process_notifications(now=t+1);code=tokens(mail)[0]
     monkeypatch.setenv(ea.ACCOUNT_ENV,json.dumps({A:'tester'}))
-    with pytest.raises(ValueError):ea.inspect(m,code,{'username':'tester','role':'admin'})
+    with pytest.raises(ValueError):
+        ea.inspect(m,code,{'username':'tester','role':'admin'})
 
 
 def test_incomplete_https_note_retained_after_actual_receipt(console,monkeypatch):
@@ -161,14 +171,16 @@ def test_incomplete_https_note_retained_after_actual_receipt(console,monkeypatch
     row=m.alert_lifecycle.process_notifications(now=t+1)[0]
     assert row['state']=='SENT'
     assert 'PENDING-1' in console.request('GET',f'/notification-policy?delivery={row["id"]}',token=console.session())[2]
-    with pytest.raises(ValueError):nr.https_record(m,row['id'],'S',1,'REPORTED_REJECTED','INVALID','tester')
+    with pytest.raises(ValueError):
+        nr.https_record(m,row['id'],'S',1,'REPORTED_REJECTED','INVALID','tester')
 
 
 def test_independent_escalation_refuses_missing_predecessor_receipt(console,monkeypatch):
     m,t,alert=independent(console,monkeypatch)
     data=json.loads(os.environ[np.ENV]);data.update(escalation_seconds=60,escalation_recipients=[A],escalation_levels=[{'after_seconds':120,'recipients':[B]}]);monkeypatch.setenv(np.ENV,json.dumps(data))
     calls=[];monkeypatch.setattr(nh,'send',lambda *a:calls.append(a) or ('ACCEPTED',200,None))
-    for dt in (1,61):m.alert_lifecycle.process_notifications(now=t+dt)
+    for dt in (1,61):
+        m.alert_lifecycle.process_notifications(now=t+dt)
     assert len(calls)==2
     row=m.db.conn.execute("SELECT id FROM notification_deliveries WHERE kind='ALERT_ESCALATION'").fetchone()
     m.db.conn.execute('DELETE FROM notification_https_attempts WHERE delivery_id=?',(row['id'],));m.db.conn.commit()

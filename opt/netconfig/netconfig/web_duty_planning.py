@@ -48,12 +48,14 @@ class WebDutyPlanningMixin:
         return f'<form method="post" action="/duty-planning">{self._csrf_field()}{hidden}{controls}<button>{e(button)}</button></form>'
 
     def _duty_page(self,q,sess):
-        if not self._duty_allowed(sess): return
+        if not self._duty_allowed(sess):
+            return
         try:
             if set(q)-{'month','revision','format'} or any(len(v)!=1 for v in q.values()):
                 raise ValueError('Invalid filter.')
             fmt=(q.get('format') or [''])[0]
-            if fmt not in ('','csv','exchanges'): raise ValueError('Invalid format.')
+            if fmt not in ('','csv','exchanges'):
+                raise ValueError('Invalid format.')
             data=LocalDutyPlanning(self.manager.db).snapshot(sess['username'],(q.get('revision') or [None])[0])
             s=data['state']; rev=data['revision']; viewed=data['view_revision']; editing=rev==viewed
             month=(q.get('month') or [datetime.now(ZoneInfo(s['timezone'])).strftime('%Y-%m')])[0]
@@ -80,12 +82,14 @@ class WebDutyPlanningMixin:
               f'<p>Revision {viewed} (current {rev}); history limit {MAX_REVISIONS}, no automatic purge. Time zone: {e(s["timezone"])}. Daily draft slots only, no intraday or automatic rotation.</p>'
               f'<form method="get" action="/duty-planning"><input type="hidden" name="revision" value="{viewed}"><label>Month<input type="month" name="month" value="{e(month)}" required></label><button>View month</button></form>'
               f'<p><a href="{e(link("csv"))}">Export draft month CSV</a> · <a href="{e(link("exchanges"))}">Export month exchange history CSV</a> · <a href="/duty-planning">Current draft</a></p>')
-        if not editing: body+='<p>Historical view — read-only.</p>'
+        if not editing:
+            body+='<p>Historical view — read-only.</p>'
         if editing:
             body+=form('timezone',f'<label>Planning time zone (before dates are recorded)<input name="timezone" maxlength="80" value="{e(s["timezone"])}" required></label>','Set time zone')
         body+='</div><div class="panel"><h2>Local teams and people</h2>'
         body+=form('team-add','<label>Team label<input name="label" maxlength="100" required></label>','Add team')
-        if team_options: body+=form('person-add',team_select+'<label>Person label<input name="label" maxlength="100" required></label>','Add person')
+        if team_options:
+            body+=form('person-add',team_select+'<label>Person label<input name="label" maxlength="100" required></label>','Add person')
         body+='<table><tr><th>Team</th><th>State</th><th>Action</th></tr>'
         for tid,t in s['teams'].items():
             active=t['active']; body+=f'<tr><td>{e(t["label"])}</td><td>{"Active" if active else "Inactive"}</td><td>'+form('team-state','','Deactivate' if active else 'Reactivate',{'team':tid,'active':'no' if active else 'yes'})+'</td></tr>'
@@ -94,26 +98,32 @@ class WebDutyPlanningMixin:
             active=p['active']; body+=f'<tr><td>{e(p["label"])}</td><td>{e(s["teams"][p["team"]]["label"])}</td><td>{"Active" if active else "Inactive"}</td><td>'+form('person-state','','Deactivate' if active else 'Reactivate',{'person':pid,'active':'no' if active else 'yes'})+'</td></tr>'
         body+='</table><p>Assigned people and teams cannot be deactivated until current draft references are removed. History remains.</p></div>'
         body+=f'<div class="panel"><h2>Monthly draft — {e(month)}</h2><p>Assigned slots: {assigned}; unassigned slots: {len(rows)-assigned}. One daily slot per active team; holidays are labels, not exclusions. No active teams means coverage is not established.</p>'
-        if team_options and person_options: body+=form('assign',team_select+day_input+f'<label>Person<select name="person" required>{person_options}</select></label>','Set draft assignment')
+        if team_options and person_options:
+            body+=form('assign',team_select+day_input+f'<label>Person<select name="person" required>{person_options}</select></label>','Set draft assignment')
         body+=form('holiday-set',day_input+'<label>Holiday label<input name="label" maxlength="100" required></label>','Record holiday')
         body+='<table><tr><th>Date</th><th>Team</th><th>Person</th><th>Holiday</th><th>Draft state</th><th>Action</th></tr>'
         for r in rows:
             body+=f'<tr><td>{e(r["day"])}</td><td>{e(r["team"])}</td><td>{e(r["person"])}</td><td>{e(r["holiday"])}</td><td>{e(r["status"])}</td><td>'+ (form('unassign','','Remove draft assignment',{'team':r['team_id'],'day':r['day']}) if r['person_id'] else '')+'</td></tr>'
         body+='</table><h3>Month holidays</h3>'
         for day,label in s['holidays'].items():
-            if day.startswith(month): body+=f'<p>{e(day)} — {e(label)}</p>'+form('holiday-remove','','Remove holiday',{'day':day})
+            if day.startswith(month):
+                body+=f'<p>{e(day)} — {e(label)}</p>'+form('holiday-remove','','Remove holiday',{'day':day})
         body+='</div><div class="panel"><h2>Administrative shift exchange</h2><p>Approval swaps two dates in this draft only. Resolve pending exchanges before editing their assignments or restoring a draft.</p>'
-        if team_options: body+=form('exchange-create',team_select+'<label>Date A<input type="date" name="day_a" required></label><label>Date B<input type="date" name="day_b" required></label>','Record exchange request')
+        if team_options:
+            body+=form('exchange-create',team_select+'<label>Date A<input type="date" name="day_a" required></label><label>Date B<input type="date" name="day_b" required></label>','Record exchange request')
         for ident,x in s['exchanges'].items():
-            if not (x['day_a'].startswith(month) or x['day_b'].startswith(month) or x['state']=='Pending'): continue
+            if not (x['day_a'].startswith(month) or x['day_b'].startswith(month) or x['state']=='Pending'):
+                continue
             body+=f'<div class="panel"><p>{e(x["state"])} — {e(s["teams"][x["team"]]["label"])}: {e(x["day_a"])} {e(s["people"][x["person_a"]]["label"])} ↔ {e(x["day_b"])} {e(s["people"][x["person_b"]]["label"])}. Created by {e(x["created_by"])} at {e(x["created"])} UTC.</p>'
             for side in ('a','b'):
                 rec=x['confirm_'+side]
                 body+=f'<p>Side {side.upper()} administrative confirmation: '+(f'{e(rec["actor"])} at {e(rec["at"])}' if rec else 'Not recorded')+'</p>'
-                if not rec and x['state']=='Pending': body+=form('exchange-confirm','',f'Record side {side.upper()} confirmation',{'exchange':ident,'side':side})
+                if not rec and x['state']=='Pending':
+                    body+=form('exchange-confirm','',f'Record side {side.upper()} confirmation',{'exchange':ident,'side':side})
             if x['state']=='Pending':
                 for decision in ('Approved','Rejected','Cancelled'):
-                    if decision!='Approved' or (x['confirm_a'] and x['confirm_b']): body+=form('exchange-resolve','',decision+' (draft only)',{'exchange':ident,'decision':decision})
+                    if decision!='Approved' or (x['confirm_a'] and x['confirm_b']):
+                        body+=form('exchange-resolve','',decision+' (draft only)',{'exchange':ident,'decision':decision})
             else: body+=f'<p>Resolved by {e(x["resolved_by"])} at {e(x["resolved"])}.</p>'
             body+='</div>'
         body+='</div><div class="panel"><h2>Revision history</h2><p>Restore as a new revision of assignments, holidays and time zone only; identities and exchange history are not rolled back.</p><table><tr><th>Revision</th><th>UTC</th><th>Actor</th><th>Action</th><th>Restore</th></tr>'
@@ -133,7 +143,8 @@ class WebDutyPlanningMixin:
               'No policy save or delivery. No HTTPS/escalation fields are proposed; downstream effects of any later publication are not evaluated.</p>')
         try:
             ctx=duty_policy_draft.form_context(self.manager,sess['username'])
-            if ctx['revision']!=rev: raise ValueError('Planning revision changed; reload.')
+            if ctx['revision']!=rev:
+                raise ValueError('Planning revision changed; reload.')
         except (ValueError,PermissionError,RuntimeError,sqlite3.Error) as exc:
             return body+f'<p>{e(exc) if isinstance(exc,ValueError) else "Draft review unavailable."}</p></div>'
         body+=f'<p>Team: {e(ctx["team"])} · Time zone: {e(ctx["timezone"])} · Policy authority: {e(ctx["authority"])}</p>'
@@ -175,9 +186,11 @@ class WebDutyPlanningMixin:
         return self._send(self._page('Unsubmitted notification policy draft',body,sess),headers=[('Cache-Control','no-store')])
 
     def _duty_action(self,form,sess):
-        if not self._duty_allowed(sess): return
+        if not self._duty_allowed(sess):
+            return
         try:
-            if any(len(v)!=1 for v in form.values()): raise ValueError('Duplicate field.')
+            if any(len(v)!=1 for v in form.values()):
+                raise ValueError('Duplicate field.')
             val={k:v[0] for k,v in form.items()}; action=val.get('action')
             if action=='policy-handoff':
                 if (set(val)!={'action','csrf','ticket'} or
@@ -185,10 +198,12 @@ class WebDutyPlanningMixin:
                     raise ValueError('Invalid duty review handoff form.')
                 return self._notification_policy_action(form,sess,duty_handoff=True)
             if action=='policy-draft':
-                try: return self._duty_policy_action(val,sess)
+                try:
+                    return self._duty_policy_action(val,sess)
                 except (RuntimeError,sqlite3.Error):
                     return self._duty_error(sess,'Draft review unavailable.',400)
-            if action not in ACTIONS or set(val)!=ACTIONS[action]|{'csrf','action','revision','month'}: raise ValueError('Invalid fields.')
+            if action not in ACTIONS or set(val)!=ACTIONS[action]|{'csrf','action','revision','month'}:
+                raise ValueError('Invalid fields.')
             month_rows({'teams':{},'slots':{},'holidays':{},'people':{}},val['month'])
             LocalDutyPlanning(self.manager.db).change(sess['username'],val['revision'],action,**{k:val[k] for k in ACTIONS[action]})
         except PermissionError:

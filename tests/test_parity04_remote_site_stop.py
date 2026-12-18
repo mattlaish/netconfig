@@ -255,5 +255,6 @@ def test_actual_json_loopback_transport_with_existing_agent(console,tmp_path):
         now[0]=60.;agent.tick()
         assert agent.active and not agent.stop_pending
     finally:
-        for worker,_ in agent.active.values():worker.fail=False
+        for worker,_ in agent.active.values():
+            worker.fail=False
         agent.close();spool.close()

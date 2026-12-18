@@ -29,7 +29,8 @@ def test_empty_is_not_authority(monkeypatch,target):
 
 @pytest.mark.parametrize('error,reason', [(TimeoutError,'timeout'),(snmp.SNMPNoResponse,'no_response'),(snmp.SNMPAccessError,'reported_access_denied'),(snmp.SNMPBudgetError,'budget_exceeded'),(snmp.SNMPError,'snmp_failure'),(ValueError,'invalid_snapshot'),(RuntimeError,'internal_failure')])
 def test_failure_types_redacted(monkeypatch,error,reason):
-    def fail(*a,**k): raise error('fixture-secret')
+    def fail(*a,**k):
+        raise error('fixture-secret')
     monkeypatch.setattr(snmp,'poll_ip_neighbors',fail)
     r=site.collect(job('ip_neighbors'))
     assert r==site.unknown('ip_neighbors',job=job('ip_neighbors'),reason=reason,unreturned=True)
@@ -50,8 +51,10 @@ def test_scoped_dynamic_zero(monkeypatch):
     assert q.decode(r[0]['detail'])=={'reason':'dynamic_fdb_zero_reported','proof':{'ids':[7,19],'uptime_before':100,'uptime_after':101},'tables':dict.fromkeys(q.TABLES['vlan_fdb'],'not_collected')}
     assert r[0]['status']=='unknown' and 'evidence' not in r[0]
     assert site.validate_result(j,r)==r
-    with pytest.raises(ValueError): site.validate_result(job('vlan_fdb'),r)
-    with pytest.raises(ValueError): site.validate_result(v3job('ip_neighbors'),[dict(r[0],target='ip_neighbors')])
+    with pytest.raises(ValueError):
+        site.validate_result(job('vlan_fdb'),r)
+    with pytest.raises(ValueError):
+        site.validate_result(v3job('ip_neighbors'),[dict(r[0],target='ip_neighbors')])
 
 
 @pytest.mark.parametrize('opts',[{'second':[]},{'second':[(q.FDB_COUNT+'.7',0)]},{'second':[(q.FDB_COUNT+'.7',1),(q.FDB_COUNT+'.19',0)]},{'second':[(q.FDB_COUNT+'.7',False),(q.FDB_COUNT+'.19',0)]},{'second':[(q.FDB_COUNT+'.7',0),(q.FDB_COUNT+'.7',0)]},{'up2':99},{'poll_changed':True}])
@@ -64,7 +67,8 @@ def test_zero_proof_failure_stays_unknown(monkeypatch,opts):
 @pytest.mark.parametrize('detail',[q.PREFIX+'{}',q.PREFIX+'{"reason":"unsupported"}',q.PREFIX+'{"reason":"timeout","extra":"secret"}',q.PREFIX+'{"reason":[]}',q.PREFIX+'{"reason":"dynamic_fdb_zero_reported","proof":{"ids":[7,7],"uptime_before":1,"uptime_after":2}}'])
 def test_bad_diagnostic_rejected(detail):
     r=site.unknown('vlan_fdb');r[0]['detail']=detail
-    with pytest.raises(ValueError): site.validate_result(v3job(),r)
+    with pytest.raises(ValueError):
+        site.validate_result(v3job(),r)
 
 
 def test_legacy_compatibility():
@@ -111,8 +115,10 @@ def test_route_count_budget_is_typed(monkeypatch):
 @pytest.mark.parametrize('status,cls',[(1,snmp.SNMPBudgetError),(6,snmp.SNMPAccessError),(16,snmp.SNMPAccessError)])
 def test_strict_pdu_explicit_error_codes(status,cls):
     pdu=(snmp.GET_RESPONSE,[(snmp.INTEGER,1),(snmp.INTEGER,status),(snmp.INTEGER,0),(snmp.SEQUENCE,[])])
-    with pytest.raises(cls): snmp._strict_pdu(pdu,1,['.1.3.6.1.2.1.1.1.0'])
-    with pytest.raises(snmp.SNMPError) as exc: snmp._strict_pdu(pdu,2,['.1.3.6.1.2.1.1.1.0'])
+    with pytest.raises(cls):
+        snmp._strict_pdu(pdu,1,['.1.3.6.1.2.1.1.1.0'])
+    with pytest.raises(snmp.SNMPError) as exc:
+        snmp._strict_pdu(pdu,2,['.1.3.6.1.2.1.1.1.0'])
     assert type(exc.value) is snmp.SNMPError
 
 
@@ -123,15 +129,21 @@ def test_agent_spools_scoped_worker_failures(tmp_path,mode,reason):
     clock=[0.0]
     class Worker:
         expired=mode=='expired'
-        def __init__(self,assigned): pass
-        def done(self): return mode!='deadline'
+        def __init__(self,assigned):
+            pass
+        def done(self):
+            return mode!='deadline'
         def result(self):
-            if mode=='exception': raise RuntimeError('fixture-secret')
-            if mode=='none': return None
+            if mode=='exception':
+                raise RuntimeError('fixture-secret')
+            if mode=='none':
+                return None
             return [{'bad':'fixture-secret'}]
-        def stop(self): pass
+        def stop(self):
+            pass
     def transport(config,method,payload=None):
-        if method=='GET': return dict(generation='g',jobs=[spec],lease_seconds=120,interval=60,last_seq=0)
+        if method=='GET':
+            return dict(generation='g',jobs=[spec],lease_seconds=120,interval=60,last_seq=0)
         return {'ack':0}
     spool=Spool(tmp_path/'spool.db','g')
     agent=Agent({'generation':'g'},spool,clock=lambda:clock[0],transport=transport,process_factory=Worker)

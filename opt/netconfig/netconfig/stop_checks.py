@@ -245,12 +245,14 @@ def scoped_preview(manager, scope, target):
     if not local(manager):
         raise ValueError('Stop-check requires the local SQLite controller.')
     if scope=='sensor':
-        approved=notification.preview(manager,scope,target,legacy=True)
         item=manager.channels.get(target)
         dev=_device(manager,item['device']) if item else None
         job=sensor_job(manager,dev,item['sensor_type'],item['resource']) if dev else None
         if not job:
+            # Checked first so a Site-assigned or unsupported Sensor gets this
+            # reason rather than a generic alert-identity refusal.
             raise ValueError('Choose a Sensor with a saved central Ping/Service job.')
+        notification.preview(manager,scope,target,legacy=True)
         pairs=[(dev,job)]
     elif scope=='group':
         devices=manager.inv.group_members(target)

@@ -85,7 +85,8 @@ def down_intervals(result):
         if rows is None:
             missing+=1;continue
         for a,b,s in rows:
-            if s!='DOWN':continue
+            if s!='DOWN':
+                continue
             if out and out[-1]['end']==a:
                 out[-1]['end']=b
                 out[-1]['seconds']=b-out[-1]['start']

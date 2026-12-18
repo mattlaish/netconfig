@@ -75,8 +75,10 @@ def test_observation_requires_exact_audit_publication(console,monkeypatch,transp
     before=snapshot(m); old=m.db.audit
     assert not notes(m)
     def audit(actor,action,target='',detail=''):
-        if action not in {nr.ACTION,nr.HTTPS_OBSERVATION}: return old(actor,action,target,detail)
-        if publication=='changed': return old(actor,action,target,'unconfirmed')
+        if action not in {nr.ACTION,nr.HTTPS_OBSERVATION}:
+            return old(actor,action,target,detail)
+        if publication=='changed':
+            return old(actor,action,target,'unconfirmed')
     monkeypatch.setattr(m.db,'audit',audit)
     assert console.request('POST','/notification-policy',f,token=tok)[0]==400
     assert not notes(m) and snapshot(m)==before

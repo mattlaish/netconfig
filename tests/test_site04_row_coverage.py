@@ -39,11 +39,13 @@ def test_complete_rows_and_sparse_optional_columns_are_distinguished():
 def neighbor_pairs(category, bad=False):
     if category=='lldp':
         rows=[(topology.LLDP_COLUMNS['sys_name']+'.0.1.1','old-neighbor'),(topology.LLDP_COLUMNS['port_id']+'.0.1.1','Gi1')]
-        if bad: rows.append((topology.LLDP_COLUMNS['port_desc']+'.0.2.1','orphan'))
+        if bad:
+            rows.append((topology.LLDP_COLUMNS['port_desc']+'.0.2.1','orphan'))
         return rows
     base=topology.CDP_CACHE_BASE
     rows=[(base+'.6.1.1','old-neighbor'),(base+'.7.1.1','Gi1')]
-    if bad: rows.append((base+'.7.2.1','orphan'))
+    if bad:
+        rows.append((base+'.7.2.1','orphan'))
     return rows
 
 
@@ -70,7 +72,8 @@ def test_worker_partial_neighbor_becomes_typed_unknown_and_retains_links(setup,m
     legacy=result(category,evidence); assert site.validate_result(j,legacy)==legacy
     if category=='lldp':
         tagged=json.loads(json.dumps(legacy));tagged[0]['detail']=q.encode_tables('partial_coverage',{'lldp_local_ports':'empty_unproven'})
-        with pytest.raises(ValueError):site.validate_result(j,tagged)
+        with pytest.raises(ValueError):
+            site.validate_result(j,tagged)
 
 
 FDB_PORT='.1.3.6.1.2.1.17.7.1.2.2.1.2'
@@ -85,12 +88,15 @@ def fdb_fixture(monkeypatch, *, missing_port=False, missing_vlan=False, shared=F
     port=(0 if zero_port else 5) if port_value is None else port_value
     values={BP:[(BP+'.1',1)]+([] if missing_port else [(BP+'.5',map_value)]),
             VLAN:[(VLAN+'.0.1',1)]+([] if missing_vlan else [(VLAN+'.0.20',fdb_id_value)])}
-    if shared: values[VLAN].append((VLAN+'.0.30',100))
-    if legacy: values[LEGACY_PORT]=[(LEGACY_PORT+'.0.17.34.51.68.85',port)]
+    if shared:
+        values[VLAN].append((VLAN+'.0.30',100))
+    if legacy:
+        values[LEGACY_PORT]=[(LEGACY_PORT+'.0.17.34.51.68.85',port)]
     else:
         values[FDB_PORT]=[(FDB_PORT+'.100.0.17.34.51.68.85',port)]
         values[FDB_STATUS]=[(FDB_STATUS+'.100.0.17.34.51.68.85',3)]
-    def order(oid):return tuple(map(int,oid.lstrip('.').split('.')))
+    def order(oid):
+        return tuple(map(int,oid.lstrip('.').split('.')))
     def next_rows(host,community,oids,*a):
         return [next(((oid,v) for oid,v in sorted((p for rs in values.values() for p in rs),key=lambda p:order(p[0])) if order(oid)>order(cur)),(cur,None)) for cur in oids]
     monkeypatch.setattr(snmp,'getnext_v2c',next_rows)
@@ -114,7 +120,8 @@ def test_positive_unrelated_mapping_cannot_clear_prior_fdb(setup,monkeypatch,opt
     assert detail['table_coverage']==d['tables']
     assert history.graph(m,'branch',t+2)['nodes'][0]['observations']['vlan_fdb']['state']=='unavailable'
     forged=json.loads(json.dumps(good));forged[0]['detail']=q.encode_tables('partial_coverage',{table:'invalid_or_incomplete'})
-    with pytest.raises(ValueError):site.validate_result(j,forged)
+    with pytest.raises(ValueError):
+        site.validate_result(j,forged)
 
 
 @pytest.mark.parametrize('options',[{'shared':True},{'zero_port':True,'missing_port':True},{'legacy':True}])
@@ -122,8 +129,10 @@ def test_valid_ambiguous_vlan_or_zero_port_retains_positive_evidence(monkeypatch
     fdb_fixture(monkeypatch,**options)
     rows=site.collect(job('vlan_fdb'));assert rows[0]['status']=='observed'
     evidence=rows[0]['evidence'][0]
-    if options.get('shared'):assert evidence['vlan_id']=='' and evidence['fdb_id']=='100'
-    if options.get('zero_port'):assert evidence['bridge_port']=='0' and evidence['ifindex']==''
+    if options.get('shared'):
+        assert evidence['vlan_id']=='' and evidence['fdb_id']=='100'
+    if options.get('zero_port'):
+        assert evidence['bridge_port']=='0' and evidence['ifindex']==''
     assert site.validate_result(job('vlan_fdb'),rows)==rows
 
 

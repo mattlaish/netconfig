@@ -97,14 +97,18 @@ class Table(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True);self.rows=[];self.cell=None;self.row=None
     def handle_starttag(self,tag,attrs):
-        if tag=='tr': self.row=[]
-        if tag in ('td','th'): self.cell=''
+        if tag=='tr':
+            self.row=[]
+        if tag in ('td','th'):
+            self.cell=''
     def handle_data(self,data):
-        if self.cell is not None: self.cell+=data
+        if self.cell is not None:
+            self.cell+=data
     def handle_endtag(self,tag):
         if tag in ('td','th'):
             self.row.append(self.cell);self.cell=None
-        if tag=='tr':self.rows.append(self.row);self.row=None
+        if tag=='tr':
+            self.rows.append(self.row);self.row=None
 
 
 def test_three_formats_preserve_existing_rows_and_completeness(renderer,tmp_path,monkeypatch):

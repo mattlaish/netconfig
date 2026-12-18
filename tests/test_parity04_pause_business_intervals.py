@@ -21,10 +21,13 @@ def test_business_hours_and_gaps():
     r=w.business_report({'daily':[row,legacy]},'09:00','12:00')
     assert r['seconds']=={'UP':3600,'DOWN':3600,'PAUSED':3600,'UNKNOWN':10800}
     assert r['availability']==50 and r['coverage']==40 and r['missing_interval_days']==1
-    with pytest.raises(ValueError):w.business_report({'daily':[row]},'17:00','09:00')
-    with pytest.raises(ValueError):w.business_report({'daily':[row]},'09:0x','17:00')
+    with pytest.raises(ValueError):
+        w.business_report({'daily':[row]},'17:00','09:00')
+    with pytest.raises(ValueError):
+        w.business_report({'daily':[row]},'09:0x','17:00')
     row['state_intervals'][1][2]='DOWN'
-    with pytest.raises(ValueError):w.business_report({'daily':[row]},'09:00','17:00')
+    with pytest.raises(ValueError):
+        w.business_report({'daily':[row]},'09:00','17:00')
 
 
 def test_archived_down_intervals_and_restart(tmp_path):
@@ -32,7 +35,8 @@ def test_archived_down_intervals_and_restart(tmp_path):
     seed(m,ident,day+DAY-10,'a',state='DOWN');seed(m,ident,day+DAY+10,'b','a','DOWN');seed(m,ident,day+DAY+20,'c','b','DOWN')
     now=day+9*DAY+100
     try:
-        while retire(m,now):pass
+        while retire(m,now):
+            pass
         r=daily.report(m,ident,30,now=now)
         result=w.down_intervals(r)
         assert {'start':day+DAY-10,'end':day+DAY+20,'seconds':30,'incomplete':True} in result['intervals']
@@ -75,7 +79,8 @@ def test_pause_snapshot_drift_expiry_and_restart(tmp_path):
     try:
         m.inv.add_group('g');m.inv.set_group_members('g',['a']);old=p.preview(m,'group','g')
         check(m,t-1,target='tcp/26')
-        with pytest.raises(ValueError,match='Scope changed'):p.pause(m,old,60,'reason','admin',now=t)
+        with pytest.raises(ValueError,match='Scope changed'):
+            p.pause(m,old,60,'reason','admin',now=t)
         reviewed=p.preview(m,'group','g');batch=p.pause(m,reviewed,60,'reason','admin',now=t)
         assert len(reviewed['members'])==2
     finally:m.close()
@@ -127,7 +132,8 @@ def test_sqlite_upgrade_and_postgres_ddl(tmp_path):
     from netconfig.postgres_core import postgres_schema_statements
     import sqlite3
     path=str(tmp_path/'legacy.db');db=Database(path);db.close()
-    with sqlite3.connect(path) as conn:conn.execute('DROP TABLE monitor_notification_pauses')
+    with sqlite3.connect(path) as conn:
+        conn.execute('DROP TABLE monitor_notification_pauses')
     db=Database(path)
     try:
         assert db.conn.execute('SELECT COUNT(*) AS n FROM monitor_notification_pauses').fetchone()['n']==0
@@ -140,7 +146,8 @@ def test_sqlite_upgrade_and_postgres_ddl(tmp_path):
 def test_wrong_scope_resume_refused(console):
     m=setup(console.m);item=check(m,time.time()-1);now=time.time()
     batch=p.pause(m,p.preview(m,'device','a'),5,'planned','admin',now=now)
-    with pytest.raises(ValueError):p.resume(m,batch,'admin',now=now+1,scope='sensor',target=item['id'])
+    with pytest.raises(ValueError):
+        p.resume(m,batch,'admin',now=now+1,scope='sensor',target=item['id'])
     assert p.active(m,'sensor:service.port_state|a|tcp/25','a',now+2)['batch']==batch
     p.resume(m,batch,'admin',now=now+3,scope='device',target='a')
     assert not p.active(m,'sensor:service.port_state|a|tcp/25','a',now+4)

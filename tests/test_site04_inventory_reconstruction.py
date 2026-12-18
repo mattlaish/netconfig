@@ -144,7 +144,8 @@ def test_historical_admission_required_even_when_graph_has_legacy_receipt(setup,
 @pytest.mark.parametrize('value',[-1,float('nan'),float('inf'),True,'100'])
 def test_invalid_cutoff(setup,value):
     m,_,_=setup
-    with pytest.raises(ValueError):collect(m,value)
+    with pytest.raises(ValueError):
+        collect(m,value)
 
 
 def test_ledger_cutoff_and_cursor_use_same_bound(setup,monkeypatch):

@@ -28,7 +28,8 @@ def if_values(idx, *, extended=True, name=None, count=100):
 def wire(monkeypatch, rows):
     monkeypatch.setattr(snmp,'poll_system',lambda *a,**k:dict(FACTS))
     pairs= [(col+'.'+idx,v) for idx,cols in rows.items() for col,v in cols.items()]
-    def order(oid):return tuple(map(int,oid.lstrip('.').split('.')))
+    def order(oid):
+        return tuple(map(int,oid.lstrip('.').split('.')))
     pairs.sort(key=lambda p:order(p[0]))
     def getnext(host,community,oids,*args):
         return [next(((o,v) for o,v in pairs if order(o)>order(cur)),(cur,None)) for cur in oids]
@@ -44,8 +45,10 @@ def test_bad_interface_resource_does_not_replace_any_valid_row(setup,monkeypatch
     good=site.collect(j);assert good[0]['status']=='observed';assert send(s,cfg,samples(j,good,t))=={'ack':1}
     previous=m.inv.get_interfaces('sw');assert len(previous)==2
     rows={'1':if_values('1',count=300),'2':if_values('2',count=300)}
-    if gap=='orphan':rows['2']={snmp.IF['name']:b'new-orphan'}
-    elif gap=='no_admin':del rows['2'][snmp.IF['admin']]
+    if gap=='orphan':
+        rows['2']={snmp.IF['name']:b'new-orphan'}
+    elif gap=='no_admin':
+        del rows['2'][snmp.IF['admin']]
     else:del rows['2'][snmp.IF['in_octets']]
     wire(monkeypatch,rows)
     bad=site.collect(j);d=q.decode(bad[0]['detail'])
@@ -70,9 +73,11 @@ def test_optional_ifx_gap_remains_observed_without_inventing_values(monkeypatch)
     assert 'in_hc_octets' not in rows[0]['evidence'][1] and 'name' not in rows[0]['evidence'][1]
     assert site.validate_result(j,rows)==rows
     altered=copy.deepcopy(rows);del altered[0]['evidence'][1]['in_octets']
-    with pytest.raises(ValueError):site.validate_result(j,altered)
+    with pytest.raises(ValueError):
+        site.validate_result(j,altered)
     altered=copy.deepcopy(rows);altered[0]['detail']=q.encode_resources('partial_coverage',d['tables'],[['ifx_table','9','optional_ifx_missing']],False)
-    with pytest.raises(ValueError):site.validate_result(j,altered)
+    with pytest.raises(ValueError):
+        site.validate_result(j,altered)
 
 
 @pytest.mark.parametrize('field,new',[('name','x'*128+'B'),('descr','new description'),('type',135),('phys','00:11:22:33:44:66')])
@@ -82,7 +87,8 @@ def test_exact_identity_change_breaks_rate_despite_display_collision(field,new):
     current=counters.derive(second,old,110,source='site',exact_identity=True)
     assert current['identity_digest']!=old['identity_digest'] and current['rates']['in_octets'] is None
     assert current['generation']==old['generation']+1
-    if field=='name':assert current['identity']==old['identity']
+    if field=='name':
+        assert current['identity']==old['identity']
     # Once a new baseline exists, exact same identity can produce a real rate.
     again=counters.derive(dict(second,in_hc_octets=3000),current,120,source='site',exact_identity=True)
     assert again['rates']['in_octets']==800
@@ -136,23 +142,28 @@ def test_bounded_report_is_deterministic_and_explicitly_truncated():
     def run(indices):
         report={'entries':set(),'truncated':False}
         with q.capture(job('interfaces'),report):
-            for idx in indices:q.record_resource('ifx_table',str(idx),'orphan_ifx')
+            for idx in indices:
+                q.record_resource('ifx_table',str(idx),'orphan_ifx')
         return q.resource_detail('missing_identity',{'ifx_table':'invalid_or_incomplete'},report)
     a=run(range(1,200));b=run(reversed(range(1,200)));assert a==b
     d=q.decode(a);assert len(a)<=1500 and d['resources_truncated'] and len(d['resources'])==12
-    with pytest.raises(ValueError):q.decode(a+' ')
+    with pytest.raises(ValueError):
+        q.decode(a+' ')
 
 
 @pytest.mark.parametrize('entry',[['ifx_table','01','orphan_ifx'],['ifx_table','<script>','orphan_ifx'],['ifx_table','4294967296','orphan_ifx'],['if_table','1','orphan_ifx'],['ip_net_to_media','1','missing_join']])
 def test_invalid_resource_claims_rejected(entry):
-    with pytest.raises(ValueError):q.encode_resources('missing_identity',{'ifx_table':'invalid_or_incomplete','if_table':'invalid_or_incomplete'},[entry],False)
+    with pytest.raises(ValueError):
+        q.encode_resources('missing_identity',{'ifx_table':'invalid_or_incomplete','if_table':'invalid_or_incomplete'},[entry],False)
 
 
 def test_critical_observed_or_foreign_scope_rejected():
-    with pytest.raises(ValueError):q.encode_resources('partial_coverage',{'ifx_table':'partial_columns'},[['ifx_table','1','orphan_ifx']],False)
+    with pytest.raises(ValueError):
+        q.encode_resources('partial_coverage',{'ifx_table':'partial_columns'},[['ifx_table','1','orphan_ifx']],False)
     detail=q.encode_resources('missing_identity',{'ifx_table':'invalid_or_incomplete'},[['ifx_table','1','orphan_ifx']],False)
     r=site.unknown('ip_neighbors',job=job('ip_neighbors'));r[0]['detail']=detail
-    with pytest.raises(ValueError):site.validate_result(job('ip_neighbors'),r)
+    with pytest.raises(ValueError):
+        site.validate_result(job('ip_neighbors'),r)
     assert not q.archived_resources(r[0],'ip_neighbors')
 
 
@@ -184,4 +195,5 @@ def test_resource_size_budget_keeps_table_metadata_and_marks_omission():
 
 
 def test_observed_resource_report_cannot_contradict_table_state():
-    with pytest.raises(ValueError):q.encode_resources('partial_coverage',{'ifx_table':'walk_values_returned','if_table':'partial_columns'},[['ifx_table','1','optional_ifx_missing']],False)
+    with pytest.raises(ValueError):
+        q.encode_resources('partial_coverage',{'ifx_table':'walk_values_returned','if_table':'partial_columns'},[['ifx_table','1','optional_ifx_missing']],False)

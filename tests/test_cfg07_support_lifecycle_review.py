@@ -71,7 +71,8 @@ def test_review_until_inclusive_and_missing_date():
     {'vendor':'<script>'},{'model':' Model A'},{'release':'=1+1'},
     {'source':'https://example.invalid'},{'source':'A\x00B'},{'source':'x'*81}])
 def test_invalid_reference_rejected(changes):
-    with pytest.raises(ValueError):check(ref(**changes))
+    with pytest.raises(ValueError):
+        check(ref(**changes))
 
 
 @pytest.mark.parametrize('product_input',[PRODUCTS+'\nExample,Model A,1.0',
@@ -84,18 +85,23 @@ def test_product_csv_strictness(product_input):
     if product_input==PRODUCTS+'\n':
         assert len(check(ref(),products=product_input)['rows'])==1
     else:
-        with pytest.raises(ValueError):check(ref(),products=product_input)
+        with pytest.raises(ValueError):
+            check(ref(),products=product_input)
 
 
 def test_duplicate_reference_rejected_bom_and_crlf_supported():
-    with pytest.raises(ValueError,match='Duplicate'):check(ref(),ref())
+    with pytest.raises(ValueError,match='Duplicate'):
+        check(ref(),ref())
     assert review('\ufeff'+PRODUCTS.replace('\n','\r\n'),REF_HEADER+ref(),TODAY)['rows'][0]['days_to_supplied_end']==8
 
 
 def test_input_limits():
-    with pytest.raises(ValueError,match='size'):check(ref(),products='x'*(MAX_BYTES+1))
-    with pytest.raises(ValueError,match='100'):check(ref(),products='vendor,model,release\n'+'\n'.join(f'Example,Model {i},1.0' for i in range(MAX_ROWS+1)))
-    with pytest.raises(ValueError,match='100'):check(*(ref(source=f'Bulletin {i}') for i in range(MAX_ROWS+1)))
+    with pytest.raises(ValueError,match='size'):
+        check(ref(),products='x'*(MAX_BYTES+1))
+    with pytest.raises(ValueError,match='100'):
+        check(ref(),products='vendor,model,release\n'+'\n'.join(f'Example,Model {i},1.0' for i in range(MAX_ROWS+1)))
+    with pytest.raises(ValueError,match='100'):
+        check(*(ref(source=f'Bulletin {i}') for i in range(MAX_ROWS+1)))
 
 
 def web_form():
@@ -105,7 +111,8 @@ def web_form():
 
 
 def test_web_admin_navigation_read_only_result(console,monkeypatch):
-    def forbid(*a,**kw):pytest.fail('Unexpected device access or operation')
+    def forbid(*a,**kw):
+        pytest.fail('Unexpected device access or operation')
     monkeypatch.setattr(console.m,'_connect',forbid)
     token=console.session()
     assert PATH in console.request('GET','/compliance',token=token)[2]

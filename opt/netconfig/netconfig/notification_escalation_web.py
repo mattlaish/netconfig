@@ -34,7 +34,8 @@ def proposal(manager,form):
     required={'csrf','action','base',*(f'offset{i}' for i in range(3))}
     optional={f'recipients{i}' for i in range(3)}
     scoped='scope_index' in form or 'mode' in form
-    if scoped:required|={'scope_index','mode'}
+    if scoped:
+        required|={'scope_index','mode'}
     if not required<=set(form) or set(form)-required-optional or any(len(form[k])!=1 for k in required):
         raise ValueError('Invalid escalation form.')
     if not policy.web_enabled():
@@ -65,7 +66,8 @@ def proposal(manager,form):
         offset=int(offset)
         if bool(offset)!=bool(recipients) or (offset and disabled):
             raise ValueError('Use contiguous levels with explicit recipients, or disable with no recipients.')
-        if not offset:disabled=True
+        if not offset:
+            disabled=True
         if i==0:
             target['escalation_seconds']=offset;target['escalation_recipients']=recipients
         elif offset:

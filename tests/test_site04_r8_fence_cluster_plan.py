@@ -84,7 +84,8 @@ def test_observation_bound_to_real_publisher(prepared):
     assert result['state']=='bmc_reported_off_twice' and all(result[k] is False for k in fence.FLAGS)
     assert SECRET not in raw and (d['state']/'fencing-evidence.bin').stat().st_mode&0o777==0o600
     assert d['model'].commits==0 and len(d['model'].calls)==3
-    with pytest.raises(ValueError):observe(d)
+    with pytest.raises(ValueError):
+        observe(d)
     out=pub.publish(**bind(d))
     assert out['state']=='custody_published' and out['successor']==d['successor']
     assert all(out[k] is False for k in tr.FALSE_AUTHORITY) and d['model'].commits==1
@@ -98,28 +99,38 @@ def test_observation_bound_to_real_publisher(prepared):
 def test_invalid_observation_plan(change):
     p=plan_for(REC|{'owner':'node-b','boot_id':NEXT_BOOT})|change
     raw=pub.canonical(p)
-    with pytest.raises(ValueError):fence.plan(raw,digest(raw))
+    with pytest.raises(ValueError):
+        fence.plan(raw,digest(raw))
 
 
 @pytest.mark.parametrize('change',['wrong_digest','wrong_checkpoint','wrong_owner','wrong_boot','bad_secret','public_secret','symlink_secret','pending','changed_plan_input','existing_evidence','on','changed_epoch','decreasing_revision','changed_local_identity'])
 def test_observation_refusal(prepared,monkeypatch,change):
     d=prepared; state=d['state']; p=d['plan']
-    if change=='wrong_digest':d['confirm']='0'*64
-    elif change=='wrong_checkpoint':d['write'](pub.CHECKPOINT,custody.checkpoint(HIGH)|{'record_sha256':'0'*64})
+    if change=='wrong_digest':
+        d['confirm']='0'*64
+    elif change=='wrong_checkpoint':
+        d['write'](pub.CHECKPOINT,custody.checkpoint(HIGH)|{'record_sha256':'0'*64})
     elif change in {'wrong_owner','wrong_boot'}:
         key,val=('retired_owner','other') if change=='wrong_owner' else ('retired_boot_id','cccccccc-cccc-cccc-cccc-cccccccccccc')
         raw=pub.canonical(p|{key:val}); d['write'](fence.PLAN,raw);d['confirm']=digest(raw)
-    elif change=='bad_secret':d['write'](fence.PASSWORD,b'bad\nsecret')
-    elif change=='public_secret':(state/fence.PASSWORD).chmod(0o644)
+    elif change=='bad_secret':
+        d['write'](fence.PASSWORD,b'bad\nsecret')
+    elif change=='public_secret':
+        (state/fence.PASSWORD).chmod(0o644)
     elif change=='symlink_secret':
         (state/fence.PASSWORD).unlink();(state/fence.PASSWORD).symlink_to(state/'recovery-plan.bin')
-    elif change=='pending':d['write'](pub.PENDING,b'pending')
-    elif change=='changed_plan_input':d['write']('writer-exclusion.bin',b'different')
-    elif change=='existing_evidence':d['write']('fencing-evidence.bin',b'keep')
-    elif change=='on':monkeypatch.setattr(fence,'sample_power',lambda *a:'on')
+    elif change=='pending':
+        d['write'](pub.PENDING,b'pending')
+    elif change=='changed_plan_input':
+        d['write']('writer-exclusion.bin',b'different')
+    elif change=='existing_evidence':
+        d['write']('fencing-evidence.bin',b'keep')
+    elif change=='on':
+        monkeypatch.setattr(fence,'sample_power',lambda *a:'on')
     elif change in {'changed_epoch','decreasing_revision'}:
         def sample(*a):
-            if change=='changed_epoch':d['model'].reply['kvs'][0]['value']=pub.b64(pub.canonical(REC|{'owner':'other'}))
+            if change=='changed_epoch':
+                d['model'].reply['kvs'][0]['value']=pub.b64(pub.canonical(REC|{'owner':'other'}))
             else:d['model'].reply['header']['revision']='54'
             return 'off'
         monkeypatch.setattr(fence,'sample_power',sample)
@@ -127,10 +138,12 @@ def test_observation_refusal(prepared,monkeypatch,change):
         calls=[]
         def identity(p):
             calls.append(p)
-            if len(calls)>1:raise ValueError('changed')
+            if len(calls)>1:
+                raise ValueError('changed')
         monkeypatch.setattr(fence,'local_identity',identity)
     before=(state/'fencing-evidence.bin').read_bytes() if (state/'fencing-evidence.bin').exists() else None
-    with pytest.raises((OSError,ValueError)):observe(d)
+    with pytest.raises((OSError,ValueError)):
+        observe(d)
     assert d['model'].commits==0
     assert ((state/'fencing-evidence.bin').read_bytes() if (state/'fencing-evidence.bin').exists() else None)==before
 
@@ -138,23 +151,37 @@ def test_observation_refusal(prepared,monkeypatch,change):
 @pytest.mark.parametrize('change',['wrong_target','wrong_retired','stale','future','clock_backwards','forged_authority','opaque','bad_digest','bool_time','overlong_duration','wrong_cluster','wrong_plan_hash','invalid_sample'])
 def test_typed_publication_refusal(prepared,change):
     d=prepared; value=observe(d)
-    if change=='wrong_target':d['successor']['owner']='other'
-    elif change=='wrong_retired':value['plan']['retired_owner']='other'
+    if change=='wrong_target':
+        d['successor']['owner']='other'
+    elif change=='wrong_retired':
+        value['plan']['retired_owner']='other'
     elif change=='stale':
-        for s in value['observations']:s['utc_ns']-=301*10**9
-    elif change=='future':value['observations'][1]['utc_ns']+=60*10**9
-    elif change=='clock_backwards':value['observations'][1]['utc_ns']=value['observations'][0]['utc_ns']-1
-    elif change=='forged_authority':value['fencing_verified']=True
-    elif change=='bool_time':value['observations'][0]['utc_ns']=True
-    elif change=='overlong_duration':value['elapsed_ns']=61*10**9
-    elif change=='wrong_cluster':value['plan']['checkpoint']['cluster_id']=1
-    elif change=='wrong_plan_hash':value['plan_sha256']='0'*64
-    elif change=='invalid_sample':value['observations'][1]['power']='on'
-    if change in {'wrong_retired','wrong_cluster'}:value['plan_sha256']=digest(pub.canonical(value['plan']))
+        for s in value['observations']:
+            s['utc_ns']-=301*10**9
+    elif change=='future':
+        value['observations'][1]['utc_ns']+=60*10**9
+    elif change=='clock_backwards':
+        value['observations'][1]['utc_ns']=value['observations'][0]['utc_ns']-1
+    elif change=='forged_authority':
+        value['fencing_verified']=True
+    elif change=='bool_time':
+        value['observations'][0]['utc_ns']=True
+    elif change=='overlong_duration':
+        value['elapsed_ns']=61*10**9
+    elif change=='wrong_cluster':
+        value['plan']['checkpoint']['cluster_id']=1
+    elif change=='wrong_plan_hash':
+        value['plan_sha256']='0'*64
+    elif change=='invalid_sample':
+        value['observations'][1]['power']='on'
+    if change in {'wrong_retired','wrong_cluster'}:
+        value['plan_sha256']=digest(pub.canonical(value['plan']))
     d['write']('fencing-evidence.bin',b'opaque legacy bytes' if change=='opaque' else value)
     args=bind(d)
-    if change=='bad_digest':d['write']('fencing-evidence.bin',b'changed')
-    with pytest.raises((ValueError,OSError)):pub.publish(**args)
+    if change=='bad_digest':
+        d['write']('fencing-evidence.bin',b'changed')
+    with pytest.raises((ValueError,OSError)):
+        pub.publish(**args)
     assert d['model'].commits==0 and not (d['state']/pub.PENDING).exists()
 
 
@@ -162,10 +189,12 @@ def test_typed_publication_refusal(prepared,change):
 def test_status_parser_and_errors(monkeypatch,stdout,stderr,rc):
     p=plan_for(REC|{'owner':'node-b','boot_id':NEXT_BOOT})
     def command(args,**kw):
-        if rc:raise subprocess.CalledProcessError(rc,args,stdout,stderr)
+        if rc:
+            raise subprocess.CalledProcessError(rc,args,stdout,stderr)
         return subprocess.CompletedProcess(args,rc,stdout,stderr)
     monkeypatch.setattr(fence.subprocess,'run',command)
-    with pytest.raises((ValueError,subprocess.CalledProcessError)):fence.sample_power(p,SECRET)
+    with pytest.raises((ValueError,subprocess.CalledProcessError)):
+        fence.sample_power(p,SECRET)
 
 
 def test_fixed_ipmitool_argv_real_sealed_descriptor(monkeypatch):
@@ -177,11 +206,13 @@ def test_fixed_ipmitool_argv_real_sealed_descriptor(monkeypatch):
         assert SECRET.decode().strip() not in ' '.join(args)
         assert os.read(fd,100)==SECRET
         assert fcntl.fcntl(fd,fcntl.F_GET_SEALS)&fcntl.F_SEAL_WRITE
-        with pytest.raises(OSError):os.write(fd,b'change')
+        with pytest.raises(OSError):
+            os.write(fd,b'change')
         return subprocess.CompletedProcess(args,0,b'Chassis Power is off\n',b'')
     monkeypatch.setattr(fence.subprocess,'run',command)
     assert fence.sample_power(p,SECRET)=='off'
-    with pytest.raises(OSError):os.fstat(fds[0])
+    with pytest.raises(OSError):
+        os.fstat(fds[0])
 
 
 def test_actual_mtls_observation_then_publish(provision,tls_fixture,monkeypatch):
@@ -205,7 +236,8 @@ def test_actual_mtls_observation_then_publish(provision,tls_fixture,monkeypatch)
 
 def test_exact_lost_response_reconcile_preserves_typed_evidence(prepared):
     d=prepared; observe(d); args=bind(d);d['model'].mode='lost_reply'
-    with pytest.raises(OSError):pub.publish(**args)
+    with pytest.raises(OSError):
+        pub.publish(**args)
     assert d['model'].commits==1
     out=pub.reconcile_committed(**{k:v for k,v in args.items() if k!='require_bmc_observation'})
     assert out['reconciled'] and not out['writer_admission'] and d['model'].commits==1
@@ -231,7 +263,8 @@ def test_cluster_fragment_order_and_no_activation():
     {'runtime_dir':'/tmp/nonvolatile'},{'runtime_dir':'/run'},{'postgres_unit':'sshd.service'},{'extra':True}])
 def test_cluster_bad_plan(change):
     raw=pub.canonical(CLUSTER_PLAN|change)
-    with pytest.raises(ValueError):cluster.render(raw,digest(raw))
+    with pytest.raises(ValueError):
+        cluster.render(raw,digest(raw))
 
 
 def test_cluster_cli_no_live_commands(provision):
@@ -245,7 +278,8 @@ def test_cluster_cli_no_live_commands(provision):
 
 def test_external_profile_not_unblocked(tmp_path,monkeypatch):
     monkeypatch.setenv('NETCONFIG_R8_EXTERNAL_PROFILE','1')
-    with pytest.raises(RuntimeError,match='not admitted'):Manager(str(tmp_path/'blocked'))
+    with pytest.raises(RuntimeError,match='not admitted'):
+        Manager(str(tmp_path/'blocked'))
     assert not (tmp_path/'blocked').exists()
 
 
@@ -254,7 +288,8 @@ def test_typed_receipt_checked_even_without_strict_option(prepared):
     value['observations'][0]['utc_ns']-=301*10**9
     d['write']('fencing-evidence.bin',value)
     args=bind(d);args.pop('require_bmc_observation')
-    with pytest.raises(ValueError):pub.publish(**args)
+    with pytest.raises(ValueError):
+        pub.publish(**args)
     assert d['model'].commits==0 and not (d['state']/pub.PENDING).exists()
 
 
@@ -287,7 +322,9 @@ print('Chassis Power is off')
 
 def test_observation_receipt_creation_failure_not_publish(prepared,monkeypatch):
     d=prepared
-    def failed(*args):raise OSError('synthetic fsync failure')
+    def failed(*args):
+        raise OSError('synthetic fsync failure')
     monkeypatch.setattr(pub,'create',failed)
-    with pytest.raises(OSError):observe(d)
+    with pytest.raises(OSError):
+        observe(d)
     assert len(d['calls'])==2 and d['model'].commits==0

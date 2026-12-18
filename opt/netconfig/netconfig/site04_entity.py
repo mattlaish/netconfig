@@ -55,18 +55,21 @@ def _rows(columns):
             raise ValueError('Missing or oversized ENTITY column')
         seen=set(); previous=0
         for item in values:
-            if not isinstance(item,list) or len(item)!=2: raise ValueError('Invalid ENTITY row')
+            if not isinstance(item,list) or len(item)!=2:
+                raise ValueError('Invalid ENTITY row')
             idx,val=item
             if not isinstance(idx,str) or not re.fullmatch('[1-9][0-9]{0,9}',idx) or not previous<int(idx)<2**31:
                 raise ValueError('Invalid or duplicate ENTITY index')
             previous=int(idx); seen.add(idx)
             out.setdefault(idx,{})[name]=_decode(name,val)
-        if indices is not None and seen!=indices: raise ValueError('Incomplete ENTITY row join')
+        if indices is not None and seen!=indices:
+            raise ValueError('Incomplete ENTITY row join')
         indices=seen
     for idx,r in out.items():
         parent=str(r['parent']); chain={idx}
         while parent!='0':
-            if parent in chain or parent not in out: raise ValueError('Orphan or cyclic ENTITY hierarchy')
+            if parent in chain or parent not in out:
+                raise ValueError('Orphan or cyclic ENTITY hierarchy')
             chain.add(parent); parent=str(out[parent]['parent'])
     return out
 
@@ -128,7 +131,8 @@ def validate(row):
     rows=_rows(p['columns']); bs=p['boundaries']
     if UUID_FIELD in p:
         _uuid_values(p[UUID_FIELD], rows)
-    if not isinstance(bs,list) or len(bs)!=2 or any(not isinstance(b,dict) or set(b)!=set(COLUMNS) for b in bs): raise ValueError('Missing ENTITY boundaries')
+    if not isinstance(bs,list) or len(bs)!=2 or any(not isinstance(b,dict) or set(b)!=set(COLUMNS) for b in bs):
+        raise ValueError('Missing ENTITY boundaries')
     for b in bs:
         for name,base in COLUMNS.items():
             root=base.lstrip('.'); boundary._outside(root,root+'.'+p['columns'][name][-1][0],b[name])
@@ -138,7 +142,8 @@ def validate(row):
     if (diag.get('resources_truncated') or any(x[0]=='entity_physical' for x in diag.get('resources',[]))
             or (tables and tables.get('entity_physical')!='walk_values_returned')): raise ValueError('Incomplete base ENTITY coverage')
     formatted=[[base.lstrip('.')+'.'+idx,snmp._fmt_value(r[name])] for idx,r in rows.items() for name,base in topology.ENTITY_COLUMNS.items()]
-    if sorted(formatted)!=sorted(row['evidence']['entity']): raise ValueError('ENTITY view differs from admitted base')
+    if sorted(formatted)!=sorted(row['evidence']['entity']):
+        raise ValueError('ENTITY view differs from admitted base')
     return p,rows
 
 
@@ -150,7 +155,8 @@ def _sample(job,kwargs):
             oid,value=boundary._next(job,kwargs,cursor)
             if not oid.startswith(root+'.'):
                 boundary._outside(root,cursor,oid); ends[name]=oid; break
-            if len(values)>=LIMIT: raise ValueError('ENTITY scan budget exceeded')
+            if len(values)>=LIMIT:
+                raise ValueError('ENTITY scan budget exceeded')
             typed=['int',value] if name=='position' and type(value) is int else shared._typed(value)
             values.append([oid[len(root)+1:],typed]); cursor=oid
         else: raise ValueError('ENTITY scan incomplete')
@@ -185,7 +191,8 @@ def _optional_uuid_sample(job, kwargs, columns):
 
 def _last_change(job,kwargs):
     v=identity._exact_get(job['host'],[LAST_CHANGE],kwargs)[0]
-    if not quality.uint(v): raise ValueError('Invalid entLastChangeTime')
+    if not quality.uint(v):
+        raise ValueError('Invalid entLastChangeTime')
     return v
 
 
@@ -193,27 +200,33 @@ def collect(job, collect_quality):
     from . import site_snmp
     kwargs=site_snmp._collection_kwargs(job)
     with snmp.strict_walks():
-        try: ident,up1=identity.identity_sample(job,kwargs); change=_last_change(job,kwargs)
-        except shared.FAILURES: return collect_quality(job,kwargs)
+        try:
+            ident,up1=identity.identity_sample(job,kwargs); change=_last_change(job,kwargs)
+        except shared.FAILURES:
+            return collect_quality(job,kwargs)
         rows=collect_quality(job,kwargs)
-        if rows[0]['status']!='observed': return rows
+        if rows[0]['status']!='observed':
+            return rows
         try:
             first,b1=_sample(job,kwargs); uuid1=_optional_uuid_sample(job,kwargs,first)
             second,b2=_sample(job,kwargs); uuid2=_optional_uuid_sample(job,kwargs,second)
             end_change=_last_change(job,kwargs); after,up2=identity.identity_sample(job,kwargs)
-            if first!=second or ident!=after or change!=end_change or not change<=up1<=up2: return rows
+            if first!=second or ident!=after or change!=end_change or not change<=up1<=up2:
+                return rows
             report=dict(identity=ident,uptime_before=up1,uptime_after=up2,last_change=change,columns=first,boundaries=[b1,b2])
             if uuid1 is not None and uuid2 is not None and uuid1[0]==uuid2[0]:
                 report[UUID_FIELD]=dict(rows=uuid1[0],boundaries=[uuid1[1],uuid2[1]])
             return site_snmp.validate_result(job,[dict(rows[0],**{FIELD:report})])
-        except shared.FAILURES: return rows
+        except shared.FAILURES:
+            return rows
 
 
 # Reported values are mutable and can be duplicated or administratively set.
 # A unique token is a conservative comparison candidate, never a hardware UID.
 def _token(r):
     fields=tuple(r[k] for k in ('manufacturer','model','serial'))
-    if any(not x.strip() or x.strip().lower() in {b'unknown',b'n/a',b'none',b'0',b'not available'} or not any(x) for x in fields): return None
+    if any(not x.strip() or x.strip().lower() in {b'unknown',b'n/a',b'none',b'0',b'not available'} or not any(x) for x in fields):
+        return None
     return (r['class'],*fields)
 
 
@@ -224,11 +237,13 @@ def _tokens(rows):
 
 def _slot(idx, rows, tokens, sibling_counts):
     r=rows[idx]; pos=r['position']; parent=str(r['parent']); chain=[]
-    if parent=='0' or pos<0 or sibling_counts[(r['parent'],r['class'],pos)]!=1: return None
+    if parent=='0' or pos<0 or sibling_counts[(r['parent'],r['class'],pos)]!=1:
+        return None
     # Slot identity is scoped by all uniquely reported ancestors and their positions.
     while parent!='0':
         p=rows[parent]; t=tokens[parent]
-        if t is None or (p['parent'] and (p['position']<0 or sibling_counts[(p['parent'],p['class'],p['position'])]!=1)): return None
+        if t is None or (p['parent'] and (p['position']<0 or sibling_counts[(p['parent'],p['class'],p['position'])]!=1)):
+            return None
         chain.append((t,p['position'])); parent=str(p['parent'])
     return tuple(reversed(chain)),r['class'],pos
 
@@ -241,18 +256,23 @@ def _unique_slots(rows,tokens):
 
 def compare(prior,current):
     a,old=validate(prior); b,new=validate(current)
-    if a['identity']!=b['identity'] or a['uptime_after']>b['uptime_before'] or a['last_change']>b['last_change']: return []
-    if old!=new and (b['last_change']<=a['last_change'] or b['last_change']<a['uptime_after']): return []
+    if a['identity']!=b['identity'] or a['uptime_after']>b['uptime_before'] or a['last_change']>b['last_change']:
+        return []
+    if old!=new and (b['last_change']<=a['last_change'] or b['last_change']<a['uptime_after']):
+        return []
     ot,nt=_tokens(old),_tokens(new); os,ns=_unique_slots(old,ot),_unique_slots(new,nt)
     new_keys={v:i for i,v in nt.items() if v is not None}
     new_slots={v:i for i,v in ns.items() if v is not None}; events=[]
     old_reported={_token(r) for r in old.values()}; new_reported={_token(r) for r in new.values()}
     for idx,r in old.items():
         key=ot[idx]; slot=os[idx]; dest=new_keys.get(key) if key else None
-        if key is None: state='reported_identity_unproven'
+        if key is None:
+            state='reported_identity_unproven'
         elif dest is not None:
-            if r['parent']==0 and new[dest]['parent']==0: state='reported_identity_reobserved' if idx==dest else 'reported_identity_reindexed'
-            elif slot is not None and slot==ns[dest]: state='reported_identity_reobserved' if idx==dest else 'reported_identity_reindexed'
+            if r['parent']==0 and new[dest]['parent']==0:
+                state='reported_identity_reobserved' if idx==dest else 'reported_identity_reindexed'
+            elif slot is not None and slot==ns[dest]:
+                state='reported_identity_reobserved' if idx==dest else 'reported_identity_reindexed'
             else: state='reported_identity_location_changed_or_unknown'
         elif slot is not None and slot in new_slots:
             dest=new_slots[slot]; other=nt[dest]
@@ -265,16 +285,22 @@ def compare(prior,current):
 def historical_view(conn,record,cutoff):
     try:
         p,components=validate(record['body'][0])
-        if record['disposition'] not in LIVE_DISPOSITIONS: return None
+        if record['disposition'] not in LIVE_DISPOSITIONS:
+            return None
         args=(record['site'],record['generation'],record['instance'],record['device'],record['category'],record['observed_at'],cutoff)
         rows=conn.execute('SELECT body,observed_at,seq,disposition,job_key FROM site_snmp_history WHERE site=? AND generation=? AND instance=? AND device=? AND category=? AND observed_at<=? AND observed_at>=? ORDER BY observed_at DESC,seq DESC LIMIT 3',args).fetchall()
-        if not rows or rows[0]['seq']!=record['seq']: return None
+        if not rows or rows[0]['seq']!=record['seq']:
+            return None
         uuids=reported_uuids(p,components)
         view=dict(prior_seq=None,components=[dict(index=i,parent=str(r['parent']),position=r['position'],component_class=r['class'],class_label=CLASS_LABELS[r['class']],fru=r['fru'],**uuids[i]) for i,r in components.items()],events=[])
-        if len(rows)<2 or not shared._adjacent(conn,args,rows[1],rows[0],dispositions=LIVE_DISPOSITIONS) or (len(rows)>2 and rows[2]['observed_at']==rows[1]['observed_at']): return view
+        if len(rows)<2 or not shared._adjacent(conn,args,rows[1],rows[0],dispositions=LIVE_DISPOSITIONS) or (len(rows)>2 and rows[2]['observed_at']==rows[1]['observed_at']):
+            return view
         prior=json.loads(rows[1]['body'])[0]
-        if FIELD not in prior: return view
+        if FIELD not in prior:
+            return view
         events=compare(prior,record['body'][0])
-        if events: view.update(prior_seq=rows[1]['seq'],events=events)
+        if events:
+            view.update(prior_seq=rows[1]['seq'],events=events)
         return view
-    except (ValueError,TypeError,KeyError,IndexError,AttributeError,OverflowError): return None
+    except (ValueError,TypeError,KeyError,IndexError,AttributeError,OverflowError):
+        return None

@@ -95,7 +95,8 @@ def test_review_append_only_and_stale_token(local):
     after = save(svc, sid, rev, before)
     assert after['latest_matches'] and after['basis'] == before['basis'] and after['token'] != before['token']
     assert after['review_history'][0]['decision'] == 'follow_up'
-    with pytest.raises(ValueError, match='changed'): save(svc, sid, rev, before)
+    with pytest.raises(ValueError, match='changed'):
+        save(svc, sid, rev, before)
     done = save(svc, sid, rev, after, decision='reviewed')
     assert [x['decision'] for x in done['review_history']] == ['reviewed', 'follow_up']
     assert done['configured_duplicate'] and done['actual_conflict'] == 'Unknown'
@@ -111,7 +112,8 @@ def test_inventory_change_requires_review_again(local):
     changed = view(svc, sid, rev)
     assert not changed['latest_matches'] and changed['configured_duplicate']
     assert changed['review_history'][0]['configured_count'] == 1
-    with pytest.raises(ValueError, match='changed'): save(svc, sid, rev, reviewed)
+    with pytest.raises(ValueError, match='changed'):
+        save(svc, sid, rev, reviewed)
 
 
 def test_ipam_and_expiry_change_basis(local, monkeypatch):
@@ -120,13 +122,15 @@ def test_ipam_and_expiry_change_basis(local, monkeypatch):
     monkeypatch.setattr(ipam_local.time, 'time', lambda: clock[0])
     before = view(svc, sid, rev)
     rid = record(svc, sid, rev)
-    with pytest.raises(ValueError, match='changed'): save(svc, sid, rev, before)
+    with pytest.raises(ValueError, match='changed'):
+        save(svc, sid, rev, before)
     reviewed = save(svc, sid, rev, view(svc, sid, rev))
     clock[0] += 86400
     expired = view(svc, sid, rev)
     assert not expired['latest_matches'] and expired['records'][0]['administrative_state'] == 'Reservation expired'
     assert expired['actual_use'] == 'Unknown'
-    with pytest.raises(ValueError, match='changed'): save(svc, sid, rev, reviewed)
+    with pytest.raises(ValueError, match='changed'):
+        save(svc, sid, rev, reviewed)
     svc.cancel_record('admin', rid, row(svc, sid, rid)['revision'])
     assert view(svc, sid, rev)['records'][0]['administrative_state'] == 'Cancelled'
 
@@ -134,14 +138,16 @@ def test_ipam_and_expiry_change_basis(local, monkeypatch):
 @pytest.mark.parametrize('addr', ['192.0.3.1', '192.0.2.0', '192.0.2.255', 'example.invalid', '2001:db8::1'])
 def test_invalid_scope(local, addr):
     _, svc = local; sid, rev = sub(svc)
-    with pytest.raises(ValueError): view(svc, sid, rev, addr)
+    with pytest.raises(ValueError):
+        view(svc, sid, rev, addr)
 
 
 @pytest.mark.parametrize('decision,reason', [('resolved','x'), ('reviewed',''), ('reviewed','x'*101), ('reviewed','bad\nline')])
 def test_invalid_disposition(local, decision, reason):
     db, svc = local; sid, rev = sub(svc); data = view(svc, sid, rev)
     before = db.recent_audit()
-    with pytest.raises(ValueError): save(svc, sid, rev, data, decision, reason)
+    with pytest.raises(ValueError):
+        save(svc, sid, rev, data, decision, reason)
     assert db.recent_audit() == before
 
 
@@ -150,30 +156,38 @@ def test_authorization(local, role):
     db, svc = local; sid, rev = sub(svc); data = view(svc, sid, rev)
     if role != 'missing':
         Users(db.conn).create('other', 'fixture', role='admin' if role == 'disabled' else role)
-        if role == 'disabled': Users(db.conn).set_disabled('other', True)
-    with pytest.raises(PermissionError): view(svc, sid, rev, actor='other')
-    with pytest.raises(PermissionError): save(svc, sid, rev, data, actor='other')
+        if role == 'disabled':
+            Users(db.conn).set_disabled('other', True)
+    with pytest.raises(PermissionError):
+        view(svc, sid, rev, actor='other')
+    with pytest.raises(PermissionError):
+        save(svc, sid, rev, data, actor='other')
     assert view(svc, sid, rev)['review_history'] == []
 
 
 def test_archived_and_stale_revision(local):
     _, svc = local; sid, rev = sub(svc)
     svc.subnet_lifecycle('admin', sid, rev, True)
-    with pytest.raises(ValueError): view(svc, sid, rev)
+    with pytest.raises(ValueError):
+        view(svc, sid, rev)
     current = svc.snapshot('admin', sid)['selected']
     data = view(svc, sid, current['revision'])
     assert data['subnet']['archived'] is not None
-    with pytest.raises(ValueError, match='Archived'): save(svc, sid, current['revision'], data)
+    with pytest.raises(ValueError, match='Archived'):
+        save(svc, sid, current['revision'], data)
 
 
 def test_integrity_and_corrupt_audit(local):
     db, svc = local; sid, rev = sub(svc)
     data = save(svc, sid, rev, view(svc, sid, rev))
     db.conn.execute('UPDATE audit SET detail=? WHERE action=?', ('{"version":1,"version":1}', ACTION)); db.conn.commit()
-    with pytest.raises(ValueError, match='Retained administrative review'): view(svc, sid, rev)
-    with pytest.raises(ValueError, match='Retained administrative review'): save(svc, sid, rev, data)
+    with pytest.raises(ValueError, match='Retained administrative review'):
+        view(svc, sid, rev)
+    with pytest.raises(ValueError, match='Retained administrative review'):
+        save(svc, sid, rev, data)
     db.conn.execute('DROP INDEX ipam_local_one_current'); db.conn.commit()
-    with pytest.raises(ValueError, match='integrity'): view(svc, sid, rev)
+    with pytest.raises(ValueError, match='integrity'):
+        view(svc, sid, rev)
 
 
 def test_audit_failure_rollback(local, monkeypatch):
@@ -184,7 +198,8 @@ def test_audit_failure_rollback(local, monkeypatch):
         raise RuntimeError('synthetic audit failure')
     with monkeypatch.context() as mp:
         mp.setattr(db, 'audit', fail_after_insert)
-        with pytest.raises(RuntimeError): save(svc, sid, rev, data)
+        with pytest.raises(RuntimeError):
+            save(svc, sid, rev, data)
     assert view(svc, sid, rev)['review_history'] == []
 
 
@@ -193,8 +208,10 @@ def test_parallel_review_token(local):
     second = Database(db.path)
     try:
         def attempt(service):
-            try: save(service, sid, rev, data); return 'saved'
-            except ValueError: return 'stale'
+            try:
+                save(service, sid, rev, data); return 'saved'
+            except ValueError:
+                return 'stale'
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
             assert sorted(pool.map(attempt, (svc, ipam_local.LocalIPAM(second)))) == ['saved', 'stale']
         assert len(view(svc, sid, rev)['review_history']) == 1
@@ -203,7 +220,8 @@ def test_parallel_review_token(local):
 
 def test_review_history_bound_not_deleted(local):
     db, svc = local; sid, rev = sub(svc); data = view(svc, sid, rev)
-    for i in range(REVIEW_LIMIT + 1): data = save(svc, sid, rev, data, reason=f'Review {i}')
+    for i in range(REVIEW_LIMIT + 1):
+        data = save(svc, sid, rev, data, reason=f'Review {i}')
     assert len(data['review_history']) == REVIEW_LIMIT and data['more_reviews']
     assert db.conn.execute('SELECT COUNT(*) FROM audit WHERE action=?',(ACTION,)).fetchone()[0] == REVIEW_LIMIT + 1
 
@@ -212,7 +230,8 @@ def test_configured_match_limit(local):
     db, svc = local; sid, rev = sub(svc)
     with db.conn.transaction():
         db.conn.executemany('INSERT INTO devices(name,host) VALUES(?,?)', [(f'd{i}', ADDR) for i in range(MATCH_LIMIT+1)])
-    with pytest.raises(ValueError, match='Too many'): view(svc, sid, rev)
+    with pytest.raises(ValueError, match='Too many'):
+        view(svc, sid, rev)
 
 
 def test_web_admin_csrf_escaped_audit_only(console, monkeypatch):
@@ -240,7 +259,8 @@ def test_web_admin_csrf_escaped_audit_only(console, monkeypatch):
     assert db.conn.total_changes == before + 1
     assert console.request('POST','/ipam',save_form,token=token)[0] == 400
     console.m.settings['core_db_backend']='postgres'
-    try: assert console.request('POST','/ipam',form,token=token)[0] == 403
+    try:
+        assert console.request('POST','/ipam',form,token=token)[0] == 403
     finally: console.m.settings['core_db_backend']='sqlite'
     console.m.users.set_role('tester','viewer')
     assert console.request('POST','/ipam',form,token=token)[0] in (303,403)

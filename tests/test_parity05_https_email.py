@@ -14,7 +14,8 @@ def case(console,mp,aliases=('S',),actions=False):
     m,t,item,alert=active_case(console,mp,recipient_receipts=True,max_repeats=0,escalation_seconds=0,escalation_recipients=[])
     m.vault.create('fixture-master-password',iters=10000);m.unlock_vault('fixture-master-password')
     mp.setenv(nh.ENV,json.dumps({a:ROUTES[a] for a in aliases}))
-    for a in aliases:m.vault.set_notification_endpoint(a,URLS[a])
+    for a in aliases:
+        m.vault.set_notification_endpoint(a,URLS[a])
     if actions:
         mp.setenv(ea.ENV,'https://netconfig.example.test');m.settings['cookie_secure']=True
     calls=[]
@@ -22,13 +23,16 @@ def case(console,mp,aliases=('S',),actions=False):
     mp.setattr(mailer,'send_mail_receipts',lambda settings,subject,body,**kw:calls.append(body) or {A:('ACCEPTED',None)})
     return m,t,item,alert,calls
 
-def rows(m):return [dict(r) for r in m.db.conn.execute('SELECT * FROM notification_https_deliveries ORDER BY alias').fetchall()]
-def tokens(calls):return re.findall(r'/email-action#([0-9a-f]{64})',calls[-1])
+def rows(m):
+    return [dict(r) for r in m.db.conn.execute('SELECT * FROM notification_https_deliveries ORDER BY alias').fetchall()]
+def tokens(calls):
+    return re.findall(r'/email-action#([0-9a-f]{64})',calls[-1])
 
 @pytest.mark.parametrize('url',['http://hooks.slack.com/services/A/B/C','https://hooks.slack.com.evil.test/services/A/B/C','https://hooks.slack.com:443/services/A/B/C','https://user@hooks.slack.com/services/A/B/C','https://hooks.slack.com/services/A/B/C?x=1','https://hooks.slack.com/services/A/B/C#fragment','https://hooks.slack.com//services/A/B/C','https://hooks.slack.com/services/A/B/C\n'])
 def test_endpoint_refusal(monkeypatch,url):
     monkeypatch.setenv(nh.ENV,json.dumps({'S':ROUTES['S']}))
-    with pytest.raises(ValueError):nh.endpoint('S',url)
+    with pytest.raises(ValueError):
+        nh.endpoint('S',url)
 
 def test_all_transports_and_receipts(console,monkeypatch):
     m,t,item,alert,mail=case(console,monkeypatch,('S','W','T'))
@@ -85,7 +89,8 @@ def test_private_dns_refused_before_connection(monkeypatch):
 def test_vault_dedicated_web_permissions(console,monkeypatch):
     m,t,*_=case(console,monkeypatch)
     name='notification-webhook-S'
-    with pytest.raises(KeyError):m.vault.get_secret(name)
+    with pytest.raises(KeyError):
+        m.vault.get_secret(name)
     assert m.vault.read_secrets_once('fixture-master-password',[name])=={name:{}}
     form={'csrf':'ux-csrf','name':name,'notification_url':URLS['S']}
     assert console.request('POST','/vault-secret-save',form,token=console.session('approver'))[0]==403
@@ -124,15 +129,19 @@ def test_email_pause_exact_sensor(console,monkeypatch):
 @pytest.mark.parametrize('reason',['expired','revoked','off','policy','smtp_unknown','role'])
 def test_email_refused(console,monkeypatch,reason):
     m,t,item,alert,mail=case(console,monkeypatch,(),actions=True)
-    if reason=='smtp_unknown':monkeypatch.setattr(mailer,'send_mail_receipts',lambda s,sub,b,**kw:mail.append(b) or {A:('UNKNOWN',None)})
+    if reason=='smtp_unknown':
+        monkeypatch.setattr(mailer,'send_mail_receipts',lambda s,sub,b,**kw:mail.append(b) or {A:('UNKNOWN',None)})
     row=m.alert_lifecycle.process_notifications(now=t+1)[0];code=tokens(mail)[0];tok=console.session()
     if reason=='expired':
         m.db.conn.execute('UPDATE notification_email_actions SET expires_ts=?',(time.time()-1,));m.db.conn.commit()
     if reason=='revoked':
         assert console.request('POST','/notification-policy',{'csrf':'ux-csrf','action':'revoke_email_actions','delivery':str(row['id'])},token=tok)[0]==200
-    if reason=='off':monkeypatch.delenv(ea.ENV)
-    if reason=='policy':m.settings['smtp_to']+=',other@example.test'
-    if reason=='role':tok=console.session('viewer')
+    if reason=='off':
+        monkeypatch.delenv(ea.ENV)
+    if reason=='policy':
+        m.settings['smtp_to']+=',other@example.test'
+    if reason=='role':
+        tok=console.session('viewer')
     assert console.request('POST','/email-action',{'csrf':'ux-csrf','action':'review','code':code},token=tok)[0]==400
     assert m.alert_lifecycle.get(alert['id'])['state']=='OPEN'
 
@@ -232,17 +241,25 @@ def test_https_protocol(provider,status,reply,retry,expected,monkeypatch):
     calls=[]
     monkeypatch.setattr(nh.socket,'getaddrinfo',lambda *a,**kw:[(2,1,6,'',('8.8.8.8',443))])
     class Fake:
-        def __init__(self,host,port,timeout,context):assert host=='host.example.test' and port==443 and timeout==3 and context.check_hostname
-        def connect(self):pass
-        def request(self,*a,**kw):calls.append((a,kw));assert a[0]=='POST' and a[1]=='/fixture' and not self.auto_open
+        def __init__(self,host,port,timeout,context):
+            assert host=='host.example.test' and port==443 and timeout==3 and context.check_hostname
+        def connect(self):
+            pass
+        def request(self,*a,**kw):
+            calls.append((a,kw));assert a[0]=='POST' and a[1]=='/fixture' and not self.auto_open
         def getresponse(self):
             class Response:
-                def __enter__(self):return self
-                def __exit__(self,*a):pass
-                def read(self,n):assert n==65;return reply
-                def getheader(self,*a):return retry
+                def __enter__(self):
+                    return self
+                def __exit__(self,*a):
+                    pass
+                def read(self,n):
+                    assert n==65;return reply
+                def getheader(self,*a):
+                    return retry
             response=Response();response.status=status;return response
-        def close(self):pass
+        def close(self):
+            pass
     monkeypatch.setattr(nh.http.client,'HTTPSConnection',Fake)
     assert tuple(nh._worker_request(provider,'host.example.test','/fixture',{'alert_id':1}))==expected and len(calls)==1
 
@@ -258,7 +275,8 @@ def test_email_audit_failure_rolls_back(console,monkeypatch):
     assert console.request('POST','/email-action',f,token=tok)[0]==200
     original=m.db.audit
     def fail(actor,action,*a):
-        if action=='notification_email_action_consumed':raise RuntimeError('fixture')
+        if action=='notification_email_action_consumed':
+            raise RuntimeError('fixture')
         return original(actor,action,*a)
     monkeypatch.setattr(m.db,'audit',fail)
     assert console.request('POST','/email-action',dict(f,action='confirm'),token=tok)[0]==400

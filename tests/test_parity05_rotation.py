@@ -22,7 +22,8 @@ def test_rotation_calendar(day,expected):
 
 @pytest.mark.parametrize('rotation',[dict(ROT,anchor='2026-02-30'),dict(ROT,days=True),dict(ROT,days=29),dict(ROT,roster=[A,A]),dict(ROT,roster=[A,'unapproved@example.test']),dict(ROT,roster=[A]),dict(ROT,extra=1)])
 def test_invalid_rotation(rotation):
-    with pytest.raises(ValueError): parsed(rotation=rotation)
+    with pytest.raises(ValueError):
+        parsed(rotation=rotation)
 
 def test_holiday_and_escalation_precedence():
     p=parsed(rotation=ROT,holidays={'2026-12-08':[]})
@@ -64,7 +65,8 @@ LEVELS=[dict(after_seconds=180,recipients=[B]),dict(after_seconds=240,recipients
 @pytest.mark.parametrize('changes',[dict(recipient_receipts=False),dict(escalation_levels=[dict(after_seconds=121,recipients=[B])]),dict(escalation_levels=[dict(after_seconds=180,recipients=['no@example.test'])]),dict(escalation_levels=LEVELS+[dict(after_seconds=300,recipients=[B])])])
 def test_invalid_multi_level(changes):
     data=dict(recipient_receipts=True,escalation_levels=LEVELS);data.update(changes)
-    with pytest.raises(ValueError):parsed(**data)
+    with pytest.raises(ValueError):
+        parsed(**data)
 
 @pytest.mark.parametrize('stop',[False,True])
 def test_multi_level_delivery(console,monkeypatch,stop):
@@ -76,7 +78,8 @@ def test_multi_level_delivery(console,monkeypatch,stop):
         recipient=settings['smtp_to'];calls.append(recipient)
         return {recipient:('UNKNOWN',None) if stop and len(calls)==2 else ('ACCEPTED',None)}
     monkeypatch.setattr(mailer,'send_mail_receipts',send)
-    for offset in (1,121,181,241,301):m.alert_lifecycle.process_notifications(now=t+offset)
+    for offset in (1,121,181,241,301):
+        m.alert_lifecycle.process_notifications(now=t+offset)
     assert calls==([A,E] if stop else [A,E,B,A])
     rows=m.db.list_notifications()
     assert [r['kind'] for r in reversed(rows)]==(['ALERT_OPEN','ALERT_ESCALATION'] if stop else ['ALERT_OPEN','ALERT_ESCALATION','ALERT_ESCALATION_2','ALERT_ESCALATION_3'])
@@ -126,7 +129,8 @@ def test_legacy_opening_cannot_be_promoted_to_extra_escalation(console,monkeypat
     config(m,monkeypatch,max_repeats=0,recipient_receipts=True,escalation_levels=LEVELS)
     tracked=[]
     monkeypatch.setattr(mailer,'send_mail_receipts',lambda settings,*a,**kw:tracked.append(settings['smtp_to']) or {settings['smtp_to']:('ACCEPTED',None)})
-    for offset in (121,181,241,301):m.alert_lifecycle.process_notifications(now=t+offset)
+    for offset in (121,181,241,301):
+        m.alert_lifecycle.process_notifications(now=t+offset)
     assert len(legacy)==1 and tracked==[E]
 
 

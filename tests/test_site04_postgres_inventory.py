@@ -52,12 +52,18 @@ def test_exact_previous_contract_upgrade_adds_inventory_guard(monkeypatch, previ
 def test_inventory_guard_catalog_exactness(monkeypatch,fault):
     rows=catalog(contract.CONTRACT,contract.GUARDED_TABLES)
     row=next(r for r in rows if r['table_name']==inv.TABLE)
-    if fault=='missing': rows.remove(row)
-    elif fault=='disabled': row['enabled']='D'
-    elif fault=='wrong_function': row['function_name']='other'
-    elif fault=='v7_body': row['body']=contract.function_body(contract.PREVIOUS_CONTRACT)
-    elif fault=='foreign_schema': row['function_schema']='foreign'
-    elif fault=='extra': rows.append(dict(row,table_name='extra'))
+    if fault=='missing':
+        rows.remove(row)
+    elif fault=='disabled':
+        row['enabled']='D'
+    elif fault=='wrong_function':
+        row['function_name']='other'
+    elif fault=='v7_body':
+        row['body']=contract.function_body(contract.PREVIOUS_CONTRACT)
+    elif fault=='foreign_schema':
+        row['function_schema']='foreign'
+    elif fault=='extra':
+        rows.append(dict(row,table_name='extra'))
     monkeypatch.setattr(contract,'_guards',lambda conn:rows)
     conn=SimpleNamespace(dialect='postgres')
     assert not contract.fence_ready(conn)
@@ -83,8 +89,10 @@ class PgAdapter:
         self.conn=conn; self.now=now; self.isolation=isolation; self.calls=[]
         self.lock=conn.lock
     @property
-    def _transaction_depth(self): return self.conn._transaction_depth
-    def transaction(self): return self.conn.transaction()
+    def _transaction_depth(self):
+        return self.conn._transaction_depth
+    def transaction(self):
+        return self.conn.transaction()
     def execute(self,sql,params=()):
         self.calls.append((sql,params))
         if sql.startswith(('SELECT pg_advisory_xact_lock','SELECT set_config','SET TRANSACTION ISOLATION LEVEL')):
@@ -103,10 +111,12 @@ def test_pg_capture_fence_precedes_capacity_and_body_reads(setup,monkeypatch):
     t=time.time();send(s,cfg,samples(j,positive(proof([V4])),t))
     conn=m.db.conn
     raw=dict(conn.execute('SELECT * FROM site_snmp_history').fetchone())
-    with conn.transaction(): conn.execute(f'DELETE FROM {inv.TABLE}')
+    with conn.transaction():
+        conn.execute(f'DELETE FROM {inv.TABLE}')
     proxy=PgAdapter(conn,t+1)
     monkeypatch.setattr(contract,'fence_ready',lambda c:True)
-    with conn.transaction(): inv.record(proxy,raw,'history')
+    with conn.transaction():
+        inv.record(proxy,raw,'history')
     row,scopes=inv._load(conn,'branch')
     assert row['state']=='available' and scopes[0]['resources'][0]['observed_at']==t
     sql=[x[0] for x in proxy.calls]
@@ -125,7 +135,8 @@ def test_pg_stale_snapshot_mutation_refused(setup,monkeypatch,isolation):
     proxy=PgAdapter(conn,t+31*86400,isolation)
     monkeypatch.setattr(contract,'fence_ready',lambda c:True)
     with pytest.raises(RuntimeError,match='read committed'):
-        with conn.transaction():inv.prune(proxy,0)
+        with conn.transaction():
+            inv.prune(proxy,0)
     assert dict(conn.execute(f'SELECT * FROM {inv.TABLE}').fetchone())==before
     assert not any(inv.TABLE in sql for sql,_ in proxy.calls)
 
@@ -134,10 +145,12 @@ def test_pg_transaction_required_and_unguarded_existing_table_refused(setup,monk
     m,s,cfg,j=start(setup,monkeypatch);t=time.time();send(s,cfg,samples(j,positive(proof([V4])),t))
     conn=m.db.conn; before=dict(conn.execute(f'SELECT * FROM {inv.TABLE}').fetchone());proxy=PgAdapter(conn,t)
     monkeypatch.setattr(contract,'fence_ready',lambda c:False)
-    with pytest.raises(RuntimeError,match='owning transaction'):inv.prune(proxy,0)
+    with pytest.raises(RuntimeError,match='owning transaction'):
+        inv.prune(proxy,0)
     assert proxy.calls==[]
     with pytest.raises(RuntimeError,match='lacks exact V10 guard'):
-        with conn.transaction():inv.prune(proxy,0)
+        with conn.transaction():
+            inv.prune(proxy,0)
     assert dict(conn.execute(f'SELECT * FROM {inv.TABLE}').fetchone())==before
     assert not any(sql.startswith(('DELETE','UPDATE','INSERT')) for sql,_ in proxy.calls)
 
@@ -146,7 +159,8 @@ def test_pg_retention_uses_database_clock_and_rollback(setup,monkeypatch):
     m,s,cfg,j=start(setup,monkeypatch);t=time.time();send(s,cfg,samples(j,positive(proof([V4])),t))
     conn=m.db.conn; before=dict(conn.execute(f'SELECT * FROM {inv.TABLE}').fetchone());proxy=PgAdapter(conn,t+1)
     monkeypatch.setattr(contract,'fence_ready',lambda c:True)
-    with conn.transaction():inv.prune(proxy,t+90*86400)
+    with conn.transaction():
+        inv.prune(proxy,t+90*86400)
     assert dict(conn.execute(f'SELECT * FROM {inv.TABLE}').fetchone())==before
     proxy.now=t+31*86400
     with pytest.raises(RuntimeError,match='fixture rollback'):
@@ -155,7 +169,8 @@ def test_pg_retention_uses_database_clock_and_rollback(setup,monkeypatch):
             assert conn.execute(f'SELECT * FROM {inv.TABLE}').fetchone() is None
             raise RuntimeError('fixture rollback')
     assert dict(conn.execute(f'SELECT * FROM {inv.TABLE}').fetchone())==before
-    with conn.transaction():inv.prune(proxy,t)
+    with conn.transaction():
+        inv.prune(proxy,t)
     assert conn.execute(f'SELECT * FROM {inv.TABLE}').fetchone() is None
 
 

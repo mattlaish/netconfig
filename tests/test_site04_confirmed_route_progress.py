@@ -72,9 +72,12 @@ def test_partial_ack_restart_and_lost_final_reply(setup,monkeypatch,tmp_path):
 def test_ack_without_exact_retained_window_restarts_root(setup,monkeypatch,tmp_path,mode):
     spool,m,s,cfg,j,rows=queued(setup,monkeypatch,tmp_path);key=j['key'];refs=spool.route_confirmation_requests()
     try:
-        if mode=='capacity':monkeypatch.setattr(inv,'MAX_RESOURCES',1)
-        if mode=='disabled':monkeypatch.delenv(inv.FLAG)
-        if mode=='retired':m.vault.set_secret('branch-snmp',snmp_user='changed',snmp_auth_proto='sha256',snmp_auth_pass='changed',snmp_route_contexts=[{'context_name':'ctx-red','vrf_label':'red'}])
+        if mode=='capacity':
+            monkeypatch.setattr(inv,'MAX_RESOURCES',1)
+        if mode=='disabled':
+            monkeypatch.delenv(inv.FLAG)
+        if mode=='retired':
+            m.vault.set_secret('branch-snmp',snmp_user='changed',snmp_auth_proto='sha256',snmp_auth_pass='changed',snmp_route_contexts=[{'context_name':'ctx-red','vrf_label':'red'}])
         if mode=='future_clock':
             t=time.time();monkeypatch.setattr(inv.time,'time',lambda:t-10)
         # Transport receipt can be acknowledged even if the window is not retained.
@@ -82,14 +85,16 @@ def test_ack_without_exact_retained_window_restarts_root(setup,monkeypatch,tmp_p
         if mode in {'evicted','changed_digest','wrong_provenance','superseded'}:
             assert reply['route_confirmations']==refs
             if mode=='evicted':
-                with m.db.conn.transaction():m.db.conn.execute('DELETE FROM site_snmp_history')
+                with m.db.conn.transaction():
+                    m.db.conn.execute('DELETE FROM site_snmp_history')
             elif mode=='changed_digest':
                 refs=copy.deepcopy(refs);refs[0]['sha256']='0'*64
             elif mode=='wrong_provenance':
                 scopes=json.loads(m.db.conn.execute(f'SELECT body FROM {inv.TABLE}').fetchone()['body'])
                 scopes[0]['resources'][0]['observed_sha256']='0'*64
                 body=inv._dump(scopes)
-                with m.db.conn.transaction():m.db.conn.execute(f'UPDATE {inv.TABLE} SET body=?,digest=?',(body,inv._digest(body)))
+                with m.db.conn.transaction():
+                    m.db.conn.execute(f'UPDATE {inv.TABLE} SET body=?,digest=?',(body,inv._digest(body)))
             else:
                 wire(monkeypatch,n=600,start_ticks=10000)
                 other=collect(j); start=refs[0]['seq']+1; ts=time.time()
@@ -111,12 +116,18 @@ def test_request_shape_or_wrong_scope_never_confirms(setup,monkeypatch,tmp_path,
             upload_all(spool,s,cfg,refs);wrong=copy.deepcopy(refs);wrong[0]['key']='0'*64
             assert request(s,cfg,[],wrong)['route_confirmations']==[]
             return
-        if bad=='bool_seq':refs[0]['seq']=True
-        if bad=='bad_digest':refs[0]['sha256']='a'*63
-        if bad=='extra':refs[0]['unexpected']=True
-        if bad=='duplicate':refs*=2
-        if bad=='oversize':refs*=33
-        if bad=='not_list':refs=refs[0]
+        if bad=='bool_seq':
+            refs[0]['seq']=True
+        if bad=='bad_digest':
+            refs[0]['sha256']='a'*63
+        if bad=='extra':
+            refs[0]['unexpected']=True
+        if bad=='duplicate':
+            refs*=2
+        if bad=='oversize':
+            refs*=33
+        if bad=='not_list':
+            refs=refs[0]
         with pytest.raises(ValueError,match='route confirmation'):
             request(s,cfg,spool.batch(),refs)
         assert count(m,'site_snmp_history')==0 and count(m,'site_snmp_pending')==0
@@ -138,7 +149,8 @@ def test_spool_confirmation_rollback_stale_response_and_legacy_cursor(monkeypatc
         with pytest.raises(ValueError,match='Unexpected'):
             spool.acknowledge(refs[0]['seq'],requested=refs,confirmed=wrong)
         spool.conn.execute("CREATE TRIGGER fail_confirm BEFORE INSERT ON state WHEN NEW.key LIKE 'route-confirmed:%' BEGIN SELECT RAISE(ABORT,'fixture'); END");spool.conn.commit()
-        with pytest.raises(sqlite3.IntegrityError):spool.acknowledge(refs[0]['seq'],requested=refs,confirmed=refs)
+        with pytest.raises(sqlite3.IntegrityError):
+            spool.acknowledge(refs[0]['seq'],requested=refs,confirmed=refs)
         assert spool.pending()==n and spool.route_confirmation_requests()==refs and spool.route_cursor(key) is None
         spool.conn.execute('DROP TRIGGER fail_confirm');spool.conn.commit()
         spool.prune_route_cursors({})
@@ -150,10 +162,12 @@ def test_spool_confirmation_rollback_stale_response_and_legacy_cursor(monkeypatc
 def test_old_controller_assignment_is_not_resumed(monkeypatch,tmp_path):
     wire(monkeypatch,n=600);j=job();spool=agent.Spool(tmp_path/'local.db','g');works=[]
     def transport(cfg,method,payload=None):
-        if method=='GET':return dict(generation='g',jobs=[j],last_seq=0,lease_seconds=120,interval=60)
+        if method=='GET':
+            return dict(generation='g',jobs=[j],last_seq=0,lease_seconds=120,interval=60)
         return {'ack':0}
     a=agent.Agent(dict(generation='g'),spool,clock=lambda:0,transport=transport,process_factory=lambda work:works.append(work))
-    try:a.tick();assert not works and not a.jobs
+    try:
+        a.tick();assert not works and not a.jobs
     finally:a.close();spool.close()
 
 
@@ -212,7 +226,8 @@ def test_ledger_managed_identity_survives_rename_and_separates_recreation(setup,
     # No mutation/backfill for a legacy record without a captured identity.
     row=m.db.conn.execute(f'SELECT body FROM {ledger.TABLE} WHERE generation=? AND seq=?',(first['generation'],first['seq'])).fetchone()
     data=json.loads(row['body']);data.pop('managed_identity');body=ledger._dump(data)
-    with m.db.conn.transaction():m.db.conn.execute(f'UPDATE {ledger.TABLE} SET body=?,digest=? WHERE generation=? AND seq=?',(body,ledger._digest(body),first['generation'],first['seq']))
+    with m.db.conn.transaction():
+        m.db.conn.execute(f'UPDATE {ledger.TABLE} SET body=?,digest=? WHERE generation=? AND seq=?',(body,ledger._digest(body),first['generation'],first['seq']))
     legacy=ledger.view(m,'branch')['records'][-1];assert legacy['managed_identity_state']=='unknown_not_captured' and 'managed_identity' not in legacy
     assert m.db.conn.execute(f'SELECT body FROM {ledger.TABLE} WHERE generation=? AND seq=?',(first['generation'],first['seq'])).fetchone()['body']==body
 
@@ -226,7 +241,8 @@ def test_late_lower_sequence_cannot_rewrite_historical_identity(setup,monkeypatc
     # transaction boundary; the transport normally rejects lower seqs.
     raw=dict(site=cfg['site'],generation=cfg['generation'],instance=cfg['instance'],job_key=j['key'],device=j['device'],category='routes',observed_at=t+1,seq=1,status='observed',body=ctrl.encode(positive(proof([V6]))).decode('ascii'))
     monkeypatch.setattr(inv.time,'time',lambda:t+2)
-    with m.db.conn.transaction():ctrl._archive(m.db.conn,raw,'history')
+    with m.db.conn.transaction():
+        ctrl._archive(m.db.conn,raw,'history')
     scope=inv.view(m,'branch')['scopes'][0]
     assert scope['receipt']['seq']==2 and scope['boundary']=='late_or_conflicting_receipt' and scope['resources']==[]
     assert not inv.view(m,'branch',as_of=t)['scopes']
@@ -252,7 +268,8 @@ def test_actual_local_restore_refuses_old_pending_confirmation(tmp_path,monkeypa
     try:
         assert tuple(m.db.conn.execute(f'SELECT body,digest FROM {inv.TABLE}').fetchone())==original
         m.unlock_vault(PW)
-        with pytest.raises(PermissionError):request(Sites(m),cfg,[],refs)
+        with pytest.raises(PermissionError):
+            request(Sites(m),cfg,[],refs)
         assert spool.route_cursor(j['key']) is None and spool.route_waiting(j['key'])
         assert not inv.view(m,'branch')['scopes']
     finally:m.close();spool.close()
@@ -262,13 +279,18 @@ def test_pending_waits_for_exact_reply_in_agent_tick(monkeypatch,tmp_path):
     wire(monkeypatch,n=600);j=job();rows=collect(j);key=j['key'];spool=agent.Spool(tmp_path/'local.db','g')
     spool.append_snapshot(key,rows,time.time(),resume=True);refs=spool.route_confirmation_requests();now=[0.0];works=[];accepted=[False]
     class Worker:
-        def stop(self):pass
-        def done(self):return False
-    def factory(work):works.append(work);return Worker()
+        def stop(self):
+            pass
+        def done(self):
+            return False
+    def factory(work):
+        works.append(work);return Worker()
     def transport(cfg,method,payload=None):
-        if method=='GET':return dict(generation='g',jobs=[j],last_seq=refs[0]['seq'],lease_seconds=120,interval=60,route_resume_confirmation=1)
+        if method=='GET':
+            return dict(generation='g',jobs=[j],last_seq=refs[0]['seq'],lease_seconds=120,interval=60,route_resume_confirmation=1)
         assert payload['route_confirmations']==refs and payload['samples']==[]
-        if not accepted[0]:raise OSError('lost reply fixture')
+        if not accepted[0]:
+            raise OSError('lost reply fixture')
         return {'ack':refs[0]['seq'],'route_confirmations':refs}
     a=agent.Agent(dict(generation='g'),spool,clock=lambda:now[0],transport=transport,process_factory=factory)
     try:

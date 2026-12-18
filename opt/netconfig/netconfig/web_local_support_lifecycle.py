@@ -84,7 +84,8 @@ def page(handler, sess, form):
             n=row['revision'];body+=f'<p>Revision {n} · {_e(row["operation"])} · {_e(row["actor"])} · {_e(row["saved_at"])} · Restored from {_e(row["restored_from"] or "—")}</p>'
             body+=_form(csrf,view=n)+'<button name="action" value="catalog_view">View historical revision and differences</button></form>'
         if view is not None:
-            if not 1<=view<=current: raise ValueError('Historical revision unavailable.')
+            if not 1<=view<=current:
+                raise ValueError('Historical revision unavailable.')
             old=history[view-1]['state'];body+=f'<h3>Historical revision {view} compared with current {current}</h3>'
             for key in ('products','references'):
                 diff='\n'.join(unified_diff(old[key].splitlines(),state[key].splitlines(),fromfile='historical',tofile='current',lineterm=''))

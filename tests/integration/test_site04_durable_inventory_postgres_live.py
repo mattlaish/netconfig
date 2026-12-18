@@ -78,7 +78,8 @@ def send(service,cfg,j,rows,ts,seq):
     return service.ingest(cfg['site'],cfg['token'],cfg['instance'],payload)
 
 
-def count(conn,table): return conn.execute('SELECT COUNT(*) AS n FROM '+table).fetchone()['n']
+def count(conn,table):
+    return conn.execute('SELECT COUNT(*) AS n FROM '+table).fetchone()['n']
 
 
 def test_native_capture_archive_eviction_atomic_retry_and_server_clock(primary,monkeypatch):
@@ -129,7 +130,8 @@ def test_native_guard_refuses_v7_unset_and_tampered_guard(primary,isolated_schem
             for sql in statements:
                 with pytest.raises(Exception,match='incompatible writer') as failure:
                     with other.transaction():
-                        if version: other.execute('SELECT set_config(?,?,true)',(contract.SETTING,version))
+                        if version:
+                            other.execute('SELECT set_config(?,?,true)',(contract.SETTING,version))
                         other.execute(sql)
                 assert getattr(failure.value,'sqlstate',None)=='55000'
         assert count(conn,inv.TABLE)==0

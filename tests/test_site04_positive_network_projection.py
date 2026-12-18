@@ -51,7 +51,8 @@ def ip_wire(monkeypatch, entries, *, legacy=False):
         tail='.'.join(parts+[str(x) for x in ip.packed])
         wrong=ipaddress.ip_address('192.0.2.99').packed if not valid else ip.packed
         columns={2:mac,3:wrong} if legacy else {2:1 if ip.version==4 else 2,3:wrong,4:mac,6:3,7:1}
-        for c,v in columns.items(): values.append(((LEGACYIP if legacy else IPBASE)+str(c)+'.'+tail,v))
+        for c,v in columns.items():
+            values.append(((LEGACYIP if legacy else IPBASE)+str(c)+'.'+tail,v))
     getnext(monkeypatch,values)
 
 
@@ -83,17 +84,21 @@ def links_wire(monkeypatch, category, entries):
         if category=='lldp':
             idx=f'.0.{port}.1'
             remote.append((topology.LLDP_COLUMNS['port_id']+idx,'Gi1'))
-            if valid:remote.append((topology.LLDP_COLUMNS['sys_name']+idx,name))
+            if valid:
+                remote.append((topology.LLDP_COLUMNS['sys_name']+idx,name))
         else:
             idx=f'.{port}.1'
             remote.append((base+'.7'+idx,'Gi1'))
-            if valid:remote.append((base+'.6'+idx,name))
+            if valid:
+                remote.append((base+'.6'+idx,name))
     monkeypatch.setattr(snmp,'walk_subtree',lambda h,r,**k:remote if r==base else [])
 
 
 def observations(m,category):
-    if category=='ip_neighbors':return m.db.get_ip_neighbors('sw')
-    if category=='vlan_fdb':return m.db.get_vlan_fdb('sw')
+    if category=='ip_neighbors':
+        return m.db.get_ip_neighbors('sw')
+    if category=='vlan_fdb':
+        return m.db.get_vlan_fdb('sw')
     return [r for r in m.db.get_neighbors('sw') if r['protocol']==category]
 
 
@@ -121,18 +126,23 @@ def test_project_valid_siblings_and_retain_unknown(setup,monkeypatch,category,hi
     fixture(monkeypatch,category,partial=True,hidden=hidden)
     next_result=site.collect(j)
     assert next_result[0]['status']=='observed' and next_result[0]['positive_only'] is True,next_result
-    if not hidden:assert q.decode(next_result[0]['detail'])['reason']=='missing_identity',next_result
+    if not hidden:
+        assert q.decode(next_result[0]['detail'])['reason']=='missing_identity',next_result
     assert send(s,cfg,samples(j,next_result,t+2,2))=={'ack':2}
     after=observations(m,category);assert len(after)==2
     old=[r for r in after if r['ts']==t];assert len(old)==1 and old[0] in before
     current=controller.current_topology_rows(m,after,category)
     assert len(current)==1 and current[0]['ts']==t+2
-    if category=='ip_neighbors':assert len(m.current_arp('sw'))==1 and len(m.db.get_arp('sw'))==2
-    if category=='vlan_fdb':assert len(m.mac_endpoint_context('sw')[0])==1 and len(m.db.get_mac_table('sw'))==2
-    if category in ('lldp','cdp'):assert len(m.topology('sw'))==1
+    if category=='ip_neighbors':
+        assert len(m.current_arp('sw'))==1 and len(m.db.get_arp('sw'))==2
+    if category=='vlan_fdb':
+        assert len(m.mac_endpoint_context('sw')[0])==1 and len(m.db.get_mac_table('sw'))==2
+    if category in ('lldp','cdp'):
+        assert len(m.topology('sw'))==1
     d=controller.topology_history_detail(m,'branch',cfg['generation'],2)
     assert d['coverage_scope']=='positive_resources_only'
-    if not hidden:assert d['resource_coverage']['entries']
+    if not hidden:
+        assert d['resource_coverage']['entries']
     obs=next(n['observations'][category] for n in historical_topology.graph(m,'branch',t+3)['nodes'] if n['device']=='sw')
     assert obs['state']=='observed' and obs['count']==1 and obs['count_scope']=='returned_validated_resources'
     if category in ('lldp','cdp'):
@@ -150,13 +160,17 @@ def test_explicit_mode_and_failed_diagnostics(setup,monkeypatch,category):
     m,s,cfg,jobs,t=configure(setup,monkeypatch);j=jobs[category]
     fixture(monkeypatch,category)
     r=site.collect(j); assert r[0]['status']=='observed',r
-    with pytest.raises(ValueError):site.validate_result(job(category),r)
+    with pytest.raises(ValueError):
+        site.validate_result(job(category),r)
     bad=copy.deepcopy(r);del bad[0]['positive_only']
-    with pytest.raises(ValueError):site.validate_result(j,bad)
+    with pytest.raises(ValueError):
+        site.validate_result(j,bad)
     bad=copy.deepcopy(r);bad[0]['positive_only']=1
-    with pytest.raises(ValueError):site.validate_result(j,bad)
+    with pytest.raises(ValueError):
+        site.validate_result(j,bad)
     bad=copy.deepcopy(r);bad[0]['detail']=q.encode_tables('partial_coverage',{k:'timeout' for k in q.TABLES[category]})
-    with pytest.raises(ValueError):site.validate_result(j,bad)
+    with pytest.raises(ValueError):
+        site.validate_result(j,bad)
     assert send(s,cfg,samples(j,r,t,1))=={'ack':1}
     before=observations(m,category)
     if category in ('lldp','cdp'):
@@ -170,8 +184,10 @@ def test_explicit_mode_and_failed_diagnostics(setup,monkeypatch,category):
 
 def test_route_and_identity_modes_not_granted():
     for category in ('interfaces','identity','routes','route_neighbors','vendor','system'):
-        with pytest.raises(ValueError):site.validate_job(job(category,positive_network_resources=True))
-    with pytest.raises(ValueError):site.validate_job(job('ip_neighbors',positive_network_resources=False))
+        with pytest.raises(ValueError):
+            site.validate_job(job(category,positive_network_resources=True))
+    with pytest.raises(ValueError):
+        site.validate_job(job('ip_neighbors',positive_network_resources=False))
 
 
 @pytest.mark.parametrize('legacy',[False,True])
@@ -238,7 +254,8 @@ def test_lossy_mirror_never_collapses_scopes(setup,monkeypatch,category,one,othe
 
 @pytest.mark.parametrize('category,rows',[('ip_neighbors',[iprow(),iprow(mac='02:00:00:00:00:02')]),('vlan_fdb',[fdbrow(),fdbrow(port='2')])])
 def test_contradictory_simultaneous_identity_rejected(category,rows):
-    with pytest.raises(ValueError):site.validate_result(job(category,positive_network_resources=True),positive(category,rows))
+    with pytest.raises(ValueError):
+        site.validate_result(job(category,positive_network_resources=True),positive(category,rows))
 
 
 @pytest.mark.parametrize('category,one,legacy',[('ip_neighbors',iprow(),iprow(source='ipNetToMediaTable')),('vlan_fdb',fdbrow(),fdbrow(fid='',source='BRIDGE-MIB'))])
@@ -256,7 +273,8 @@ def test_gap_cannot_contradict_admitted_resource(monkeypatch):
     j=job('ip_neighbors',positive_network_resources=True)
     r=positive('ip_neighbors',[iprow()])
     r[0]['detail']=q.encode_resources('missing_identity',{'ip_net_to_physical':'invalid_or_incomplete','ip_net_to_media':'not_collected'},[['ip_net_to_physical','1.1.4.192.0.2.10','missing_identity']],False)
-    with pytest.raises(ValueError):site.validate_result(j,r)
+    with pytest.raises(ValueError):
+        site.validate_result(j,r)
 
 
 def test_capacity_rejects_without_eviction(setup,monkeypatch):
@@ -273,10 +291,13 @@ def test_atomic_rollback_and_retry(setup,monkeypatch):
     m,s,cfg,jobs,t=configure(setup,monkeypatch);j=jobs['vlan_fdb']
     assert send(s,cfg,samples(j,positive('vlan_fdb',[fdbrow()]),t,1))=={'ack':1}
     before=m.db.get_vlan_fdb('sw');original=m.db.set_mac_table
-    def fail(*a,**kw):raise RuntimeError('fixture projection fault')
+    def fail(*a,**kw):
+        raise RuntimeError('fixture projection fault')
     monkeypatch.setattr(m.db,'set_mac_table',fail)
-    try:send(s,cfg,samples(j,positive('vlan_fdb',[fdbrow(port='2')]),t+2,2))
-    except RuntimeError:pass
+    try:
+        send(s,cfg,samples(j,positive('vlan_fdb',[fdbrow(port='2')]),t+2,2))
+    except RuntimeError:
+        pass
     assert m.db.get_vlan_fdb('sw')==before
     assert m.db.conn.execute('SELECT COUNT(*) AS n FROM site_snmp_pending WHERE seq=2').fetchone()['n']==1
     monkeypatch.setattr(m.db,'set_mac_table',original)
@@ -314,7 +335,8 @@ def test_epoch_change_fences_old_positive_network(setup,monkeypatch):
 def test_normalized_positive_result_requires_table_report():
     for category,rows in [('ip_neighbors',[iprow()]),('vlan_fdb',[fdbrow()])]:
         r=positive(category,rows);r[0]['detail']=''
-        with pytest.raises(ValueError):site.validate_result(job(category,positive_network_resources=True),r)
+        with pytest.raises(ValueError):
+            site.validate_result(job(category,positive_network_resources=True),r)
 
 
 def test_zero_bridge_port_never_infers_forwarding_path(setup,monkeypatch):

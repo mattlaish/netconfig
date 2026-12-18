@@ -119,7 +119,8 @@ def test_http_policy_preview_apply_and_replay(console):
 
 @pytest.mark.parametrize('scope',['example.com','192.0.2.1/28','192.0.2.0/24','::1','127.0.0.1','224.0.0.1','169.254.1.1','0.0.0.0'])
 def test_scope_rejects_unsupported_addresses(scope):
-    with pytest.raises(ValueError):discovery.plan([scope],[])
+    with pytest.raises(ValueError):
+        discovery.plan([scope],[])
 
 
 def test_scope_dedup_exclusions():
@@ -147,14 +148,16 @@ def test_scan_review_no_automatic_enrollment(console,monkeypatch):
     assert len(m.inv.all())==1
     discovery.review(m,ident,'tester')
     assert discovery.runs(m)[0]['state']=='REVIEWED'
-    with pytest.raises(ValueError):discovery.review(m,ident,'tester')
+    with pytest.raises(ValueError):
+        discovery.review(m,ident,'tester')
 
 
 def test_interrupted_probe_keeps_completed_evidence(console,monkeypatch):
     m,seen=discovery_setup(console,monkeypatch)
     original=icmp.check
     def check(host,**kw):
-        if seen:raise RuntimeError('fixture fault')
+        if seen:
+            raise RuntimeError('fixture fault')
         return original(host,**kw)
     monkeypatch.setattr(icmp,'check',check)
     discovery.scan(m,discovery.plan(['192.0.2.0/30'],[]),'tester')
@@ -179,9 +182,11 @@ def test_http_discovery_preview_passive_role_csrf_and_one_use(console,monkeypatc
 def test_discovery_requires_feature_and_exact_plan(console,monkeypatch):
     m,seen=discovery_setup(console,monkeypatch);p=discovery.plan(['192.0.2.1'],[])
     p['hosts']=['192.0.2.2']
-    with pytest.raises(ValueError,match='changed'):discovery.scan(m,p,'tester')
+    with pytest.raises(ValueError,match='changed'):
+        discovery.scan(m,p,'tester')
     m.settings['optional_icmp_checks']=False
-    with pytest.raises(ValueError,match='off'):discovery.scan(m,discovery.plan(['192.0.2.1'],[]),'tester')
+    with pytest.raises(ValueError,match='off'):
+        discovery.scan(m,discovery.plan(['192.0.2.1'],[]),'tester')
     assert not seen
 
 
@@ -192,10 +197,12 @@ def test_template_duplicate_identity_and_atomic_rollback(console,monkeypatch):
     p=s.preview('web','name,host\na,192.0.2.1\nb,192.0.2.2')
     orig=console.m.inv.upsert
     def upsert(**kw):
-        if kw['name']=='b':raise RuntimeError('injected')
+        if kw['name']=='b':
+            raise RuntimeError('injected')
         return orig(**kw)
     monkeypatch.setattr(console.m.inv,'upsert',upsert)
-    with pytest.raises(ValueError,match='no reviewed'):s.apply(p,'tester')
+    with pytest.raises(ValueError,match='no reviewed'):
+        s.apply(p,'tester')
     assert not console.m.inv.get('a') and not console.m.inv.get('b')
 
 
@@ -203,13 +210,16 @@ def test_reviewed_discovery_template_binding_and_stale_refusal(console,monkeypat
     m,seen=discovery_setup(console,monkeypatch);s=template_setup(console)
     ident=discovery.scan(m,discovery.plan(['192.0.2.2'],[]),'tester')
     p=s.preview('web','name,host\nnew,192.0.2.2')
-    with pytest.raises(ValueError,match='Review'):discovery.validate_template_rows(m,ident,p['rows'])
+    with pytest.raises(ValueError,match='Review'):
+        discovery.validate_template_rows(m,ident,p['rows'])
     discovery.review(m,ident,'tester')
     discovery.validate_template_rows(m,ident,p['rows']);p['discovery_run_id']=ident
     wrong=s.preview('web','name,host\nwrong,192.0.2.3')
-    with pytest.raises(ValueError,match='unreviewed'):discovery.validate_template_rows(m,ident,wrong['rows'])
+    with pytest.raises(ValueError,match='unreviewed'):
+        discovery.validate_template_rows(m,ident,wrong['rows'])
     m.settings['optional_icmp_checks']=False
-    with pytest.raises(ValueError,match='off'):s.apply(p,'tester')
+    with pytest.raises(ValueError,match='off'):
+        s.apply(p,'tester')
     m.settings['optional_icmp_checks']=True
     assert s.apply(p,'tester')['saved']==['new']
 
@@ -234,4 +244,5 @@ def test_conflicting_arp_witnesses_refuse_candidate(console,monkeypatch):
     assert r['hints']['conflict'] and len(r['hints']['arp'])==2
     discovery.review(m,ident,'tester')
     p=s.preview('web','name,host\nnew,192.0.2.2')
-    with pytest.raises(ValueError,match='conflicting'):discovery.validate_template_rows(m,ident,p['rows'])
+    with pytest.raises(ValueError,match='conflicting'):
+        discovery.validate_template_rows(m,ident,p['rows'])

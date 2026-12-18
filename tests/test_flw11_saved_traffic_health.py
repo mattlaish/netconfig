@@ -57,23 +57,28 @@ def test_missing_zero_partial_and_device_wide_health(local):
 
 @pytest.mark.parametrize('hour',['2026-12-13T11:01','2026-12-13T12:00','2026-12-06T11:00','2026-02-30T11:00','2026-12-13T11:00Z',''])
 def test_invalid_hour(local,hour):
-    with pytest.raises(review.ReviewError):review.compare(local,'a','1',hour,now=NOW)
+    with pytest.raises(review.ReviewError):
+        review.compare(local,'a','1',hour,now=NOW)
 
 
 @pytest.mark.parametrize('idx',['0','01','-1','1 OR 1=1','2147483648',''])
 def test_invalid_ifindex(local,idx):
-    with pytest.raises(review.ReviewError):review.compare(local,'a',idx,HOUR,now=NOW)
+    with pytest.raises(review.ReviewError):
+        review.compare(local,'a',idx,HOUR,now=NOW)
 
 
 def test_projection_and_read_only_snapshot(local):
     c=local.db.conn;rate(c);health(c);c.commit();before=tuple(c._c.iterdump())
     allowed={'devices':{'name'},'interface_samples':{'device','ifindex','ts','in_bps','out_bps'},'monitor_results':{'device','ts','kind','status'}}
     def authorizer(action,table,col,*args):
-        if action==sqlite3.SQLITE_READ and col not in allowed.get(table,set()):return sqlite3.SQLITE_DENY
-        if action in (sqlite3.SQLITE_INSERT,sqlite3.SQLITE_UPDATE,sqlite3.SQLITE_DELETE):return sqlite3.SQLITE_DENY
+        if action==sqlite3.SQLITE_READ and col not in allowed.get(table,set()):
+            return sqlite3.SQLITE_DENY
+        if action in (sqlite3.SQLITE_INSERT,sqlite3.SQLITE_UPDATE,sqlite3.SQLITE_DELETE):
+            return sqlite3.SQLITE_DENY
         return sqlite3.SQLITE_OK
     c._c.set_authorizer(authorizer)
-    try:assert review.compare(local,'a','1',HOUR,now=NOW)[0]['health_count']==1
+    try:
+        assert review.compare(local,'a','1',HOUR,now=NOW)[0]['health_count']==1
     finally:c._c.set_authorizer(None)
     assert tuple(c._c.iterdump())==before
 
@@ -82,7 +87,8 @@ def test_projection_and_read_only_snapshot(local):
 def test_cap_refuses_incomplete(local,monkeypatch,stream):
     monkeypatch.setattr(review,'_LIMIT',2)
     c=local.db.conn
-    for i in range(3):(rate if stream=='rate' else health)(c,START+i)
+    for i in range(3):
+        (rate if stream=='rate' else health)(c,START+i)
     c.commit()
     body=review.render(SimpleNamespace(manager=local),'a',{'ifindex':['1'],'hour':[HOUR]},now=NOW)
     assert 'limit exceeded' in body and '<th>Peak in bps' not in body
@@ -101,12 +107,15 @@ def test_form_and_escaping(local):
 
 
 def test_deleted_device_and_backend_refusal(local):
-    with pytest.raises(review.ReviewError,match='no longer exists'):review.compare(local,'missing','1',HOUR,now=NOW)
-    with pytest.raises(review.ReviewError,match='SQLite'):review.compare(SimpleNamespace(db=SimpleNamespace(dialect='postgres')),'a','1',HOUR,now=NOW)
+    with pytest.raises(review.ReviewError,match='no longer exists'):
+        review.compare(local,'missing','1',HOUR,now=NOW)
+    with pytest.raises(review.ReviewError,match='SQLite'):
+        review.compare(SimpleNamespace(db=SimpleNamespace(dialect='postgres')),'a','1',HOUR,now=NOW)
 
 
 def test_internal_read_error_sanitized(local,monkeypatch):
-    def broken(*args,**kwargs):raise ValueError('private database error')
+    def broken(*args,**kwargs):
+        raise ValueError('private database error')
     monkeypatch.setattr(review,'compare',broken)
     body=review.render(SimpleNamespace(manager=local),'a',{'ifindex':['1'],'hour':[HOUR]},now=NOW)
     assert 'comparison unavailable' in body and 'private database error' not in body

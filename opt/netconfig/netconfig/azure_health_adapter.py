@@ -65,7 +65,8 @@ def vault_profile(host,expected):
     raw=os.environ.get("NETCONFIG_AZURE_HEALTH_VAULT_BINDINGS", "{}")
     ident=identity(expected)
     try:
-        if len(raw)>32768: raise ValueError
+        if len(raw)>32768:
+            raise ValueError
         bindings=json.loads(raw,object_pairs_hook=_unique)
         if not isinstance(bindings,dict) or len(bindings)>64 or any(not identity(v) or identity(v)[0]!=k for k,v in bindings.items()):
             raise ValueError
@@ -75,7 +76,8 @@ def vault_profile(host,expected):
             raise ValueError
         from .cloud_read_adapter import binding
         profile=ident[0]+"@azure-health@"+ident[1]+"@"+ident[2]
-        if not binding(host,profile): raise ValueError
+        if not binding(host,profile):
+            raise ValueError
         return profile
     except (ValueError,TypeError,RecursionError):
         raise ValueError("Legacy Azure Vault binding unavailable.") from None
@@ -110,7 +112,8 @@ def observation_context(manager,dev,target,*,epoch=None):
     expected=configured(dev).get((KIND,target))
     try:
         profile=vault_profile(dev['host'],expected)
-        if not profile: return base
+        if not profile:
+            return base
         if epoch is None:
             from .cloud_read_adapter import credential
             _,epoch=credential(manager,dev['host'],profile)
@@ -181,7 +184,8 @@ def collect(job):
         if profile:
             from .cloud_read_adapter import ENV, _credential_value, _microsoft_token, identity as cloud_identity
             raw=os.environ.pop(ENV,'')
-            if len(raw)>16384: return unknown(target,"AUTH_FAILED")
+            if len(raw)>16384:
+                return unknown(target,"AUTH_FAILED")
             try:
                 material=json.loads(raw,object_pairs_hook=_unique)
                 if not isinstance(material,dict) or set(material)!={'profile','credential','epoch'} or material['profile']!=profile or not isinstance(material['epoch'],str) or not re.fullmatch(r'[0-9a-f]{64}',material['epoch']):
@@ -193,7 +197,8 @@ def collect(job):
             epoch=material['epoch']
         else:
             token=_credential(job.get("host"),job["expected"])
-        if token is None: return unknown(target,"AUTH_FAILED")
+        if token is None:
+            return unknown(target,"AUTH_FAILED")
         start=time.monotonic()
         conn=http.client.HTTPSConnection(HOST,443,timeout=3,context=ssl.create_default_context())
         conn.request("GET",ident[1]+SUFFIX+"?api-version="+API_VERSION,headers={"Accept":"application/json","Authorization":"Bearer "+token})
@@ -202,7 +207,8 @@ def collect(job):
             row=unknown(target,http_reason(response.status))
             if response.status==429:
                 delay=retry_after_seconds(response.getheader('Retry-After',''),time.time())
-                if delay is not None: row['retry_after_seconds']=delay
+                if delay is not None:
+                    row['retry_after_seconds']=delay
             return row
         body=response.read(MAX_BODY+1)
         elapsed=(time.monotonic()-start)*1000
@@ -219,7 +225,8 @@ def collect(job):
         if time.time()-stamp>600:
             return unknown(target,"SAMPLE_STALE")
         evidence={"resource_state":state,"provider_reported_ts":stamp}
-        if epoch is not None: evidence['epoch']=epoch
+        if epoch is not None:
+            evidence['epoch']=epoch
         row={"kind":KIND,"target":target,"status":STATES[state],"value":round(elapsed,3),"detail":json.dumps(evidence,sort_keys=True,separators=(",",":"),allow_nan=False)}
         validate(row,job["expected"])
         return row
@@ -231,8 +238,10 @@ def collect(job):
         return row
     finally:
         if conn is not None:
-            try: conn.close()
-            except OSError: pass
+            try:
+                conn.close()
+            except OSError:
+                pass
 
 def require_current_scope(manager,dev,result,*,now=None):
     """Current API observation may not close a hold using an old provider report."""
@@ -271,10 +280,14 @@ def reserve(manager,job,*,scheduled=False,enqueue_manual=False):
     material=revision=None
     with conn.lock, ExitStack() as stack:
         if profile:
-            if not manager.vault.exists(): raise ValueError('Azure Vault unavailable')
-            if not manager.vault_ready(): raise VaultWait('Azure Vault locked; no check executed',time.time()+15)
-            try: stack.enter_context(manager.vault.guard())
-            except (RuntimeError,OSError): raise VaultWait('Azure Vault unavailable; no check executed',time.time()+15) from None
+            if not manager.vault.exists():
+                raise ValueError('Azure Vault unavailable')
+            if not manager.vault_ready():
+                raise VaultWait('Azure Vault locked; no check executed',time.time()+15)
+            try:
+                stack.enter_context(manager.vault.guard())
+            except (RuntimeError,OSError):
+                raise VaultWait('Azure Vault unavailable; no check executed',time.time()+15) from None
         stack.enter_context(write_transaction(conn))
         dev=manager.inv.get(job['device'])
         if (not dev or not dev['enabled'] or dev['host']!=job['host'] or job['kind']!=KIND
@@ -282,7 +295,8 @@ def reserve(manager,job,*,scheduled=False,enqueue_manual=False):
                 or job['device'] in assigned_devices(manager) or active(manager,job['device'],key=job['key'])
                 or not any(all(job.get(k)==v for k,v in saved.items()) for saved in jobs_for(dev)) or not admitted(job['host'],job['expected'])):
             raise ValueError('Azure Health job no longer admitted')
-        if profile!=vault_profile(job['host'],job['expected']): raise ValueError('Azure binding changed')
+        if profile!=vault_profile(job['host'],job['expected']):
+            raise ValueError('Azure binding changed')
         now=time.time(); job_id=waiter_identity(job,dev)
         own=conn.execute('SELECT seq,manual_requested,credential_revision,expires_ts,buckets FROM cloud_budget_waiters WHERE job_id=?',(job_id,)).fetchone()
         if job.get('manual_intent') and (job['manual_intent']!=job_id or not own or not own['manual_requested'] or own['seq']!=job.get('manual_seq') or own['expires_ts']<=now):
@@ -299,7 +313,8 @@ def reserve(manager,job,*,scheduled=False,enqueue_manual=False):
             blocked=ManualIntentGone('Queued Azure credential authority changed')
         else:
             blocked=reserve_ordered(conn,keys,now,job,dev,scheduled=scheduled,enqueue_manual=enqueue_manual,credential_revision=revision)
-    if blocked is not None: raise blocked
+    if blocked is not None:
+        raise blocked
     return material
 
 def manual(manager,dev):

@@ -16,15 +16,18 @@ def configure(setup, monkeypatch, enable=True):
     m.inv.upsert(name='sw',snmp_version='v3',snmp_ref='branch-snmp')
     for k in ('NETCONFIG_SITE04_POSITIVE_NETWORK_RESOURCES','NETCONFIG_SITE04_ADJACENCY_LIFECYCLE','NETCONFIG_SITE04_POSITIVE_VENDOR_IDENTITY','NETCONFIG_SITE04_ENTITY_LIFECYCLE'):
         monkeypatch.setenv(k,'1')
-    if enable: monkeypatch.setenv(dc.FLAG,'1')
+    if enable:
+        monkeypatch.setenv(dc.FLAG,'1')
     else: monkeypatch.delenv(dc.FLAG,raising=False)
     jobs=assignment(s,cfg,allow_adjacency_lifecycle=True,allow_entity_lifecycle=True)
     return m,s,cfg,jobs
 
 
-def view(m): return inv.view(m,'branch',component_view=True)
+def view(m):
+    return inv.view(m,'branch',component_view=True)
 
-def scope(m,cat): return next(s for s in view(m)['scopes'] if s['category']==cat)
+def scope(m,cat):
+    return next(s for s in view(m)['scopes'] if s['category']==cat)
 
 def emit(s,cfg,j,r,seq=1,ts=None):
     return send(s,cfg,samples(j,[r],time.time() if ts is None else ts,seq))
@@ -122,9 +125,11 @@ def test_capacity_freezes_checkpoint_not_canonical(setup,monkeypatch):
 
 def test_transaction_rollback_and_retry(setup,monkeypatch):
     m,s,cfg,j=configure(setup,monkeypatch);real=inv._save
-    def fail(*a,**kw): real(*a,**kw);raise RuntimeError('fixture rollback')
+    def fail(*a,**kw):
+        real(*a,**kw);raise RuntimeError('fixture rollback')
     monkeypatch.setattr(inv,'_save',fail)
-    with pytest.raises(RuntimeError):emit(s,cfg,j['lldp'],adj_report('lldp'))
+    with pytest.raises(RuntimeError):
+        emit(s,cfg,j['lldp'],adj_report('lldp'))
     assert count(m,inv.TABLE)==0 and count(m,'site_snmp_history')==0 and count(m,'site_snmp_pending')==1
     monkeypatch.setattr(inv,'_save',real);ctrl.project(m,'branch')
     assert view(m)['count']==1 and count(m,'site_snmp_pending')==0
@@ -139,7 +144,8 @@ def test_current_job_rotation_hides_prior(setup,monkeypatch):
 def test_postgres_disabled(monkeypatch):
     # Opt-in alone without category flags or exact V9 guard is insufficient.
     monkeypatch.setenv(dc.FLAG,'1')
-    class PG: dialect='postgres'
+    class PG:
+        dialect='postgres'
     assert all(not dc.enabled(PG(),c) for c in dc.CATEGORIES)
 
 @pytest.mark.parametrize('cat',['lldp','cdp'])
@@ -200,7 +206,8 @@ def test_reopen_and_restore(tmp_path,monkeypatch):
         assert all(r['observed_at']==t for r in scope(m,'identity')['resources']) and count(m,'site_snmp_history')==0
     finally:m.close()
     assert restore(home,snap)['collector_repair_required'];m=manager(home)
-    try:assert view(m)['state']=='outside_pairing'
+    try:
+        assert view(m)['state']=='outside_pairing'
     finally:m.close()
 
 
@@ -253,7 +260,8 @@ def test_expiration_independent_of_newer_scope_receipt(setup,monkeypatch,cat):
 
 def test_corrupt_shared_checkpoint_refuses_without_backfill(setup,monkeypatch):
     m,s,cfg,j=configure(setup,monkeypatch);emit(s,cfg,j['identity'],ent_report())
-    with ctrl.write_transaction(m.db.conn):m.db.conn.execute(f"UPDATE {inv.TABLE} SET body='[]'")
+    with ctrl.write_transaction(m.db.conn):
+        m.db.conn.execute(f"UPDATE {inv.TABLE} SET body='[]'")
     assert view(m)['state']=='invalid_checkpoint'
     emit(s,cfg,j['identity'],ent_report(up=120),2)
     assert view(m)['state']=='invalid_checkpoint' and count(m,'site_snmp_history')==2

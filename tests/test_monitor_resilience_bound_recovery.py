@@ -37,13 +37,16 @@ def test_bound_service_saturation_preserves_current_alerts_and_refuses_stale(m,m
         monitor.persist_results(m,dev,[row]);rows.append(row)
         assert row['sample_token'].startswith(p.BOUND_PREFIX) and row['sample_disposition']=='saved'
         assert service_channels.current(m,'app','service.port_state','tcp/25')['state']==('up' if state=='open' else 'down')
-        if state=='closed':assert any(a['state']=='OPEN' for a in m.alert_lifecycle.list())
+        if state=='closed':
+            assert any(a['state']=='OPEN' for a in m.alert_lifecycle.list())
     assert all(a['state']=='RESOLVED' for a in m.alert_lifecycle.list())
     assert count(m,'monitor_skipped_receipts')==1 and count(m,'monitor_results')==0
     assert m.db.conn.execute('SELECT omitted FROM monitor_receipt_overflow').fetchone()[0]==3
     assert monitor.persist_results(m,dev,[copy.deepcopy(rows[-1])])==[]
-    with pytest.raises(ValueError,match='Older'):monitor.persist_results(m,dev,[copy.deepcopy(rows[0])])
-    with pytest.raises(ValueError,match='Conflicting'):monitor.persist_results(m,dev,[dict(rows[0],observed_at=time.time())])
+    with pytest.raises(ValueError,match='Older'):
+        monitor.persist_results(m,dev,[copy.deepcopy(rows[0])])
+    with pytest.raises(ValueError,match='Conflicting'):
+        monitor.persist_results(m,dev,[dict(rows[0],observed_at=time.time())])
     assert m.db.conn.execute('SELECT omitted FROM monitor_receipt_overflow').fetchone()[0]==3
     assert m.db.conn.execute('SELECT sample_id FROM monitor_skipped_receipts').fetchone()[0]=='old-receipt'
 
@@ -61,8 +64,10 @@ def test_bound_ping_saturation(m,monkeypatch):
         assert m.ping.current('router')['state']==('up' if code==0 else 'down')
     assert count(m,'monitor_skipped_receipts')==1
     assert p.persist_ping(m,dev,job,copy.deepcopy(rows[-1]))==[]
-    with pytest.raises(ValueError,match='Older'):p.persist_ping(m,dev,job,copy.deepcopy(rows[0]))
-    with pytest.raises(ValueError,match='Conflicting'):p.persist_ping(m,dev,job,dict(rows[0],observed_at=time.time()))
+    with pytest.raises(ValueError,match='Older'):
+        p.persist_ping(m,dev,job,copy.deepcopy(rows[0]))
+    with pytest.raises(ValueError,match='Conflicting'):
+        p.persist_ping(m,dev,job,dict(rows[0],observed_at=time.time()))
 
 
 def snapshots(m,dev,stamp=None):
@@ -75,19 +80,23 @@ def snapshots(m,dev,stamp=None):
 def test_bound_raw_categories_at_cap(m,monkeypatch):
     fill_receipts(m,monkeypatch);_device(m,'sw','192.0.2.1',snmp_version='v2c');dev=m.inv.get('sw')
     old=snapshots(m,dev,time.time()-10);new=snapshots(m,dev,time.time()-1)
-    for batch in (old,new):p.persist_complete_snmp_cycle(m,dev,batch,lambda:None)
+    for batch in (old,new):
+        p.persist_complete_snmp_cycle(m,dev,batch,lambda:None)
     assert count(m,'monitor_skipped_receipts')==1
     assert m.db.conn.execute('SELECT omitted FROM monitor_receipt_overflow').fetchone()[0]==4
     assert p.persist_complete_snmp_cycle(m,dev,new,lambda:pytest.fail('duplicate projection'))==[None,None]
-    with pytest.raises(ValueError,match='Older'):p.persist_complete_snmp_cycle(m,dev,old,lambda:None)
+    with pytest.raises(ValueError,match='Older'):
+        p.persist_complete_snmp_cycle(m,dev,old,lambda:None)
     a,b,c,d,e=old[0]
-    with pytest.raises(ValueError,match='Conflicting'):p.persist_snmp_raw(m,dev,a,b,observed_at=time.time()-0.01,sample_token=d,credential_proof=e)
+    with pytest.raises(ValueError,match='Conflicting'):
+        p.persist_snmp_raw(m,dev,a,b,observed_at=time.time()-0.01,sample_token=d,credential_proof=e)
     assert m.inv.get_facts('sw')['last_polled']==new[0][2]
 
 
 def stage(m,dev,rows=None,flags=FLAGS):
     assert sched.claim_check(m,dev['name'],SNMP_BUNDLE_KEY)
-    try:return recovery.stage(m,dev,rows or snapshots(m,dev),flags,False)
+    try:
+        return recovery.stage(m,dev,rows or snapshots(m,dev),flags,False)
     finally:sched.release_check(m,dev['name'],SNMP_BUNDLE_KEY)
 
 
@@ -142,9 +151,12 @@ def test_staged_vault_lock_and_rotation(m,tmp_path,monkeypatch):
 @pytest.mark.parametrize('change',['expired','payload','configuration','request'])
 def test_staged_invalid_is_not_replayed(m,monkeypatch,change):
     _device(m,'sw','192.0.2.1',snmp_version='v2c');dev=m.inv.get('sw');assert stage(m,dev)
-    if change=='expired':m.db.conn.execute('UPDATE monitor_snmp_staged SET expires_ts=0')
-    if change=='payload':m.db.conn.execute("UPDATE monitor_snmp_staged SET payload='{}'")
-    if change=='configuration':m.inv.upsert(name='sw',notes='changed')
+    if change=='expired':
+        m.db.conn.execute('UPDATE monitor_snmp_staged SET expires_ts=0')
+    if change=='payload':
+        m.db.conn.execute("UPDATE monitor_snmp_staged SET payload='{}'")
+    if change=='configuration':
+        m.inv.upsert(name='sw',notes='changed')
     m.db.conn.commit()
     from netconfig import snmp
     monkeypatch.setattr(snmp,'poll_system',lambda *a,**k:pytest.fail('invalid stage may not be promoted or silently reacquired'))
@@ -176,15 +188,18 @@ def test_real_sqlite_full_aborts_root_and_blocks_caught_error_writes(m):
             with conn.transaction():
                 conn.execute("INSERT INTO fixture_full VALUES(1,'prior')")
                 try:
-                    with conn.transaction():conn.execute('INSERT INTO fixture_full VALUES(2,zeroblob(8388608))')
+                    with conn.transaction():
+                        conn.execute('INSERT INTO fixture_full VALUES(2,zeroblob(8388608))')
                 except sqlite3.Error as exc:
                     assert exc.sqlite_errorcode==sqlite3.SQLITE_FULL
                 else:pytest.fail('SQLite full not reproduced')
                 assert not conn.in_transaction
-                with pytest.raises(RuntimeError,match='aborted'):conn.execute("INSERT INTO fixture_full VALUES(3,'must not commit')")
+                with pytest.raises(RuntimeError,match='aborted'):
+                    conn.execute("INSERT INTO fixture_full VALUES(3,'must not commit')")
         assert count(m,'fixture_full')==0
     finally:conn.execute(f'PRAGMA max_page_count={prior}')
-    with conn.transaction():conn.execute("INSERT INTO fixture_full VALUES(4,'recovered')")
+    with conn.transaction():
+        conn.execute("INSERT INTO fixture_full VALUES(4,'recovered')")
     assert count(m,'fixture_full')==1
 
 
@@ -198,7 +213,8 @@ def test_real_sqlite_full_monitor_no_saved_disposition(m):
     conn.execute(f'PRAGMA max_page_count={pages}')
     down=dict(kind='port',target='tcp/25',status='closed',value=None)
     try:
-        with pytest.raises(sqlite3.Error) as err:monitor.persist_results(m,dev,[down])
+        with pytest.raises(sqlite3.Error) as err:
+            monitor.persist_results(m,dev,[down])
         assert err.value.sqlite_errorcode==sqlite3.SQLITE_FULL
         assert down.get('sample_disposition')!='saved' and dict(conn.execute('SELECT * FROM monitor_current_results').fetchone())==old
         assert not m.alert_lifecycle.list()
@@ -236,7 +252,7 @@ m=Manager(sys.argv[1]);assert s.claim_check(m,'sw','*')
 real=subprocess.Popen
 worker="""import pathlib,sys,time,subprocess,os
 from netconfig import monitor_worker as w
-def acquire(job):
+def acquire(job, **kwargs):
     child=subprocess.Popen([sys.executable,'-c','import time;time.sleep(30)'])
     pathlib.Path(sys.argv[1]).write_text(str(os.getpid())+' '+str(child.pid))
     time.sleep(30)
@@ -250,20 +266,27 @@ p.process.wait()
     pids=[]
     try:
         end=time.monotonic()+5
-        while not ready.exists() and proc.poll() is None and time.monotonic()<end:time.sleep(.025)
+        while not ready.exists() and proc.poll() is None and time.monotonic()<end:
+            time.sleep(.025)
         assert ready.exists() and proc.poll() is None
         pids=list(map(int,ready.read_text().split()));proc.kill();proc.wait(timeout=3)
         assert not sched.claim_check(m,'sw','*')
         def alive(pid):
-            try:return Path(f'/proc/{pid}/stat').read_text().split(') ',1)[1][0]!='Z'
-            except FileNotFoundError:return False
+            try:
+                return Path(f'/proc/{pid}/stat').read_text().split(') ',1)[1][0]!='Z'
+            except FileNotFoundError:
+                return False
         end=time.monotonic()+6
-        while any(alive(pid) for pid in pids) and time.monotonic()<end:time.sleep(.05)
+        while any(alive(pid) for pid in pids) and time.monotonic()<end:
+            time.sleep(.05)
         assert not any(alive(pid) for pid in pids)
         assert sched.claim_check(m,'sw','*');sched.release_check(m,'sw','*')
     finally:
-        if proc.poll() is None:proc.kill();proc.wait(timeout=3)
+        if proc.poll() is None:
+            proc.kill();proc.wait(timeout=3)
         if pids:
             try:
-                if os.getpgid(pids[0])==pids[0]:os.killpg(pids[0],9)
-            except ProcessLookupError:pass
+                if os.getpgid(pids[0])==pids[0]:
+                    os.killpg(pids[0],9)
+            except ProcessLookupError:
+                pass

@@ -20,9 +20,12 @@ F='1.3.6.1.4.1.12356.101.7.2'
 def rows(values):
     return [dict(oid=k,value=v,ts=20) for k,v in values.items()]
 
-def aruba():return load_profile_file(ARUBA)
-def forti():return load_profile_file(FORTI)
-def specs(p,values):return {(s['sensor_type'],s['resource']):s for s in normalize(p,rows(values),include_evidence=True)}
+def aruba():
+    return load_profile_file(ARUBA)
+def forti():
+    return load_profile_file(FORTI)
+def specs(p,values):
+    return {(s['sensor_type'],s['resource']):s for s in normalize(p,rows(values),include_evidence=True)}
 
 @pytest.mark.parametrize('oid,matched', [('1.3.6.1.4.1.14823.1.1.39',True),('1.3.6.1.4.1.14823.1.1.42',True),('1.3.6.1.4.1.14823.1.2.35',False),('1.3.6.1.4.1.47196.4.1.1.1.111',False),('1.3.6.1.4.1.14823.1.10.39',False),('1.3.6.1.4.1.14823.1.1.039',False)])
 def test_aruba_identity_family(oid,matched):
@@ -31,16 +34,21 @@ def test_aruba_identity_family(oid,matched):
 @pytest.mark.parametrize('scope',['1.3.6.1.4.1.9.9','1.3.6.1.2.1','1.3.6.1.4.1.14823','1.3.6.1.4.1.14823.02','1.3.6.1.4.1.14823.4294967296'])
 def test_cross_enterprise_and_noncanonical_scope_refused(scope):
     p=json.loads(ARUBA.read_text());p['collection_prefixes']=[scope]
-    with pytest.raises(ValueError):validate_profile(p)
+    with pytest.raises(ValueError):
+        validate_profile(p)
 
 @pytest.mark.parametrize('kind',['collections','metrics','tables','exclude'])
 def test_declared_scope_bounds_all_fields(kind):
     p=json.loads(ARUBA.read_text());bad='1.3.6.1.4.1.14823.9.1'
-    if kind=='collections':p[kind][0]['root']=bad
-    elif kind=='metrics':p[kind][0]['oid']=bad
-    elif kind=='tables':p[kind][0]['columns']['load']=bad
+    if kind=='collections':
+        p[kind][0]['root']=bad
+    elif kind=='metrics':
+        p[kind][0]['oid']=bad
+    elif kind=='tables':
+        p[kind][0]['columns']['load']=bad
     else:p[kind]=[bad]
-    with pytest.raises(ValueError):validate_profile(p)
+    with pytest.raises(ValueError):
+        validate_profile(p)
 
 def test_longest_actually_matching_prefix(tmp_path):
     raw=json.loads(ARUBA.read_text()); raw['id']='a.broad';raw['match']['sysobject_prefixes'].append('1.3.6.1.4.1.14823.9.99.99.99')

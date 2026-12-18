@@ -90,9 +90,12 @@ def test_unavailable_comparison_not_in_sync(console, monkeypatch, missing):
     m.store.save('fixture', 'synthetic config\n' if missing != 'empty' else '')
     b = m.store.set_baseline('fixture')
     d = Path(m.store._dir('fixture'))
-    if missing == 'baseline': (d / b['stamp']).unlink()
-    if missing == 'current': (d / 'current.cfg').unlink()
-    if missing == 'hash_mismatch': (d / b['stamp']).write_text('different synthetic config\n')
+    if missing == 'baseline':
+        (d / b['stamp']).unlink()
+    if missing == 'current':
+        (d / 'current.cfg').unlink()
+    if missing == 'hash_mismatch':
+        (d / b['stamp']).write_text('different synthetic config\n')
     before = _archive_snapshot(m.store)
     page = _get(console, '/device?name=fixture')
     assert 'Unable to compare' in page
@@ -110,12 +113,14 @@ def test_verified_saved_comparison_preserves_existing_diff(console, monkeypatch,
     _device(m, 'fixture', '192.0.2.1')
     m.store.save('fixture', 'synthetic first\n')
     b = m.store.set_baseline('fixture')
-    if changed: m.store.save('fixture', 'synthetic second\n')
+    if changed:
+        m.store.save('fixture', 'synthetic second\n')
     before = _archive_snapshot(m.store)
     page = _get(console, '/device?name=fixture')
     assert 'Baseline snapshot:' in page and b['stamp'] in page
     assert ('<span class="badge b-bad">drifted</span>' if changed else '<span class="badge b-ok">in sync</span>') in page
-    if changed: assert 'synthetic first' in page and 'synthetic second' in page
+    if changed:
+        assert 'synthetic first' in page and 'synthetic second' in page
     assert 'Submit remediation request' not in page
     assert before == _archive_snapshot(m.store)
 

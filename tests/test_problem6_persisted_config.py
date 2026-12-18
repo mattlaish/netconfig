@@ -348,8 +348,10 @@ def test_identity_audit_failure_rolls_back_owned_configuration_change(tmp_path,o
     db.conn.execute("CREATE TRIGGER fail_identity_audit BEFORE INSERT ON audit WHEN NEW.action='monitor_config_identity' BEGIN SELECT RAISE(ABORT,'fixture audit failure'); END")
     db.conn.commit()
     with pytest.raises(sqlite3.IntegrityError,match='fixture audit failure'):
-        if operation=='revise': inv.upsert(name='local',monitor_urls='https://service.example.test/ 204')
-        elif operation=='rename': inv.rename('local','renamed')
+        if operation=='revise':
+            inv.upsert(name='local',monitor_urls='https://service.example.test/ 204')
+        elif operation=='rename':
+            inv.rename('local','renamed')
         else: inv.delete('local')
     assert inv.get('local')==before and rows(db)==saved and inv.get('renamed') is None
     assert _identity_audit(db)==evidence

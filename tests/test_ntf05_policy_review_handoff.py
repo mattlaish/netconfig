@@ -66,7 +66,8 @@ def test_no_ticket_for_blocked_or_no_change(console,monkeypatch,mode):
     if mode in ('conflict','unchanged'):
         configure(m,monkeypatch,holidays={D:[A if mode=='conflict' else B]})
         ctx=bridge.form_context(m,'tester'); form.update(revision=str(ctx['revision']),base=ctx['base'])
-    elif mode=='missing': form['end']='2026-12-19'
+    elif mode=='missing':
+        form['end']='2026-12-19'
     else: form={k:v for k,v in form.items() if not k.startswith('map_')}
     forbid_publication(monkeypatch)
     ticket,page=preview(console,sid,form)
@@ -79,12 +80,18 @@ def test_no_ticket_for_blocked_or_no_change(console,monkeypatch,mode):
 def test_drift_after_preview_refused(console,monkeypatch,mode):
     m,sid,planner,form=web_case(console,monkeypatch)
     ticket,_=preview(console,sid,form); assert ticket
-    if mode=='planning': planner.change('tester',planner.snapshot('tester')['revision'],'holiday-set',day=D,label='Changed')
-    elif mode=='seed': configure(m,monkeypatch,max_repeats=2)
-    elif mode=='allowlist': m.settings['smtp_to']+=',c@example.test'
-    elif mode=='delegation': monkeypatch.delenv(policy.WEB_ENV)
-    elif mode=='backend': m.settings['core_db_backend']='postgres'
-    elif mode=='workspace': m.settings['workspace_alerts']='off'
+    if mode=='planning':
+        planner.change('tester',planner.snapshot('tester')['revision'],'holiday-set',day=D,label='Changed')
+    elif mode=='seed':
+        configure(m,monkeypatch,max_repeats=2)
+    elif mode=='allowlist':
+        m.settings['smtp_to']+=',c@example.test'
+    elif mode=='delegation':
+        monkeypatch.delenv(policy.WEB_ENV)
+    elif mode=='backend':
+        m.settings['core_db_backend']='postgres'
+    elif mode=='workspace':
+        m.settings['workspace_alerts']='off'
     else: m.users.set_disabled('tester',True)
     forbid_publication(monkeypatch)
     assert post(console,sid,ticket)[0] in (303,400,403)
@@ -124,13 +131,18 @@ def test_exact_review_authority(case,monkeypatch,kind):
     real=policy.review
     def changed(manager,body):
         b,stamp,rev=real(manager,body)
-        if kind=='body': b=policy.canonical(dict(json.loads(b),max_repeats=2))
-        elif kind=='stamp': stamp='0'*64
-        elif kind=='revision': rev='wrong'
-        elif kind=='settings': m.settings['smtp_to']+=',c@example.test'
+        if kind=='body':
+            b=policy.canonical(dict(json.loads(b),max_repeats=2))
+        elif kind=='stamp':
+            stamp='0'*64
+        elif kind=='revision':
+            rev='wrong'
+        elif kind=='settings':
+            m.settings['smtp_to']+=',c@example.test'
         return b,stamp,rev
     monkeypatch.setattr(policy,'review',changed); forbid_publication(monkeypatch)
-    with pytest.raises(ValueError): bridge.formal_review(m,'admin',inputs,'0'*64 if kind=='digest' else digest)
+    with pytest.raises(ValueError):
+        bridge.formal_review(m,'admin',inputs,'0'*64 if kind=='digest' else digest)
     assert not m.db.conn.execute('SELECT * FROM notification_policy_revisions').fetchall()
 
 
@@ -139,7 +151,8 @@ def test_policy_review_change_in_same_session_is_not_overwritten(console,monkeyp
     real=bridge.formal_review; replacement=('another','stamp',time.monotonic()+300)
     def changed(*a,**kw):
         result=real(*a,**kw)
-        with web._SESSIONS_LOCK: web._SESSIONS[sid]['notification_policy_review']=replacement
+        with web._SESSIONS_LOCK:
+            web._SESSIONS[sid]['notification_policy_review']=replacement
         return result
     monkeypatch.setattr(bridge,'formal_review',changed); forbid_publication(monkeypatch)
     assert post(console,sid,ticket)[0]==400
@@ -151,7 +164,8 @@ def test_session_removed_during_review_no_token(console,monkeypatch):
     real=bridge.formal_review
     def removed(*a,**kw):
         result=real(*a,**kw)
-        with web._SESSIONS_LOCK: web._SESSIONS.pop(sid,None)
+        with web._SESSIONS_LOCK:
+            web._SESSIONS.pop(sid,None)
         return result
     monkeypatch.setattr(bridge,'formal_review',removed); forbid_publication(monkeypatch)
     assert post(console,sid,ticket)[0]==400

@@ -17,11 +17,13 @@ def test_drain_required_and_scope_drift(console):
     assert len(approved['jobs'])==2
     assert claim_check(m,'a','*')
     try:
-        with pytest.raises(ValueError,match='drained'):stop.pause(m,approved,5,'change','admin')
+        with pytest.raises(ValueError,match='drained'):
+            stop.pause(m,approved,5,'change','admin')
         assert not stop.history(m,'a')
     finally:release_check(m,'a','*')
     m.inv.upsert(name='a',monitor_ports='tcp/25,tcp/26,tcp/27')
-    with pytest.raises(ValueError,match='Scope changed'):stop.pause(m,approved,5,'change','admin')
+    with pytest.raises(ValueError,match='Scope changed'):
+        stop.pause(m,approved,5,'change','admin')
     assert not stop.history(m,'a')
 
 
@@ -34,10 +36,13 @@ def test_scheduler_and_manual_admission_resume(console,monkeypatch):
     try:
         s.tick()
         assert {j['device'] for j,p,t in s.active.values()}=={'b'}
-        with pytest.raises(ValueError,match='Stop-check'):monitor.run_device_checks(m,m.inv.get('a'))
+        with pytest.raises(ValueError,match='Stop-check'):
+            monitor.run_device_checks(m,m.inv.get('a'))
         assert not claim_check(m,'a','*')
-        with pytest.raises(ValueError,match='Resume'):stop.pause(m,stop.preview(m,'a'),5,'again','admin')
-        with pytest.raises(ValueError,match='matching'):stop.resume(m,'b',batch,'admin')
+        with pytest.raises(ValueError,match='Resume'):
+            stop.pause(m,stop.preview(m,'a'),5,'again','admin')
+        with pytest.raises(ValueError,match='matching'):
+            stop.resume(m,'b',batch,'admin')
         stop.resume(m,'a',batch,'admin')
         clock[0]=1
         s.tick()
@@ -106,13 +111,15 @@ def test_additive_schema_and_postgres_refusal(tmp_path):
     from types import SimpleNamespace
     path=str(tmp_path/'legacy.db')
     db=Database(path);db.close()
-    with sqlite3.connect(path) as conn:conn.execute('DROP TABLE monitor_stop_holds')
+    with sqlite3.connect(path) as conn:
+        conn.execute('DROP TABLE monitor_stop_holds')
     db=Database(path)
     try:
         assert db.conn.execute('SELECT COUNT(*) AS n FROM monitor_stop_holds').fetchone()['n']==0
     finally:db.close()
     assert 'CREATE TABLE IF NOT EXISTS monitor_stop_holds' in '\\n'.join(postgres_schema_statements())
-    with pytest.raises(ValueError,match='SQLite'):stop.preview(SimpleNamespace(db=SimpleNamespace(dialect='postgres')),'a')
+    with pytest.raises(ValueError,match='SQLite'):
+        stop.preview(SimpleNamespace(db=SimpleNamespace(dialect='postgres')),'a')
 
 
 def test_paused_master_and_fresh_after_resume(console):

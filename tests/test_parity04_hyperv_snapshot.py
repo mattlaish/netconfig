@@ -52,21 +52,33 @@ def test_real_file(monkeypatch,tmp_path,expected,state,status):
 @pytest.mark.parametrize("change",["future","stale","host","profile","state","cpu","bool","missing","duplicate","oversized","symlink","writable","hardlink","fifo"])
 def test_refuse(monkeypatch,tmp_path,change):
     path=bind(monkeypatch,tmp_path);data=snapshot()
-    if change=="future":data["observed_at"]=time.time()+30
-    if change=="stale":data["observed_at"]=time.time()-121
-    if change=="host":data["host"]="other"
-    if change=="profile":data["profile"]=PROFILE.replace("@R1","@R2")
-    if change=="state":data["values"]["resource_state"]="Starting"
-    if change=="cpu":data["values"]["cpu_percent"]=101
-    if change=="bool":data["values"]["cpu_count"]=True
-    if change=="missing":data["values"].pop("memory_mib")
+    if change=="future":
+        data["observed_at"]=time.time()+30
+    if change=="stale":
+        data["observed_at"]=time.time()-121
+    if change=="host":
+        data["host"]="other"
+    if change=="profile":
+        data["profile"]=PROFILE.replace("@R1","@R2")
+    if change=="state":
+        data["values"]["resource_state"]="Starting"
+    if change=="cpu":
+        data["values"]["cpu_percent"]=101
+    if change=="bool":
+        data["values"]["cpu_count"]=True
+    if change=="missing":
+        data["values"].pop("memory_mib")
     publish(path,data)
-    if change=="duplicate":path.write_text('{"host":"x","host":"y"}')
-    if change=="oversized":path.write_text("x"*(hv.MAX_BODY+1))
+    if change=="duplicate":
+        path.write_text('{"host":"x","host":"y"}')
+    if change=="oversized":
+        path.write_text("x"*(hv.MAX_BODY+1))
     if change=="symlink":
         path.rename(tmp_path/"other");path.symlink_to(tmp_path/"other")
-    if change=="writable":path.chmod(0o666)
-    if change=="hardlink":os.link(path,tmp_path/"other")
+    if change=="writable":
+        path.chmod(0o666)
+    if change=="hardlink":
+        os.link(path,tmp_path/"other")
     if change=="fifo":
         path.unlink();os.mkfifo(path)
     assert _classified_unknown(hv.collect(job()),hv.unknown(TARGET))
@@ -76,9 +88,11 @@ def test_configuration_and_isolation(monkeypatch,tmp_path):
     dev={"name":"hv-test","host":HOST,"device_type":"system","monitor_ports":"hyperv-read="+PROFILE}
     assert monitor.saved_check_targets(dev)=={("hyperv",TARGET):PROFILE}
     assert len(monitor_schedule.jobs_for(dev))==1 and not monitor_schedule.jobs_for(dev,central=False)
-    with pytest.raises(ValueError):monitor_worker.collect(dict(job(),_r8_collector_site="fixture"))
+    with pytest.raises(ValueError):
+        monitor_worker.collect(dict(job(),_r8_collector_site="fixture"))
     for bad in [PROFILE.replace("HV1","../HV1"),PROFILE+"@extra",PROFILE+" hyperv-read="+PROFILE]:
-        with pytest.raises(ValueError):hv.configured(dict(dev,monitor_ports="hyperv-read="+bad),strict=True)
+        with pytest.raises(ValueError):
+            hv.configured(dict(dev,monitor_ports="hyperv-read="+bad),strict=True)
     monkeypatch.setenv("NETCONFIG_HYPERV_BINDINGS",'{"HV1":{},"HV1":{}}')
     assert _classified_unknown(hv.collect(job()),hv.unknown(TARGET))
 
@@ -104,7 +118,8 @@ def test_lifecycle_and_replay(console,monkeypatch,tmp_path):
     assert monitor.persist_results(m,m.inv.get("hv-test"),[row])==[]
     assert m.channels.for_device("hv-test",KIND,TARGET)["observed_at"]==t
     publish(path,snapshot(state="Off",stamp=t))
-    with pytest.raises(ValueError,match="Conflicting"):monitor.persist_results(m,m.inv.get("hv-test"),[hv.collect(job())])
+    with pytest.raises(ValueError,match="Conflicting"):
+        monitor.persist_results(m,m.inv.get("hv-test"),[hv.collect(job())])
     record(m,path,"Off",t+10);record(m,path,"Off",t+20)
     assert svc.current(m,"hv-test",KIND,TARGET)["state"]=="down"
     assert m.db.active_operational_alert_for_correlation(KEY)
@@ -179,9 +194,12 @@ def test_scheduler_hold_and_resume(console,monkeypatch,tmp_path):
         expired=False
         def __init__(self,j):
             calls.append(j);self.row=hv.collect(j)
-        def done(self):return True
-        def result(self):return [self.row]
-        def stop(self):pass
+        def done(self):
+            return True
+        def result(self):
+            return [self.row]
+        def stop(self):
+            pass
     clock=[0.]
     schedule=monitor_schedule.MonitorSchedule(m,60,clock=lambda:clock[0],process_factory=Worker)
     try:
@@ -190,7 +208,8 @@ def test_scheduler_hold_and_resume(console,monkeypatch,tmp_path):
         batch=stop.pause(m,stop.preview(m,"hv-test"),5,"fixture","admin")
         clock[0]=70;schedule.tick()
         assert len(calls)==1
-        with pytest.raises(ValueError):monitor.run_device_checks(m,m.inv.get("hv-test"))
+        with pytest.raises(ValueError):
+            monitor.run_device_checks(m,m.inv.get("hv-test"))
         stop.resume(m,"hv-test",batch,"admin")
         schedule.tick()
         assert len(calls)==2

@@ -75,7 +75,8 @@ def lab(tmp_path,monkeypatch):
     @contextmanager
     def lock(path):
         assert str(path)==CLUSTER_PLAN['state_dir']
-        with real_lock(state) as fd:yield fd
+        with real_lock(state) as fd:
+            yield fd
     monkeypatch.setattr(p,'locked_state',lock)
     monkeypatch.setattr(pre,'protected_publication_state',lambda *_:None)
     monkeypatch.setattr(q,'local_node',lambda _:None)
@@ -96,11 +97,13 @@ def lab(tmp_path,monkeypatch):
         with lock(CLUSTER_PLAN['state_dir']) as fd:
             assert p.exists(fd,f'storage-{"start" if role=="Started" else "stop"}-intent-9.json')
             model['role']=role; model['count']=(3 if role=='Started' else 0) if model['complete'] else 1
-            if role=='Started': a.guard(fd,CLUSTER_PLAN['state_dir'],{'checkpoint':high})
+            if role=='Started':
+                a.guard(fd,CLUSTER_PLAN['state_dir'],{'checkpoint':high})
         model['calls'].append(role)
         if role=='Started' and model['maintenance'] and model['complete']:
             a.postgres_prestart(CLUSTER_PLAN['state_dir']); model['pg_prestarts']+=1; model['count']=4
-        if model['error']: raise model['error']
+        if model['error']:
+            raise model['error']
         return b''
     monkeypatch.setattr(s,'run',run)
     def crm(*_):
@@ -112,7 +115,8 @@ def lab(tmp_path,monkeypatch):
     return dict(state=state,write=write,plan=plan,pin=pin,review=review,model=model,high=high,owner=o,craw=craw,obs=obs,lock=lock)
 
 
-def run(lab,**kw):return a.execute(CLUSTER_PLAN['state_dir'],lab['pin'],**kw)
+def run(lab,**kw):
+    return a.execute(CLUSTER_PLAN['state_dir'],lab['pin'],**kw)
 
 
 def repin(lab,**changes):
@@ -122,37 +126,44 @@ def repin(lab,**changes):
 def test_start_and_stop(lab):
     out=run(lab); assert out['resources']==list(a.PREFIX) and all(out[k] is False for k in a.FLAGS)
     assert lab['model']['calls']==['Started']
-    with pytest.raises(ValueError):run(lab)
+    with pytest.raises(ValueError):
+        run(lab)
     assert run(lab,shutdown=True)['state']=='storage_stop_observed'
     assert lab['model']['calls']==['Started','Stopped']
-    with pytest.raises(ValueError):run(lab)
+    with pytest.raises(ValueError):
+        run(lab)
 
 
 def test_uncertain_start_reconciles(lab):
     lab['model']['error']=TimeoutError()
-    with pytest.raises(TimeoutError):run(lab)
-    with pytest.raises(ValueError):run(lab)
+    with pytest.raises(TimeoutError):
+        run(lab)
+    with pytest.raises(ValueError):
+        run(lab)
     assert run(lab,reconcile=True)['state']=='storage_start_observed'
     assert lab['model']['calls']==['Started']
 
 
 def test_uncertain_stop_reconciles(lab):
     run(lab);lab['model']['error']=TimeoutError()
-    with pytest.raises(TimeoutError):run(lab,shutdown=True)
+    with pytest.raises(TimeoutError):
+        run(lab,shutdown=True)
     assert run(lab,shutdown=True,reconcile=True)['state']=='storage_stop_observed'
     assert lab['model']['calls']==['Started','Stopped']
 
 
 def test_stop_with_unavailable_authority(lab,monkeypatch):
     run(lab)
-    def down(*a,**kw): raise OSError('unavailable')
+    def down(*a,**kw):
+        raise OSError('unavailable')
     monkeypatch.setattr(q,'verify_authority',down)
     assert run(lab,shutdown=True)['state']=='storage_stop_observed'
 
 
 def test_partial_start_can_stop(lab):
     lab['model']['complete']=False
-    with pytest.raises(ValueError):run(lab)
+    with pytest.raises(ValueError):
+        run(lab)
     assert not (lab['state']/'storage-start-receipt-9.json').exists()
     lab['model']['complete']=True
     assert run(lab,shutdown=True)['state']=='storage_stop_observed'
@@ -161,62 +172,87 @@ def test_partial_start_can_stop(lab):
 @pytest.mark.parametrize('change',['wrong-pin','profile','badconfig','repower','writer-running','stale','future','wrong-review','missing-post','changed-post','transfer','fence','conflict','active'])
 def test_preflight_refusal(lab,change):
     m=lab['model']
-    if change=='wrong-pin':lab['pin']='0'*64
-    elif change=='profile':lab['write'](pre.REQUIRED,{'schema':1,'required':True})
-    elif change=='badconfig':m['badconfig']=True
-    elif change=='repower':m['repower']=True
-    elif change=='writer-running':m['count']=4
-    elif change=='active':m['count']=1
+    if change=='wrong-pin':
+        lab['pin']='0'*64
+    elif change=='profile':
+        lab['write'](pre.REQUIRED,{'schema':1,'required':True})
+    elif change=='badconfig':
+        m['badconfig']=True
+    elif change=='repower':
+        m['repower']=True
+    elif change=='writer-running':
+        m['count']=4
+    elif change=='active':
+        m['count']=1
     elif change in ('stale','future','wrong-review'):
         r=lab['review']; power=r['retired_owner_power']; n=time.time_ns()
-        if change=='stale':power['observed_ns']=[n-pre.MAX_AGE_NS-100,n-pre.MAX_AGE_NS-99]
-        if change=='future':power['observed_ns']=[n+10**10,n+10**10]
-        if change=='wrong-review':power['execution_sha256']='0'*64
+        if change=='stale':
+            power['observed_ns']=[n-pre.MAX_AGE_NS-100,n-pre.MAX_AGE_NS-99]
+        if change=='future':
+            power['observed_ns']=[n+10**10,n+10**10]
+        if change=='wrong-review':
+            power['execution_sha256']='0'*64
         lab['write'](a.REVIEW,r); repin(lab,review_sha256=sha(p.canonical(r)))
-    elif change=='missing-post':(lab['state']/pre.POST_BUNDLE).unlink()
-    elif change=='changed-post':lab['write'](pre.POST_BUNDLE,b'bad')
-    elif change=='transfer':repin(lab,transfer_sha256='0'*64)
-    elif change=='fence':lab['write']('fencing-evidence.bin',b'bad')
-    elif change=='conflict':lab['write']('database-retirement-intent-9.json',{})
-    with pytest.raises((ValueError,OSError)):run(lab)
+    elif change=='missing-post':
+        (lab['state']/pre.POST_BUNDLE).unlink()
+    elif change=='changed-post':
+        lab['write'](pre.POST_BUNDLE,b'bad')
+    elif change=='transfer':
+        repin(lab,transfer_sha256='0'*64)
+    elif change=='fence':
+        lab['write']('fencing-evidence.bin',b'bad')
+    elif change=='conflict':
+        lab['write']('database-retirement-intent-9.json',{})
+    with pytest.raises((ValueError,OSError)):
+        run(lab)
     assert m['calls']==[] and not (lab['state']/'storage-start-intent-9.json').exists()
 
 
 @pytest.mark.parametrize('change',['no-ban','web-start','no-stop-policy','extra-resource','wrong-owner'])
 def test_config_refuses_even_with_new_approval(lab,change):
     raw=config(lab['craw'],lab['owner']['node'],REC['owner']); root=ET.fromstring(raw)
-    if change=='no-ban':root.find('constraints').remove(root.findall('constraints/rsc_location')[1])
-    elif change=='web-start':root.findall('resources/group/primitive')[-1].find("meta_attributes/nvpair[@name='target-role']").set('value','Started')
-    elif change=='no-stop-policy':del root.find('resources/group/primitive/operations/op').attrib['on-fail']
-    elif change=='extra-resource':ET.SubElement(root.find('resources'),'primitive',{'id':'other','class':'systemd'})
-    elif change=='wrong-owner':root.find('constraints/rsc_location').set('node','other')
+    if change=='no-ban':
+        root.find('constraints').remove(root.findall('constraints/rsc_location')[1])
+    elif change=='web-start':
+        root.findall('resources/group/primitive')[-1].find("meta_attributes/nvpair[@name='target-role']").set('value','Started')
+    elif change=='no-stop-policy':
+        del root.find('resources/group/primitive/operations/op').attrib['on-fail']
+    elif change=='extra-resource':
+        ET.SubElement(root.find('resources'),'primitive',{'id':'other','class':'systemd'})
+    elif change=='wrong-owner':
+        root.find('constraints/rsc_location').set('node','other')
     plan=lab['plan']|{'configuration_sha256':s.fingerprint(root)}
-    with pytest.raises(ValueError):a.configuration(ET.tostring(root),lab['craw'],plan,lab['owner'])
+    with pytest.raises(ValueError):
+        a.configuration(ET.tostring(root),lab['craw'],plan,lab['owner'])
 
 
 def test_guard_expiry_and_stop_after_expiry(lab,monkeypatch):
     run(lab); now=time.time_ns(); monkeypatch.setattr(a.time,'time_ns',lambda:now+pre.MAX_AGE_NS+10**9)
     with lab['lock'](CLUSTER_PLAN['state_dir']) as fd:
-        with pytest.raises(ValueError):a.guard(fd,CLUSTER_PLAN['state_dir'],{'checkpoint':lab['high']})
+        with pytest.raises(ValueError):
+            a.guard(fd,CLUSTER_PLAN['state_dir'],{'checkpoint':lab['high']})
     assert run(lab,shutdown=True)['state']=='storage_stop_observed'
 
 
 def test_guard_wrong_checkpoint(lab):
     run(lab)
     with lab['lock'](CLUSTER_PLAN['state_dir']) as fd:
-        with pytest.raises(ValueError):a.guard(fd,CLUSTER_PLAN['state_dir'],{'checkpoint':HIGH})
+        with pytest.raises(ValueError):
+            a.guard(fd,CLUSTER_PLAN['state_dir'],{'checkpoint':HIGH})
 
 
 def test_stop_request_even_if_repowered(lab):
     run(lab);lab['model']['repower']=True
-    with pytest.raises(ValueError):run(lab,shutdown=True)
+    with pytest.raises(ValueError):
+        run(lab,shutdown=True)
     assert lab['model']['calls']==['Started','Stopped'] and not (lab['state']/'storage-stop-receipt-9.json').exists()
 
 
 def test_guard_no_intent(lab):
     lab['model']['role']='Started'
     with lab['lock'](CLUSTER_PLAN['state_dir']) as fd:
-        with pytest.raises(OSError):a.guard(fd,CLUSTER_PLAN['state_dir'],{'checkpoint':lab['high']})
+        with pytest.raises(OSError):
+            a.guard(fd,CLUSTER_PLAN['state_dir'],{'checkpoint':lab['high']})
 
 
 def enable_pg(lab,monkeypatch):
@@ -252,33 +288,39 @@ def test_maintenance_start_and_stop(lab,monkeypatch):
 
 def test_maintenance_sql_login_refused_and_stop(lab,monkeypatch):
     enable_pg(lab,monkeypatch); lab['model']['sql']='login'
-    with pytest.raises(ValueError):run(lab)
+    with pytest.raises(ValueError):
+        run(lab)
     assert lab['model']['calls']==['Started'] and not (lab['state']/'storage-start-receipt-9.json').exists()
     assert run(lab,shutdown=True)['state']=='storage_stop_observed'
 
 
 def test_maintenance_control_data_wrong(lab,monkeypatch):
     enable_pg(lab,monkeypatch)
-    def wrong(*_):raise ValueError('Wrong system identifier')
+    def wrong(*_):
+        raise ValueError('Wrong system identifier')
     monkeypatch.setattr(a,'offline_lineage',wrong)
-    with pytest.raises(ValueError):run(lab)
+    with pytest.raises(ValueError):
+        run(lab)
     assert lab['model']['calls']==['Started'] and lab['model']['count']==3 and not (lab['state']/'storage-start-receipt-9.json').exists()
     assert run(lab,shutdown=True)['state']=='storage_stop_observed'
 
 
 def test_maintenance_prestart_refuses_without_intent(lab,monkeypatch):
     enable_pg(lab,monkeypatch); lab['model'].update(role='Started',count=3)
-    with pytest.raises(OSError):a.postgres_prestart(CLUSTER_PLAN['state_dir'])
+    with pytest.raises(OSError):
+        a.postgres_prestart(CLUSTER_PLAN['state_dir'])
 
 
 def test_maintenance_prestart_refuses_storage_only(lab):
-    with pytest.raises(ValueError):a.postgres_prestart(CLUSTER_PLAN['state_dir'])
+    with pytest.raises(ValueError):
+        a.postgres_prestart(CLUSTER_PLAN['state_dir'])
 
 
 def test_maintenance_plan_lineage_binding(lab,monkeypatch):
     from netconfig import r8_db_retire as db
     _,plan=enable_pg(lab,monkeypatch); lab['write'](db.PLAN,plan|{'role_oid':1234})
-    with pytest.raises(ValueError):run(lab)
+    with pytest.raises(ValueError):
+        run(lab)
     assert lab['model']['calls']==[]
 
 
@@ -290,19 +332,26 @@ def test_offline_lineage(lab,monkeypatch,change):
     # via fixture's pre-monkeypatch callable captured below.
     monkeypatch.setattr(a,'offline_lineage',ORIGINAL_LINEAGE)
     raw=b"Database system identifier: 123456789123456789\nDatabase cluster state: shut down\nLatest checkpoint's TimeLineID: 1\n"
-    if change=='system':raw=raw.replace(b'123456789123456789',b'999')
-    elif change=='timeline':raw=raw.replace(b'TimeLineID: 1',b'TimeLineID: 2')
-    elif change=='state':raw=raw.replace(b'shut down',b'in production')
-    elif change=='duplicate':raw+=b'Database cluster state: shut down\n'
-    elif change=='malformed':raw+=b'bad\n'
+    if change=='system':
+        raw=raw.replace(b'123456789123456789',b'999')
+    elif change=='timeline':
+        raw=raw.replace(b'TimeLineID: 1',b'TimeLineID: 2')
+    elif change=='state':
+        raw=raw.replace(b'shut down',b'in production')
+    elif change=='duplicate':
+        raw+=b'Database cluster state: shut down\n'
+    elif change=='malformed':
+        raw+=b'bad\n'
     def command(args,**kw):
         assert args==['/usr/sbin/runuser','-u','postgres','--','/usr/pgsql-17/bin/pg_controldata','/srv/netconfig-ha/postgresql']
         assert kw['env']=={'PATH':'/usr/sbin:/usr/bin','LANG':'C','LC_ALL':'C'} and kw['check']
         return subprocess.CompletedProcess(args,0,raw,b'')
     monkeypatch.setattr(a.subprocess,'run',command)
-    if change=='none':a.offline_lineage(LAYOUT,CLUSTER_PLAN,plan)
+    if change=='none':
+        a.offline_lineage(LAYOUT,CLUSTER_PLAN,plan)
     else:
-        with pytest.raises(ValueError):a.offline_lineage(LAYOUT,CLUSTER_PLAN,plan)
+        with pytest.raises(ValueError):
+            a.offline_lineage(LAYOUT,CLUSTER_PLAN,plan)
 
 
 ORIGINAL_LINEAGE=a.offline_lineage
@@ -321,21 +370,24 @@ def test_maintenance_prestart_one_shot(lab,monkeypatch):
     enable_pg(lab,monkeypatch); run(lab)
     assert (lab['state']/'storage-postgres-permit-9.json').exists()
     lab['model']['count']=3
-    with pytest.raises(ValueError):a.postgres_prestart(CLUSTER_PLAN['state_dir'])
+    with pytest.raises(ValueError):
+        a.postgres_prestart(CLUSTER_PLAN['state_dir'])
 
 
 def test_maintenance_guard_refuses_missing_permit(lab,monkeypatch):
     enable_pg(lab,monkeypatch);run(lab)
     (lab['state']/'storage-postgres-permit-9.json').unlink()
     with lab['lock'](CLUSTER_PLAN['state_dir']) as fd:
-        with pytest.raises(OSError):a.guard(fd,CLUSTER_PLAN['state_dir'],{'checkpoint':lab['high']})
+        with pytest.raises(OSError):
+            a.guard(fd,CLUSTER_PLAN['state_dir'],{'checkpoint':lab['high']})
 
 
 def test_required_ocf_profile_refuses_missing_plan(lab):
     (lab['state']/a.PLAN).unlink()
     with lab['lock'](CLUSTER_PLAN['state_dir']) as fd:
         a.guard(fd,CLUSTER_PLAN['state_dir'],{'checkpoint':lab['high']})  # legacy unchanged
-        with pytest.raises(ValueError):a.guard(fd,CLUSTER_PLAN['state_dir'],{'checkpoint':lab['high']},required=True)
+        with pytest.raises(ValueError):
+            a.guard(fd,CLUSTER_PLAN['state_dir'],{'checkpoint':lab['high']},required=True)
 
 
 def test_stop_already_stopped_no_repeat_command(lab):
@@ -354,8 +406,11 @@ def test_inactive_vg_prior_owner_allowed_only_for_held_start(monkeypatch,vg_owne
     monkeypatch.setattr(q,'run',lambda *a:lv_report(vg_sysid=vg_owner))
     monkeypatch.setattr(q,'host_mountinfo',lambda:MOUNT)
     monkeypatch.setattr(Path,'glob',lambda self,pattern:iter(()))
-    if allowed:s.stopped_local(owner,retired_owner='node-a')
+    if allowed:
+        s.stopped_local(owner,retired_owner='node-a')
     else:
-        with pytest.raises(ValueError):s.stopped_local(owner,retired_owner='node-a')
+        with pytest.raises(ValueError):
+            s.stopped_local(owner,retired_owner='node-a')
     if vg_owner not in ('','node-b'):
-        with pytest.raises(ValueError):s.stopped_local(owner)
+        with pytest.raises(ValueError):
+            s.stopped_local(owner)

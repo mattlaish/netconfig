@@ -28,7 +28,8 @@ def report(rows=None,up=100,change=20):
         for idx,r in sorted(rows.items()):
             v=r['class_' if name=='class' else name]; typed=['int',v] if type(v) is int else ['bytes',v.hex()]
             cols[name].append([str(idx),typed])
-            if name in topology.ENTITY_COLUMNS: evidence.append([root+'.'+str(idx),snmp._fmt_value(v)])
+            if name in topology.ENTITY_COLUMNS:
+                evidence.append([root+'.'+str(idx),snmp._fmt_value(v)])
         bounds[name]=root.rsplit('.',1)[0]+'.'+str(int(root.rsplit('.',1)[1])+1)
     local={'chassis_id_subtype':'4','chassis_id':'02:00:00:00:00:11','sys_name':'sw','sys_cap_supported':'0x14','sys_cap_enabled':'0x14'}
     return dict(kind='snmp',target='identity',status='observed',value=None,detail='',positive_only=True,evidence={'entity':evidence,'local':[[o.lstrip('.'),local[n]] for n,o in topology.LLDP_LOCAL_IDENTITY.items()]},**{e.FIELD:dict(identity={'engine':'a'*64,'boots':1},uptime_before=up,uptime_after=up+1,last_change=change,columns=cols,boundaries=[bounds.copy(),bounds.copy()])})
@@ -41,54 +42,96 @@ def test_wire():
 @pytest.mark.parametrize('change',['unassigned','v2c','noauth','nochunk','no_positive','false_flag','target','boot','engine','uptime','change','missing_column','missing_row','duplicate','index','cycle','orphan','bad_position','bad_class','bad_fru','bad_hex','wrong_type','missing_boundary','inside','raw_mismatch','unknown','oversize'])
 def test_wire_refusal(change):
     j=assigned();r=report();p=r[e.FIELD];c=p['columns']
-    if change=='unassigned':j.pop(e.FLAG)
-    elif change=='v2c':j.update(version='v2c',credential={'community':'fixture'})
-    elif change=='noauth':j['credential']={'username':'fixture'}
-    elif change=='nochunk':j.pop('chunked')
-    elif change=='no_positive':j.pop('positive_vendor_identity')
-    elif change=='false_flag':j[e.FLAG]=False
-    elif change=='target':j['target']='lldp'
-    elif change=='boot':p['identity']['boots']=True
-    elif change=='engine':p['identity']['engine']='bad'
-    elif change=='uptime':p['uptime_after']=99
-    elif change=='change':p['last_change']=101
-    elif change=='missing_column':c.pop('parent')
-    elif change=='missing_row':c['parent'].pop()
-    elif change=='duplicate':c['parent'].insert(0,copy.deepcopy(c['parent'][0]))
-    elif change=='index':c['parent'][0][0]='01'
-    elif change=='cycle':c['parent'][0][1]=['int',5]
-    elif change=='orphan':c['parent'][1][1]=['int',99]
-    elif change=='bad_position':c['position'][0][1]=['int',-2]
-    elif change=='bad_class':c['class'][0][1]=['int',99]
-    elif change=='bad_fru':c['fru'][0][1]=['int',0]
-    elif change=='bad_hex':c['manufacturer'][0][1]=['bytes','a']
-    elif change=='wrong_type':c['parent'][0][1]=['bytes','30']
-    elif change=='missing_boundary':p['boundaries'].pop()
-    elif change=='inside':p['boundaries'][0]['parent']=e.COLUMNS['parent'].lstrip('.')+'.99'
-    elif change=='raw_mismatch':c['serial'][0][1]=['bytes','4141']
-    elif change=='unknown':r['status']='unknown'
-    elif change=='oversize':c['manufacturer']=[[str(i),['bytes','41']] for i in range(1,130)]
-    with pytest.raises(ValueError):site.validate_job(j);site.validate_result(j,[r])
+    if change=='unassigned':
+        j.pop(e.FLAG)
+    elif change=='v2c':
+        j.update(version='v2c',credential={'community':'fixture'})
+    elif change=='noauth':
+        j['credential']={'username':'fixture'}
+    elif change=='nochunk':
+        j.pop('chunked')
+    elif change=='no_positive':
+        j.pop('positive_vendor_identity')
+    elif change=='false_flag':
+        j[e.FLAG]=False
+    elif change=='target':
+        j['target']='lldp'
+    elif change=='boot':
+        p['identity']['boots']=True
+    elif change=='engine':
+        p['identity']['engine']='bad'
+    elif change=='uptime':
+        p['uptime_after']=99
+    elif change=='change':
+        p['last_change']=101
+    elif change=='missing_column':
+        c.pop('parent')
+    elif change=='missing_row':
+        c['parent'].pop()
+    elif change=='duplicate':
+        c['parent'].insert(0,copy.deepcopy(c['parent'][0]))
+    elif change=='index':
+        c['parent'][0][0]='01'
+    elif change=='cycle':
+        c['parent'][0][1]=['int',5]
+    elif change=='orphan':
+        c['parent'][1][1]=['int',99]
+    elif change=='bad_position':
+        c['position'][0][1]=['int',-2]
+    elif change=='bad_class':
+        c['class'][0][1]=['int',99]
+    elif change=='bad_fru':
+        c['fru'][0][1]=['int',0]
+    elif change=='bad_hex':
+        c['manufacturer'][0][1]=['bytes','a']
+    elif change=='wrong_type':
+        c['parent'][0][1]=['bytes','30']
+    elif change=='missing_boundary':
+        p['boundaries'].pop()
+    elif change=='inside':
+        p['boundaries'][0]['parent']=e.COLUMNS['parent'].lstrip('.')+'.99'
+    elif change=='raw_mismatch':
+        c['serial'][0][1]=['bytes','4141']
+    elif change=='unknown':
+        r['status']='unknown'
+    elif change=='oversize':
+        c['manufacturer']=[[str(i),['bytes','41']] for i in range(1,130)]
+    with pytest.raises(ValueError):
+        site.validate_job(j);site.validate_result(j,[r])
 
 
 @pytest.mark.parametrize('scenario,expected',[('same','reported_identity_reobserved'),('reindex','reported_identity_reindexed'),('replacement','reported_identity_changed_at_slot'),('move','reported_identity_location_changed_or_unknown'),('missing','not_reobserved_identity_unknown'),('blank','slot_identity_changed_or_unknown'),('duplicate','slot_identity_changed_or_unknown'),('duplicate_old_at_new','slot_identity_changed_or_unknown'),('parent_changed','reported_identity_location_changed_or_unknown'),('unknown_position','reported_identity_location_changed_or_unknown'),('slot_duplicate','not_reobserved_identity_unknown'),('old_blank','reported_identity_unproven'),('epoch',None),('uptime',None),('stale_change',None)])
 def test_compare(scenario,expected):
     old=fixture_rows(); new=fixture_rows(); up=120; changed=110
-    if scenario=='reindex':new[8]=new.pop(2)
-    elif scenario=='replacement':new[2]['serial']=b'NEW'
-    elif scenario=='move':new[2]['position']=8
-    elif scenario=='missing':new.pop(2)
-    elif scenario=='blank':new[2]['serial']=b''
-    elif scenario=='duplicate':new[2]['serial']=b'NEW';new[8]=dict(new[2],position=8)
-    elif scenario=='duplicate_old_at_new':new[2]['serial']=b'NEW';new[8]=dict(old[2],position=8);new[9]=dict(old[2],position=9)
-    elif scenario=='parent_changed':new[1]['serial']=b'NEW'
-    elif scenario=='unknown_position':new[2]['position']=-1
-    elif scenario=='slot_duplicate':new[2]['serial']=b'NEW';new[8]=dict(new[2],serial=b'ANOTHER')
-    elif scenario=='old_blank':old[2]['serial']=b''
-    elif scenario=='uptime':up=100;changed=20
-    elif scenario=='stale_change':new[2]['serial']=b'NEW';changed=20
+    if scenario=='reindex':
+        new[8]=new.pop(2)
+    elif scenario=='replacement':
+        new[2]['serial']=b'NEW'
+    elif scenario=='move':
+        new[2]['position']=8
+    elif scenario=='missing':
+        new.pop(2)
+    elif scenario=='blank':
+        new[2]['serial']=b''
+    elif scenario=='duplicate':
+        new[2]['serial']=b'NEW';new[8]=dict(new[2],position=8)
+    elif scenario=='duplicate_old_at_new':
+        new[2]['serial']=b'NEW';new[8]=dict(old[2],position=8);new[9]=dict(old[2],position=9)
+    elif scenario=='parent_changed':
+        new[1]['serial']=b'NEW'
+    elif scenario=='unknown_position':
+        new[2]['position']=-1
+    elif scenario=='slot_duplicate':
+        new[2]['serial']=b'NEW';new[8]=dict(new[2],serial=b'ANOTHER')
+    elif scenario=='old_blank':
+        old[2]['serial']=b''
+    elif scenario=='uptime':
+        up=100;changed=20
+    elif scenario=='stale_change':
+        new[2]['serial']=b'NEW';changed=20
     a=report(old);b=report(new,up,changed)
-    if scenario=='epoch':b[e.FIELD]['identity']['boots']=2
+    if scenario=='epoch':
+        b[e.FIELD]['identity']['boots']=2
     events=e.compare(a,b); assert next((x['state'] for x in events if x['prior_index']=='2'),None)==expected
 
 
@@ -107,17 +150,22 @@ def test_actual_collect(monkeypatch,mode):
         return [('.'+o,v) for o,v in r['evidence']['local']]
     def next_(host,params,oids,*args):
         cursor=oids[0].lstrip('.')
-        if cursor==e.COLUMNS['descr'].lstrip('.'):scans.append(1)
-        if mode=='denied':raise snmp.SNMPAccessError('fixture')
+        if cursor==e.COLUMNS['descr'].lstrip('.'):
+            scans.append(1)
+        if mode=='denied':
+            raise snmp.SNMPAccessError('fixture')
         for oid,val in pool:
             if e.boundary._oid(oid)>e.boundary._oid(cursor):
-                if mode=='changed' and len(scans)>1 and isinstance(val,bytes):val=b'changed'
+                if mode=='changed' and len(scans)>1 and isinstance(val,bytes):
+                    val=b'changed'
                 return [('.'+oid,val)]
         return [('.1.3.6.1.2.1.47.1.1.2',None if mode=='null' else 1)]
     def walk(h,root,**kw):
         vals=[(o,v) for o,v in r['evidence']['entity'] if o.startswith(root+'.')]
-        if mode=='base_mismatch' and root==e.COLUMNS['serial'].lstrip('.'):return [(o,'different') for o,v in vals]
-        if mode=='partial' and root==e.COLUMNS['serial'].lstrip('.'):return vals[:-1]
+        if mode=='base_mismatch' and root==e.COLUMNS['serial'].lstrip('.'):
+            return [(o,'different') for o,v in vals]
+        if mode=='partial' and root==e.COLUMNS['serial'].lstrip('.'):
+            return vals[:-1]
         return vals
     monkeypatch.setattr(snmp,'get_oids',get);monkeypatch.setattr(snmp,'_engine_for',lambda *a,**k:engine);monkeypatch.setattr(snmp,'getnext_v3',next_);monkeypatch.setattr(snmp,'walk_subtree',walk)
     actual=site.collect(assigned())[0];assert (e.FIELD in actual)==(mode=='valid'),actual
@@ -136,11 +184,15 @@ def test_controller_history(setup,monkeypatch,scenario):
     m,s,cfg,j=configure(setup,monkeypatch);t=time.time()-30
     assert send(s,cfg,samples(j,[report()],t))['ack']==1
     seq=2
-    if scenario=='unknown':assert send(s,cfg,samples(j,site.unknown('identity',reason='timeout'),t+1,2))['ack']==2;seq=3
-    if scenario=='late':assert send(s,cfg,samples(j,site.unknown('identity',reason='timeout'),t-1,2))['ack']==2;seq=3
-    if scenario=='rotated':m.vault.set_secret('branch-snmp',snmp_user='fixture',snmp_auth_proto='sha256',snmp_auth_pass='new-fixture');j=assignment(s,cfg,allow_entity_lifecycle=True)['identity']
+    if scenario=='unknown':
+        assert send(s,cfg,samples(j,site.unknown('identity',reason='timeout'),t+1,2))['ack']==2;seq=3
+    if scenario=='late':
+        assert send(s,cfg,samples(j,site.unknown('identity',reason='timeout'),t-1,2))['ack']==2;seq=3
+    if scenario=='rotated':
+        m.vault.set_secret('branch-snmp',snmp_user='fixture',snmp_auth_proto='sha256',snmp_auth_pass='new-fixture');j=assignment(s,cfg,allow_entity_lifecycle=True)['identity']
     new=fixture_rows();new[2]['serial']=b'NEW';r=report(new,120,110)
-    if scenario=='epoch':r[e.FIELD]['identity']['boots']=2
+    if scenario=='epoch':
+        r[e.FIELD]['identity']['boots']=2
     assert send(s,cfg,samples(j,[r],t+2,seq))['ack']==seq
     v=ctrl.topology_history_detail(m,cfg['site'],cfg['generation'],seq)['entity_lifecycle']
     assert len(v['components'])==5
@@ -160,7 +212,8 @@ def test_admin_history_view(console,monkeypatch):
     monkeypatch.setenv('NETCONFIG_SITE04_POSITIVE_VENDOR_IDENTITY','1');monkeypatch.setenv(e.ENV,'1')
     j=assignment(s,cfg,allow_entity_lifecycle=True)['identity'];t=time.time()-25
     new=fixture_rows();new[2]['serial']=b'NEW'
-    for seq,r in enumerate((report(),report(new,120,110)),1):assert send(s,cfg,samples(j,[r],t+seq,seq))['ack']==seq
+    for seq,r in enumerate((report(),report(new,120,110)),1):
+        assert send(s,cfg,samples(j,[r],t+seq,seq))['ack']==seq
     path=f'/site-snmp-history?site=branch&generation={cfg["generation"]}&seq=2'
     status,headers,body=console.request('GET',path,token=console.session())
     assert status==200 and headers['Cache-Control']=='no-store' and 'Historical ENTITY component lifecycle' in body
@@ -171,7 +224,8 @@ def test_admin_history_view(console,monkeypatch):
 def test_resource_only_component_view_without_canonical_chassis(setup,monkeypatch):
     m,s,cfg,j=configure(setup,monkeypatch);t=time.time()-30
     rows=fixture_rows();rows[1]['serial']=b''
-    for seq,r in enumerate((report(rows),report(rows,120,20)),1):assert send(s,cfg,samples(j,[r],t+seq,seq))['ack']==seq
+    for seq,r in enumerate((report(rows),report(rows,120,20)),1):
+        assert send(s,cfg,samples(j,[r],t+seq,seq))['ack']==seq
     v=ctrl.topology_history_detail(m,cfg['site'],cfg['generation'],2)
     assert v['disposition']=='identity_resource_only' and v['entity_lifecycle']['prior_seq']==1
     assert v['entity_lifecycle']['events'][0]['state']=='reported_identity_unproven'
@@ -180,7 +234,8 @@ def test_resource_only_component_view_without_canonical_chassis(setup,monkeypatc
 def test_parent_reindex_and_child_continuity():
     old=fixture_rows();new=fixture_rows();new[11]=new.pop(1)
     for r in new.values():
-        if r['parent']==1:r['parent']=11
+        if r['parent']==1:
+            r['parent']=11
     events=e.compare(report(old),report(new,120,110))
     assert next(x for x in events if x['prior_index']=='2')['state']=='reported_identity_reobserved'
     assert next(x for x in events if x['prior_index']=='1')['state']=='reported_identity_reindexed'

@@ -67,8 +67,10 @@ def test_real_full_sqlite_vault_restore_retires_old_and_new_tokens(tmp_path):
     try:
         m.unlock_vault(PW);s=Sites(m)
         for retired in (cfg,recent):
-            with pytest.raises(PermissionError): assignment(s,retired)
-            with pytest.raises(PermissionError): send(s,retired,samples(old,result('system',facts()),time.time(),2))
+            with pytest.raises(PermissionError):
+                assignment(s,retired)
+            with pytest.raises(PermissionError):
+                send(s,retired,samples(old,result('system',facts()),time.time(),2))
         assert s.all()[0]['status']=='Re-pair required'
         assert snmp.system_state(m,'sw')=='unknown'
         assert m.inv.get_facts('sw')['last_polled']==t  # retain historical observation
@@ -82,15 +84,18 @@ def test_real_full_sqlite_vault_restore_retires_old_and_new_tokens(tmp_path):
     try:
         m.unlock_vault(PW);s=Sites(m)
         for retired in (cfg,recent,fresh):
-            with pytest.raises(PermissionError): assignment(s,retired)
+            with pytest.raises(PermissionError):
+                assignment(s,retired)
     finally: m.close()
 
 
 def test_restore_after_fence_already_in_use(tmp_path):
     home=tmp_path/'home';home.mkdir()
-    with fence.offline_recovery(home,CONF): pass
+    with fence.offline_recovery(home,CONF):
+        pass
     m,s,cfg=create_fixture(home)
-    try: old=assignment(s,cfg)['system']['key']
+    try:
+        old=assignment(s,cfg)['system']['key']
     finally: m.close()
     snap=tmp_path/'snap';snapshot(home,snap)
     assert not any('site-restore-epoch' in x['path'] for x in json.loads((snap/'manifest.json').read_text())['files'])
@@ -98,7 +103,8 @@ def test_restore_after_fence_already_in_use(tmp_path):
     m=manager(home)
     try:
         m.unlock_vault(PW);s=Sites(m)
-        with pytest.raises(PermissionError): assignment(s,cfg)
+        with pytest.raises(PermissionError):
+            assignment(s,cfg)
         new=s.configure('branch','Branch',['sw'],'test');new['instance']='b'*32
         assert assignment(s,new)['system']['key']!=old
     finally: m.close()
@@ -117,12 +123,15 @@ def test_failed_restore_retains_pending_and_prior_files(tmp_path,monkeypatch):
     v=Vault(home/'credentials.vault');v.create(PW,iters=1000);v.set_secret('a',community='fixture')
     snap=tmp_path/'snap';snapshot(home,snap);(home/'file').write_text('new')
     old_apply=lc._apply_record_metadata
-    def fail(*a): raise OSError('fixture copy failure')
+    def fail(*a):
+        raise OSError('fixture copy failure')
     monkeypatch.setattr(lc,'_apply_record_metadata',fail)
-    with pytest.raises(lc.LifecycleError,match='fixture copy failure'):restore(home,snap)
+    with pytest.raises(lc.LifecycleError,match='fixture copy failure'):
+        restore(home,snap)
     assert (home/'file').read_text()=='new'
     assert fence.marker_path(home).read_text().startswith('pending:')
-    with pytest.raises(RuntimeError,match='incomplete'): v.get_secret('a')
+    with pytest.raises(RuntimeError,match='incomplete'):
+        v.get_secret('a')
     assert not fence.pair_current(home,'a'*64)
     monkeypatch.setattr(lc,'_apply_record_metadata',old_apply)
     assert restore(home,snap)['restored'];assert (home/'file').read_text()=='old'
@@ -135,8 +144,10 @@ def test_process_death_after_pending_is_fail_closed(tmp_path):
     cp=subprocess.run([sys.executable,'-c',script,str(home)],timeout=10)
     assert cp.returncode==71
     assert fence.marker_path(home).read_text().startswith('pending:')
-    with pytest.raises(RuntimeError,match='incomplete'): fence.current(home)
-    with fence.offline_recovery(home,CONF): pass
+    with pytest.raises(RuntimeError,match='incomplete'):
+        fence.current(home)
+    with fence.offline_recovery(home,CONF):
+        pass
     assert len(fence.current(home))==64
 
 
@@ -144,29 +155,36 @@ def test_refuse_concurrent_offline_or_active_vault(tmp_path):
     home=tmp_path/'home';home.mkdir();v=Vault(home/'credentials.vault');v.create(PW,iters=1000)
     with v.guard():
         with pytest.raises(RuntimeError,match='Active Vault'): 
-            with fence.offline_recovery(home,CONF): pytest.fail('active writer')
+            with fence.offline_recovery(home,CONF):
+                pytest.fail('active writer')
     assert not fence.marker_path(home).exists()
     with fence.offline_recovery(home,CONF):
         pending=fence.marker_path(home).read_bytes()
         with pytest.raises(RuntimeError,match='Another offline'):
-            with fence.offline_recovery(home,CONF): pytest.fail('parallel restore')
+            with fence.offline_recovery(home,CONF):
+                pytest.fail('parallel restore')
         assert fence.marker_path(home).read_bytes()==pending
 
 
 @pytest.mark.parametrize('kind',['bad','symlink','hardlink','permissions','directory','fifo'])
 def test_unsafe_marker_fails_closed(tmp_path,kind):
     home=tmp_path/'home';home.mkdir();p=fence.marker_path(home)
-    if kind=='symlink': p.symlink_to(tmp_path/'absent')
+    if kind=='symlink':
+        p.symlink_to(tmp_path/'absent')
     elif kind=='hardlink':
         other=tmp_path/'other';other.write_text('ready:'+'a'*64+'\n');os.link(other,p)
-    elif kind=='directory': p.mkdir()
-    elif kind=='fifo': os.mkfifo(p)
+    elif kind=='directory':
+        p.mkdir()
+    elif kind=='fifo':
+        os.mkfifo(p)
     else:
         p.write_text('bad' if kind=='bad' else 'ready:'+'a'*64+'\n')
-        if kind=='permissions':p.chmod(0o666)
+        if kind=='permissions':
+            p.chmod(0o666)
     assert not fence.pair_current(home,'a'*64)
     with pytest.raises((OSError,RuntimeError)):
-        with fence.offline_recovery(home,CONF): pytest.fail('unsafe')
+        with fence.offline_recovery(home,CONF):
+            pytest.fail('unsafe')
 
 
 def test_postgres_switch_rotates_epoch_without_connecting(tmp_path):
@@ -188,7 +206,8 @@ def test_postgres_switch_rotates_epoch_without_connecting(tmp_path):
 def test_no_snapshot_nested_in_target(tmp_path):
     home=tmp_path/'home';home.mkdir();(home/'file').write_text('keep')
     snap=home/'snap';snapshot(home,snap)
-    with pytest.raises(lc.LifecycleError,match='outside restored home'):restore(home,snap)
+    with pytest.raises(lc.LifecycleError,match='outside restored home'):
+        restore(home,snap)
     assert (home/'file').read_text()=='keep' and snap.exists()
     assert not fence.marker_path(home).exists()
 
@@ -209,7 +228,8 @@ def test_known_ha_restore_and_switch_refused_before_epoch_change(tmp_path):
     with pytest.raises(lc.LifecycleError,match='HA recovery'):
         lc.switch_postgres_database(str(home),'backup',confirm='SWITCH_POSTGRES_ROLLBACK',offline_confirm=CONF)
     settings.write_text(json.dumps({'optional_high_availability':False,'core_db_backend':'postgres','pg_dbname':'prod'}))
-    with pytest.raises(lc.LifecycleError,match='HA recovery'):restore(home,snap)
+    with pytest.raises(lc.LifecycleError,match='HA recovery'):
+        restore(home,snap)
     assert not fence.marker_path(home).exists()
 
 
@@ -217,7 +237,8 @@ def test_relocation_refused_before_mutation(tmp_path):
     home=tmp_path/'home';home.mkdir();(home/'file').write_text('keep')
     snap=tmp_path/'snap';snapshot(home,snap)
     other=tmp_path/'other';other.mkdir();(other/'file').write_text('do-not-touch')
-    with pytest.raises(lc.LifecycleError,match='in-place'):restore(other,snap)
+    with pytest.raises(lc.LifecycleError,match='in-place'):
+        restore(other,snap)
     assert (other/'file').read_text()=='do-not-touch' and not fence.marker_path(other).exists()
 
 
@@ -234,7 +255,8 @@ lc.restore_local_snapshot(sys.argv[2],home=sys.argv[1],confirm=lc.CONFIRM_RESTOR
     assert cp.returncode==-signal.SIGKILL
     assert fence.marker_path(home).read_text().startswith('pending:')
     assert any((p/'file').read_text()=='new' for p in tmp_path.glob('home.pre-r60-restore-*'))
-    with pytest.raises(RuntimeError,match='incomplete'):fence.current(home)
+    with pytest.raises(RuntimeError,match='incomplete'):
+        fence.current(home)
     assert restore(home,snap)['restored'] and (home/'file').read_text()=='old'
 
 
@@ -246,9 +268,12 @@ def test_service_only_pair_rejected_during_recovery_and_after_epoch(tmp_path):
         s=Sites(m);cfg=s.configure('branch','Branch',['sw'],'test');cfg['instance']='a'*32
         assert assignment(s,cfg)
         with fence.offline_recovery(home,CONF):
-            with pytest.raises(PermissionError):assignment(s,cfg)
-            with pytest.raises(ValueError,match='recovery'):s.configure('branch','Branch',['sw'],'test')
-        with pytest.raises(PermissionError):assignment(s,cfg)
+            with pytest.raises(PermissionError):
+                assignment(s,cfg)
+            with pytest.raises(ValueError,match='recovery'):
+                s.configure('branch','Branch',['sw'],'test')
+        with pytest.raises(PermissionError):
+            assignment(s,cfg)
         fresh=s.configure('branch','Branch',['sw'],'test');fresh['instance']='b'*32
         assert assignment(s,fresh)
     finally:m.close()
@@ -258,14 +283,16 @@ def test_mismatched_snapshot_config_refused(tmp_path):
     home=tmp_path/'home';home.mkdir();(home/'file').write_text('old')
     cfg=tmp_path/'default';cfg.write_text('NETCONFIG_HOME=/other-home\n')
     snap=tmp_path/'snap';lc.create_local_snapshot(str(home),str(snap),config_path=str(cfg),min_free_bytes=0)
-    with pytest.raises(lc.LifecycleError,match='different recovery home'):restore(home,snap)
+    with pytest.raises(lc.LifecycleError,match='different recovery home'):
+        restore(home,snap)
     assert not fence.marker_path(home).exists()
 
 
 def test_noop_pg_switch_does_not_clear_pending(tmp_path):
     home=tmp_path/'home';home.mkdir();(home/'settings.json').write_text(json.dumps({'core_db_backend':'postgres','pg_dbname':'prod'}))
     with pytest.raises(RuntimeError,match='simulated'):
-        with fence.offline_recovery(home,CONF): raise RuntimeError('simulated')
+        with fence.offline_recovery(home,CONF):
+            raise RuntimeError('simulated')
     pending=fence.marker_path(home).read_bytes()
     with pytest.raises(lc.LifecycleError,match='incomplete'):
         lc.switch_postgres_database(str(home),'prod',confirm='SWITCH_POSTGRES_ROLLBACK',offline_confirm=CONF)
@@ -276,9 +303,12 @@ def test_ambiguous_ready_publication_returns_to_pending(tmp_path,monkeypatch):
     home=tmp_path/'home';home.mkdir();publish=fence._publish
     def failure(path,value):
         publish(path,value)
-        if value.startswith('ready:'):raise OSError('simulated post-replace error')
+        if value.startswith('ready:'):
+            raise OSError('simulated post-replace error')
     monkeypatch.setattr(fence,'_publish',failure)
     with pytest.raises(OSError,match='post-replace'):
-        with fence.offline_recovery(home,CONF):pass
+        with fence.offline_recovery(home,CONF):
+            pass
     assert fence.marker_path(home).read_text().startswith('pending:')
-    with pytest.raises(RuntimeError,match='incomplete'):fence.current(home)
+    with pytest.raises(RuntimeError,match='incomplete'):
+        fence.current(home)

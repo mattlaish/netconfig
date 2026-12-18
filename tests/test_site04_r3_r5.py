@@ -36,8 +36,10 @@ def large_wire(monkeypatch,mode='ok'):
         return [(oid,{7:1,8:4,9:2,17:2 if mode=='changed_status' else 1}[int(oid.lstrip('.').split('.')[len(route.BASE.split('.'))])]) for oid in oids]
     def nxt(host,params,oids,engine,*args):
         cursor=oids[0].lstrip('.');calls.append(cursor)
-        if mode=='nonadvancing':return [(cursor,1)]
-        if mode=='null':return [(root+'.'+indices[0],None)]
+        if mode=='nonadvancing':
+            return [(cursor,1)]
+        if mode=='null':
+            return [(root+'.'+indices[0],None)]
         return [(root+'.'+indices[len(calls)-1],2 if mode=='inactive' else 1)]
     monkeypatch.setattr(snmp,'get_oids',get);monkeypatch.setattr(snmp,'getnext_v3',nxt)
     monkeypatch.setattr(snmp,'_engine_for',lambda *a:(b'engine',1,100))
@@ -69,36 +71,51 @@ def test_old_count_refusal_and_small_table(monkeypatch):
 @pytest.mark.parametrize('case',['unmapped','nonpositive','unchunked','noauth','wrongtarget','false'])
 def test_large_assignment_refusal(case):
     j=large_job()
-    if case=='unmapped':j.pop('route_scope')
-    elif case=='nonpositive':j.pop('positive_route_resources')
-    elif case=='unchunked':j.pop('chunked')
-    elif case=='noauth':j['credential']={'username':'u'}
-    elif case=='wrongtarget':j['target']='route_neighbors'
+    if case=='unmapped':
+        j.pop('route_scope')
+    elif case=='nonpositive':
+        j.pop('positive_route_resources')
+    elif case=='unchunked':
+        j.pop('chunked')
+    elif case=='noauth':
+        j['credential']={'username':'u'}
+    elif case=='wrongtarget':
+        j['target']='route_neighbors'
     else:j['route_large_sample']=False
-    with pytest.raises(ValueError):site.validate_job(j)
+    with pytest.raises(ValueError):
+        site.validate_job(j)
 
 @pytest.mark.parametrize('case',['unassigned','optional','count','coverage','gap','rows','metric'])
 def test_large_receipt_refusal(case):
     j=large_job();p=mapped([V4],SCOPE);p.update(count_before=129,count_after=129);r=positive(p)[0]
     r['detail']=q.encode_tables('partial_coverage',{'route_rows':'partial_columns'})
     assert site.validate_result(j,[r])==[r]
-    if case=='unassigned':j.pop('route_large_sample')
-    elif case=='optional':r['evidence']['vendor_fib']={}
-    elif case=='count':r['evidence']['count_after']=130
-    elif case=='coverage':r['detail']=q.encode_tables('partial_coverage',{'route_rows':'walk_values_returned','route_metrics':'not_collected'})
-    elif case=='gap':r['detail']=q.encode_resources('partial_coverage',{'route_rows':'partial_columns'},[['route_rows',V4[:-1]+'2','partial_columns']],False)
-    elif case=='rows':r['evidence']['rows']*=33
+    if case=='unassigned':
+        j.pop('route_large_sample')
+    elif case=='optional':
+        r['evidence']['vendor_fib']={}
+    elif case=='count':
+        r['evidence']['count_after']=130
+    elif case=='coverage':
+        r['detail']=q.encode_tables('partial_coverage',{'route_rows':'walk_values_returned','route_metrics':'not_collected'})
+    elif case=='gap':
+        r['detail']=q.encode_resources('partial_coverage',{'route_rows':'partial_columns'},[['route_rows',V4[:-1]+'2','partial_columns']],False)
+    elif case=='rows':
+        r['evidence']['rows']*=33
     else:r['evidence']['rows'][0]['metrics']=[1,None,None,None,None]
-    with pytest.raises(ValueError):site.validate_result(j,[r])
+    with pytest.raises(ValueError):
+        site.validate_result(j,[r])
 
 
 def configure_routes(setup,monkeypatch,legacy=False):
     m,s,cfg=setup
     monkeypatch.setenv('NETCONFIG_SITE04_POSITIVE_ROUTE_RESOURCES','1');monkeypatch.setenv(inv.FLAG,'1')
     monkeypatch.setenv('NETCONFIG_SITE04_ROUTE_NEIGHBOR_NEGATIVE' if legacy else 'NETCONFIG_SITE04_LARGE_ROUTE_SAMPLE','1')
-    if legacy:monkeypatch.setenv('NETCONFIG_SITE04_ROUTE_LEGACY_NEIGHBOR_NEGATIVE','1')
+    if legacy:
+        monkeypatch.setenv('NETCONFIG_SITE04_ROUTE_LEGACY_NEIGHBOR_NEGATIVE','1')
     m.vault.set_secret('branch-snmp',snmp_user='u',snmp_auth_proto='sha256',snmp_auth_pass='fixture-auth',snmp_route_contexts=scopes());m.inv.upsert(name='sw',snmp_version='v3')
-    def dispatch(**kw):return s.assignment(cfg['site'],cfg['token'],cfg['instance'],allow_routes=True,allow_route_neighbors=True,allow_positive_routes=True,allow_route_neighbor_negative=True,**kw)['jobs']
+    def dispatch(**kw):
+        return s.assignment(cfg['site'],cfg['token'],cfg['instance'],allow_routes=True,allow_route_neighbors=True,allow_positive_routes=True,allow_route_neighbor_negative=True,**kw)['jobs']
     target='route_neighbors' if legacy else 'routes'
     assert not any(j['target']==target for j in dispatch())
     jobs=dispatch(**({'allow_route_legacy_neighbor_negative':True} if legacy else {'allow_route_large_sample':True}))
@@ -120,7 +137,8 @@ def cx_specs(values):
 @pytest.mark.parametrize('idx,ok',[(IDX,True),('1.65.1.66',True),('0.1.65',False),('2.65.1.66',False),('1.31.1.66',False),('1.65.1.66.0',False),('01.65.1.66',False)])
 def test_cx_index(idx,ok):
     specs=cx_specs({CX+'.3.'+idx:'42'});assert bool(specs)==ok
-    if ok:assert specs[0]['resource']=='module-'+idx and specs[0]['status']=='UNKNOWN'
+    if ok:
+        assert specs[0]['resource']=='module-'+idx and specs[0]['status']=='UNKNOWN'
 
 
 def test_cx_family_and_bounds():
@@ -139,7 +157,8 @@ def test_cx_real_site_projection(setup,monkeypatch):
     assert m.channels.for_device('sw','vendor.aruba.cx_cpu','module-'+IDX)['values']['value']==42
 
 
-def legacy_job():return dict(neighbor_assigned(),route_legacy_neighbor_negative=True)
+def legacy_job():
+    return dict(neighbor_assigned(),route_legacy_neighbor_negative=True)
 LEGACY=dict(A,source='ipNetToMediaTable',neighbor_type='dynamic',state='')
 LEG_IDX='1.192.0.2.1'
 
@@ -148,7 +167,8 @@ def legacy_wire(monkeypatch,typ=3,mode='ok',up=100):
     reads=[];ident=[];mac=bytes.fromhex(LEGACY['mac'].replace(':',''));engine=b'fixture-engine'
     def walk(host,columns,**kw):
         assert kw['v3'].context_name==SCOPE['context_name'].encode()
-        if n.MODERN in columns[0]:return {}
+        if n.MODERN in columns[0]:
+            return {}
         vals={2:mac,3:LEGACY['ip'],4:typ}
         return {LEG_IDX:{c:vals[int(c.split('.')[-1])] for c in columns if vals[int(c.split('.')[-1])] is not None}}
     def get(host,oids,**kw):
@@ -166,7 +186,8 @@ def test_legacy_typed_collector(monkeypatch,typ,state):
         assert r['status']=='observed' and r['evidence']['rows'][0]['neighbor_type']==state and r[n.FIELD]['legacy_invalid']==[]
     else:
         assert r['status']=='unknown'
-        if typ==2:assert r[n.FIELD]['legacy_invalid']==[dict(index=LEG_IDX,mac=LEGACY['mac'],type=2)] and len(reads)==2
+        if typ==2:
+            assert r[n.FIELD]['legacy_invalid']==[dict(index=LEG_IDX,mac=LEGACY['mac'],type=2)] and len(reads)==2
         else:assert n.FIELD not in r
 
 @pytest.mark.parametrize('mode',['changed','wrong_ip','boot'])
@@ -177,11 +198,14 @@ def test_legacy_unstable_refusal(monkeypatch,mode):
 def test_legacy_proof_and_wire_negotiation(monkeypatch):
     legacy_wire(monkeypatch,2);j=legacy_job();r=site.collect(j)
     old=dict(j);old.pop('route_legacy_neighbor_negative')
-    with pytest.raises(ValueError):site.validate_result(old,r)
+    with pytest.raises(ValueError):
+        site.validate_result(old,r)
     bad=copy.deepcopy(r);bad[0][n.FIELD]['legacy_invalid'][0]['index']='1.192.0.2.256'
-    with pytest.raises(ValueError):site.validate_result(j,bad)
+    with pytest.raises(ValueError):
+        site.validate_result(j,bad)
     legacy_wire(monkeypatch,3);a=site.collect(j);a[0]['evidence']['rows'][0]['neighbor_type']=''
-    with pytest.raises(ValueError):site.validate_result(j,a)
+    with pytest.raises(ValueError):
+        site.validate_result(j,a)
 
 
 def test_legacy_real_invalidation_retains_positive(setup,monkeypatch):
@@ -199,7 +223,8 @@ def test_expanded_context_budget_admission(setup,monkeypatch):
     secret=dict(snmp_user='u',snmp_auth_proto='sha256',snmp_auth_pass='fixture-auth',snmp_route_contexts=sc)
     monkeypatch.delenv('NETCONFIG_SITE04_EXPANDED_ROUTE_CONTEXTS',raising=False)
     m.vault.set_secret('branch-snmp',**secret);m.inv.upsert(name='sw',snmp_version='v3')
-    def jobs():return s.assignment(cfg['site'],cfg['token'],cfg['instance'],allow_routes=True,allow_route_neighbors=True)['jobs']
+    def jobs():
+        return s.assignment(cfg['site'],cfg['token'],cfg['instance'],allow_routes=True,allow_route_neighbors=True)['jobs']
     assert not any(j['target'] in ('routes','route_neighbors') for j in jobs())
     monkeypatch.setenv('NETCONFIG_SITE04_EXPANDED_ROUTE_CONTEXTS','1')
     assigned=[j for j in jobs() if j['target'] in ('routes','route_neighbors')]
@@ -217,17 +242,20 @@ def test_expanded_context_budget_admission(setup,monkeypatch):
 @pytest.mark.parametrize('n_contexts',[0,17,33])
 def test_expanded_context_refuses_above_cap(n_contexts,monkeypatch):
     monkeypatch.setenv('NETCONFIG_SITE04_EXPANDED_ROUTE_CONTEXTS','1')
-    with pytest.raises(ValueError):route.configured_scopes({'snmp_route_contexts':[dict(context_name=f'ctx-{i}',vrf_label=f'VRF-{i}') for i in range(n_contexts)]},limit=route.route_context_limit())
+    with pytest.raises(ValueError):
+        route.configured_scopes({'snmp_route_contexts':[dict(context_name=f'ctx-{i}',vrf_label=f'VRF-{i}') for i in range(n_contexts)]},limit=route.route_context_limit())
 
 
 def test_typed_empty_requires_type_column_boundary():
     from test_site04_neighbor_negative import report, OUT
     j=legacy_job();r=report(j,empty=True);r[0][n.FIELD]['legacy_invalid']=[]
-    with pytest.raises(ValueError):site.validate_result(j,r)
+    with pytest.raises(ValueError):
+        site.validate_result(j,r)
     r[0][n.FIELD]['empty_boundaries']=[OUT]*20
     assert site.validate_result(j,r)==r
     r[0][n.FIELD]['empty_boundaries'][9]=n.LEGACY+'.1.4.1'
-    with pytest.raises(ValueError):site.validate_result(j,r)
+    with pytest.raises(ValueError):
+        site.validate_result(j,r)
 
 @pytest.mark.parametrize('category',['ip_neighbors','vlan_fdb'])
 def test_nonadjacent_exact_disjoint_receipt(setup,monkeypatch,category):
@@ -250,8 +278,10 @@ def test_nonadjacent_incomplete_interval_refused(setup,monkeypatch,mode):
     from netconfig import site_snmp_controller as ctrl
     m,s,cfg,j,t=mapping_gap(setup,monkeypatch,'ip_neighbors');system=assignment(s,cfg)['system']
     seq=4
-    if mode=='unknown':send(s,cfg,samples(system,site.unknown('system',reason='timeout'),t+3,3))
-    if mode=='same_stream':send(s,cfg,samples(j,site.unknown('ip_neighbors',job=j,reason='timeout'),t+3,3))
+    if mode=='unknown':
+        send(s,cfg,samples(system,site.unknown('system',reason='timeout'),t+3,3))
+    if mode=='same_stream':
+        send(s,cfg,samples(j,site.unknown('ip_neighbors',job=j,reason='timeout'),t+3,3))
     if mode=='evicted':
         monkeypatch.setattr(ctrl,'ARCHIVE_ROWS',0);send(s,cfg,samples(system,result('system',facts()),t+3,3));monkeypatch.setattr(ctrl,'ARCHIVE_ROWS',1)
     assert send(s,cfg,samples(j,mapping_positive(monkeypatch,j,'ip_neighbors'),t+4,seq))=={'ack':seq}

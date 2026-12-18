@@ -232,7 +232,8 @@ def report(manager,ident,days=30,*,now=None,target=None,minimum_coverage=None):
                     if 'budget' not in str(exc):
                         raise
                     value=_unknown(day,end,'detail_budget_exceeded')
-            for key,v in value['seconds'].items():totals[key]+=v
+            for key,v in value['seconds'].items():
+                totals[key]+=v
             daily.append({'day':day,'end':end,**value})
         from .availability_policy_time import adjusted
         try:
@@ -313,7 +314,8 @@ def group_report(manager, group, days=30, *, now=None):
         totals={s:0. for s in STATES}; sensors=[]; member_devices=set()
         for row in rows:
             result=report(manager,row['id'],days,now=now)
-            for state,value in result['seconds'].items():totals[state]+=value
+            for state,value in result['seconds'].items():
+                totals[state]+=value
             member_devices.add(row['device'])
             sensors.append({**dict(row),'availability':result['availability'],'coverage':result['coverage'],'target':result['target'],'seconds':result['seconds']})
     known=totals['UP']+totals['DOWN'];eligible=known+totals['UNKNOWN']

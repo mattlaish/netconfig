@@ -29,7 +29,8 @@ def parse(value=PLAN):
     {'system_identifier':"1';SELECT"},{'database_oid':True},{'role_oid':0},{'timeline_id':2**32},
     {'layout_plan_sha256':'0'*64},{'owner_plan_sha256':'0'*64},{'checkpoint_sha256':'0'*64},{'extra':1}])
 def test_plan_refused(change):
-    with pytest.raises(ValueError):parse(PLAN|change)
+    with pytest.raises(ValueError):
+        parse(PLAN|change)
 
 
 def test_plan_exact_and_fixed_sql():
@@ -45,7 +46,8 @@ def test_plan_exact_and_fixed_sql():
     assert 'TERMINATE_BACKEND' not in write.upper() and 'GRANT ' not in write.upper()
     assert r.login_predicate(p,False) in probe and r.login_predicate(p,False) in write
     raw=pub.canonical(PLAN)
-    with pytest.raises(ValueError):r.parse(raw,'0'*64,LRAW,CRAW,ORAW)
+    with pytest.raises(ValueError):
+        r.parse(raw,'0'*64,LRAW,CRAW,ORAW)
 
 
 @pytest.fixture
@@ -57,7 +59,8 @@ def prepared(tmp_path,monkeypatch):
     @contextmanager
     def locked(path):
         assert str(path)==CLUSTER_PLAN['state_dir']
-        with actual(state) as fd:yield fd
+        with actual(state) as fd:
+            yield fd
     monkeypatch.setattr(pub,'locked_state',locked)
     monkeypatch.setattr(r,'owner_check',lambda *args:OBS)
     return state,layout.digest(pub.canonical(PLAN))
@@ -71,7 +74,8 @@ def model(monkeypatch,values):
     calls=[];it=iter(values)
     def fake(l,sql):
         calls.append(sql);result=next(it)
-        if isinstance(result,Exception):raise result
+        if isinstance(result,Exception):
+            raise result
         return result
     monkeypatch.setattr(r,'run_psql',fake)
     return calls
@@ -86,23 +90,27 @@ def test_success_durable_intent_then_receipt(prepared,monkeypatch):
     assert (state/'database-retirement-intent-2.json').is_file()
     assert (state/'database-retirement-receipt-2.json').stat().st_mode&0o777==0o600
     assert sum('ALTER ROLE' in c for c in calls)==1
-    with pytest.raises(ValueError):action(prepared)
+    with pytest.raises(ValueError):
+        action(prepared)
     assert len(calls)==4
 
 
 @pytest.mark.parametrize('before',['hold','nologin','retired'])
 def test_bad_initial_observation_no_intent(prepared,monkeypatch,before):
     state,_=prepared;calls=model(monkeypatch,[before])
-    with pytest.raises(ValueError):action(prepared)
+    with pytest.raises(ValueError):
+        action(prepared)
     assert len(calls)==1 and 'ALTER ROLE' not in calls[0]
     assert not list(state.glob('database-retirement-*-2.json'))
 
 
 def test_lost_result_reconcile_read_only(prepared,monkeypatch):
     state,_=prepared;calls=model(monkeypatch,['login',TimeoutError('uncertain commit')])
-    with pytest.raises(TimeoutError):action(prepared)
+    with pytest.raises(TimeoutError):
+        action(prepared)
     assert (state/'database-retirement-intent-2.json').is_file() and not (state/'database-retirement-receipt-2.json').exists()
-    with pytest.raises(ValueError):action(prepared)
+    with pytest.raises(ValueError):
+        action(prepared)
     assert len(calls)==2
     calls=model(monkeypatch,['nologin','nologin'])
     out=action(prepared,reconcile=True)
@@ -113,33 +121,39 @@ def test_lost_result_reconcile_read_only(prepared,monkeypatch):
 @pytest.mark.parametrize('after',['hold','login'])
 def test_postcommit_uncertainty_holds(prepared,monkeypatch,after):
     state,_=prepared;calls=model(monkeypatch,['login','retired',after])
-    with pytest.raises(ValueError):action(prepared)
+    with pytest.raises(ValueError):
+        action(prepared)
     assert (state/'database-retirement-intent-2.json').exists() and not (state/'database-retirement-receipt-2.json').exists()
     calls=model(monkeypatch,[after])
-    with pytest.raises(ValueError):action(prepared,reconcile=True)
+    with pytest.raises(ValueError):
+        action(prepared,reconcile=True)
     assert 'ALTER ROLE' not in calls[0]
 
 
 def test_changed_owner_refuses_before_mutation(prepared,monkeypatch):
     it=iter([OBS,OBS|{'hold_sha256':'d'*64}]);monkeypatch.setattr(r,'owner_check',lambda *a:next(it))
     calls=model(monkeypatch,['login'])
-    with pytest.raises(ValueError):action(prepared)
+    with pytest.raises(ValueError):
+        action(prepared)
     assert len(calls)==1 and not list(prepared[0].glob('database-retirement-*-2.json'))
 
 
 def test_changed_owner_after_mutation_retains_intent(prepared,monkeypatch):
     it=iter([OBS,OBS,OBS|{'hold_sha256':'d'*64}]);monkeypatch.setattr(r,'owner_check',lambda *a:next(it))
     calls=model(monkeypatch,['login','retired'])
-    with pytest.raises(ValueError):action(prepared)
+    with pytest.raises(ValueError):
+        action(prepared)
     assert len(calls)==2 and (prepared[0]/'database-retirement-intent-2.json').exists()
     assert not (prepared[0]/'database-retirement-receipt-2.json').exists()
 
 
 def test_reconcile_missing_or_tampered_intent(prepared,monkeypatch):
     calls=model(monkeypatch,[])
-    with pytest.raises(FileNotFoundError):action(prepared,reconcile=True)
+    with pytest.raises(FileNotFoundError):
+        action(prepared,reconcile=True)
     path=prepared[0]/'database-retirement-intent-2.json';path.write_bytes(b'{}');path.chmod(0o600)
-    with pytest.raises(ValueError):action(prepared,reconcile=True)
+    with pytest.raises(ValueError):
+        action(prepared,reconcile=True)
     assert calls==[]
 
 
@@ -154,9 +168,11 @@ def test_psql_command_is_fixed(monkeypatch,stdout,ok):
         assert kw['input']==b'synthetic SQL' and kw['check'] and kw['timeout']==30
         return SimpleNamespace(stdout=stdout,stderr=b'')
     monkeypatch.setattr(r.subprocess,'run',fake)
-    if ok:assert r.run_psql(l,'synthetic SQL') in ('login','retired')
+    if ok:
+        assert r.run_psql(l,'synthetic SQL') in ('login','retired')
     else:
-        with pytest.raises(ValueError):r.run_psql(l,'synthetic SQL')
+        with pytest.raises(ValueError):
+            r.run_psql(l,'synthetic SQL')
 
 
 @pytest.fixture
@@ -181,12 +197,14 @@ def owner_files(tmp_path,monkeypatch):
     @contextmanager
     def open_mount(path):
         assert path==c['mountpoint'];fd=os.open(mount,os.O_RDONLY|os.O_DIRECTORY)
-        try:yield fd
+        try:
+            yield fd
         finally:os.close(fd)
     monkeypatch.setattr(layout,'root_directory',open_mount)
     real_lstat=os.lstat
     def lstat(path,*a,**kw):
-        if path==layout.SOCKET_DIR:return SimpleNamespace(st_uid=uid,st_mode=0o40755)
+        if path==layout.SOCKET_DIR:
+            return SimpleNamespace(st_uid=uid,st_mode=0o40755)
         return real_lstat(path,*a,**kw)
     monkeypatch.setattr(r.os,'lstat',lstat)
     return p,l,c,o,pg,observation
@@ -201,18 +219,21 @@ def test_owner_verifies_actual_prepared_pg_files(owner_files):
 @pytest.mark.parametrize('name,contents',[('pg_hba.conf',b'local all all trust\n'),('postgresql.auto.conf',b"listen_addresses='*'\n"),('PG_VERSION',b'16\n')])
 def test_owner_changed_pg_file_refused(owner_files,name,contents):
     p,l,c,o,pg,_=owner_files;(pg/name).write_bytes(contents)
-    with pytest.raises(ValueError):r.owner_check(-1,p,l,c,o)
+    with pytest.raises(ValueError):
+        r.owner_check(-1,p,l,c,o)
 
 
 def test_owner_mount_device_refused(owner_files,monkeypatch):
     p,l,c,o,_,_=owner_files;monkeypatch.setattr(q,'read_owner_storage',lambda *a:{'device':'0:0'})
-    with pytest.raises(ValueError):r.owner_check(-1,p,l,c,o)
+    with pytest.raises(ValueError):
+        r.owner_check(-1,p,l,c,o)
 
 
 def test_owner_active_service_refused(owner_files,monkeypatch):
     p,l,c,o,_,_=owner_files
     monkeypatch.setattr(q,'read_unit_values',lambda unit:props(unit,masked=False))
-    with pytest.raises(ValueError):r.owner_check(-1,p,l,c,o)
+    with pytest.raises(ValueError):
+        r.owner_check(-1,p,l,c,o)
 
 
 
@@ -220,7 +241,8 @@ def test_unresolved_cluster_stop_blocks_db_mutation(prepared,monkeypatch):
     state,_=prepared
     path=state/'cluster-stop-intent-2.json';path.write_bytes(b'{}');path.chmod(0o600)
     calls=model(monkeypatch,[])
-    with pytest.raises(ValueError,match='Unresolved cluster stop'):action(prepared)
+    with pytest.raises(ValueError,match='Unresolved cluster stop'):
+        action(prepared)
     assert not calls and not (state/'database-retirement-intent-2.json').exists()
 
 
@@ -228,5 +250,6 @@ def test_storage_start_journal_blocks_retirement(prepared,monkeypatch):
     state,_=prepared
     path=state/'storage-start-intent-2.json';path.write_bytes(b'{}');path.chmod(0o600)
     calls=model(monkeypatch,[])
-    with pytest.raises(ValueError,match='Storage startup journal'):action(prepared)
+    with pytest.raises(ValueError,match='Storage startup journal'):
+        action(prepared)
     assert not calls and not list(state.glob('database-retirement-*-2.json'))

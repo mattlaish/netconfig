@@ -17,7 +17,8 @@ def test_sensor_admission_and_freshness(console):
     batch=stop.scoped_pause(m,approved,5,'change','admin',now=t+1)
     assert not claim_check(m,'a',key)
     assert not claim_check(m,'a','*')
-    with pytest.raises(ValueError,match='Stop-check'): monitor.run_device_checks(m,m.inv.get('a'))
+    with pytest.raises(ValueError,match='Stop-check'):
+        monitor.run_device_checks(m,m.inv.get('a'))
     assert service_channels.current(m,'a','service.port_state','tcp/25',t+2)['state']=='paused'
     assert service_channels.current(m,'a','service.port_state','tcp/26',t+2)['state']=='up'
     s,_=schedule(console)
@@ -40,17 +41,20 @@ def test_group_atomic_drain_and_snapshot(console):
     preview=stop.scoped_preview(m,'group','g'); assert len(preview['jobs'])==3
     assert claim_check(m,'b','*')
     try:
-        with pytest.raises(ValueError,match='drained'):stop.scoped_pause(m,preview,5,'change','admin')
+        with pytest.raises(ValueError,match='drained'):
+            stop.scoped_pause(m,preview,5,'change','admin')
         assert stop.scoped_history(m,'group','g')==[]
     finally:release_check(m,'b','*')
     m.inv.set_group_members('g',['a','b','c'])
-    with pytest.raises(ValueError,match='Scope changed'):stop.scoped_pause(m,preview,5,'change','admin')
+    with pytest.raises(ValueError,match='Scope changed'):
+        stop.scoped_pause(m,preview,5,'change','admin')
     m.inv.set_group_members('g',['a','b'])
     batch=stop.scoped_pause(m,preview,5,'change','admin')
     m.inv.set_group_members('g',['a','b','c'])
     assert not claim_check(m,'a','*') and not claim_check(m,'b','*')
     assert claim_check(m,'c','*');release_check(m,'c','*')
-    with pytest.raises(ValueError,match='matching'):stop.scoped_resume(m,'group','other',batch,'admin')
+    with pytest.raises(ValueError,match='matching'):
+        stop.scoped_resume(m,'group','other',batch,'admin')
     stop.scoped_resume(m,'group','g',batch,'admin')
     assert claim_check(m,'a','*');release_check(m,'a','*')
 
@@ -110,7 +114,8 @@ def test_ping_scope_manual_refusal_and_unrelated_service_admission(console):
     assert preview['jobs'][0]['kind']=='ping'
     stop.scoped_pause(m,preview,5,'pause Ping','admin')
     assert m.ping.current('router')['state']=='paused'
-    with pytest.raises(ValueError,match='Stop-check'):m.ping.run_now('router')
+    with pytest.raises(ValueError,match='Stop-check'):
+        m.ping.run_now('router')
     service=next(j for j in stop.saved_jobs(m,m.inv.get('router')) if j['kind']=='port')
     assert claim_check(m,'router',service['key']);release_check(m,'router',service['key'])
 
@@ -119,7 +124,8 @@ def test_group_remote_member_refused_without_any_hold(console):
     from test_site_collectors import setup as site_setup
     m=setup(console.m);check(m,time.time()-1);site_setup(console)
     m.inv.add_group('mixed');m.inv.set_group_members('mixed',['a','remote'])
-    with pytest.raises(ValueError,match='remote'):stop.scoped_preview(m,'group','mixed')
+    with pytest.raises(ValueError,match='remote'):
+        stop.scoped_preview(m,'group','mixed')
     assert stop.scoped_history(m,'group','mixed')==[]
     assert claim_check(m,'a','*');release_check(m,'a','*')
 
@@ -129,8 +135,10 @@ def test_additive_scoped_schema_upgrade_and_postgres_contract(tmp_path):
     from netconfig.db import Database
     from netconfig.postgres_core import postgres_schema_statements
     path=str(tmp_path/'db');db=Database(path);db.close()
-    with sqlite3.connect(path) as c:c.execute('DROP TABLE monitor_scoped_stop_holds')
+    with sqlite3.connect(path) as c:
+        c.execute('DROP TABLE monitor_scoped_stop_holds')
     db=Database(path)
-    try:assert db.conn.execute('SELECT COUNT(*) FROM monitor_scoped_stop_holds').fetchone()[0]==0
+    try:
+        assert db.conn.execute('SELECT COUNT(*) FROM monitor_scoped_stop_holds').fetchone()[0]==0
     finally:db.close()
     assert 'CREATE TABLE IF NOT EXISTS monitor_scoped_stop_holds' in '\n'.join(postgres_schema_statements())

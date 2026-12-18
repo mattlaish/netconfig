@@ -41,12 +41,14 @@ def test_multiple_context_dispatch_archive_and_unknown(setup):
     assert send(s,cfg,samples(red,result('routes',mapped([],red['route_scope'])),t+4,4))=={'ack':4}
     assert not history.graph(m,'branch',t+5)['routes']
     assert count(m,'site_snmp_history')==4
-    with pytest.raises(ValueError): site_snmp.validate_result(blue,result('routes',mapped([V6],red['route_scope'])))
+    with pytest.raises(ValueError):
+        site_snmp.validate_result(blue,result('routes',mapped([V6],red['route_scope'])))
 
 
 @pytest.mark.parametrize('bad',[[],[{'context_name':'a','vrf_label':'x'}]*2,[{'context_name':'a','vrf_label':'x'},{'context_name':'b','vrf_label':'x'}],[{'context_name':'a','vrf_label':'x','extra':'y'}],list(range(9)),{'bad':'shape'}])
 def test_invalid_contexts(bad):
-    with pytest.raises(ValueError): route.configured_scopes({'snmp_route_contexts':bad})
+    with pytest.raises(ValueError):
+        route.configured_scopes({'snmp_route_contexts':bad})
 
 
 def test_context_label_change_and_equal_timestamp_conflict(setup):
@@ -92,7 +94,8 @@ def test_longest_prefix_and_equal_cost_ambiguity(setup):
 
 def test_vault_list_and_path_http(console):
     _,cfg=console_setup(console);m=console.m;m.settings['optional_site_snmp']=True
-    if not m.vault.exists():m.vault.create('fixture-password',iters=1000)
+    if not m.vault.exists():
+        m.vault.create('fixture-password',iters=1000)
     m.unlock_vault('fixture-password');token=console.session()
     status,_,_=console.request('POST','/vault-secret-save',form=dict(csrf='ux-csrf',name='multi',snmp_route_contexts=json.dumps(scopes())),token=token)
     assert status in (302,303) and len(m.vault.get_secret('multi')['snmp_route_contexts'])==2
@@ -111,7 +114,8 @@ def test_v1_fence_rejected_by_v2_contract(monkeypatch):
     assert not contract.fence_ready(conn)
     m=SimpleNamespace(db=SimpleNamespace(conn=conn))
     monkeypatch.delenv('NETCONFIG_SITE04_DB_FENCE_UPGRADE',raising=False)
-    with pytest.raises(RuntimeError,match='explicit coordinated upgrade'):contract.upgrade_previous_fence(m)
+    with pytest.raises(RuntimeError,match='explicit coordinated upgrade'):
+        contract.upgrade_previous_fence(m)
 
 
 @pytest.mark.parametrize('case',['active','live_lock','success','broken_guard'])
@@ -119,9 +123,12 @@ def test_coordinated_guard_upgrade(monkeypatch,case):
     calls=[]; changed=[False]
     def execute(sql,args=()):
         calls.append(sql)
-        if sql.startswith('SELECT node_id'): return SimpleNamespace(fetchall=lambda:[dict(node_id='old',state='ACTIVE' if case=='active' else 'DRAINED')])
-        if sql.startswith('SELECT pg_try'): return SimpleNamespace(fetchone=lambda:{'locked':case!='live_lock'})
-        if sql.startswith('CREATE OR REPLACE'):changed[0]=True
+        if sql.startswith('SELECT node_id'):
+            return SimpleNamespace(fetchall=lambda:[dict(node_id='old',state='ACTIVE' if case=='active' else 'DRAINED')])
+        if sql.startswith('SELECT pg_try'):
+            return SimpleNamespace(fetchone=lambda:{'locked':case!='live_lock'})
+        if sql.startswith('CREATE OR REPLACE'):
+            changed[0]=True
         return SimpleNamespace()
     conn=SimpleNamespace(dialect='postgres',execute=execute,_transaction_depth=1)
     m=SimpleNamespace(db=SimpleNamespace(conn=conn,_lock_key=lambda name:17),cluster_node_id='new')
@@ -136,7 +143,8 @@ def test_coordinated_guard_upgrade(monkeypatch,case):
     if case=='success':
         contract.upgrade_previous_fence(m); assert changed[0] and any(s.startswith('LOCK TABLE') for s in calls)
     else:
-        with pytest.raises(RuntimeError):contract.upgrade_previous_fence(m)
+        with pytest.raises(RuntimeError):
+            contract.upgrade_previous_fence(m)
         assert not changed[0]
 
 
@@ -199,7 +207,8 @@ def test_scoped_neighbor_assignment_worker_and_archive(setup,monkeypatch):
     assert count(m,'site_snmp_history')==1 and count(m,'site_snmp_projection')==0
     assert not m.db.get_ip_neighbors('sw')
     bad=json.loads(json.dumps(r));bad[0]['evidence']['scope']['context_name']='ctx-red'
-    with pytest.raises(ValueError): site_snmp.validate_result(j,bad)
+    with pytest.raises(ValueError):
+        site_snmp.validate_result(j,bad)
     monkeypatch.setattr('netconfig.snmp.poll_ip_neighbors',lambda *a,**kw:[])
     assert site_snmp.collect(j)==site_snmp.unknown('route_neighbors',job=j,reason='empty_unproven',unreturned=True)
 

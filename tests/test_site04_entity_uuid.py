@@ -40,19 +40,32 @@ def job():
                                'foreign_index','wrong_type','ascii_uuid','invalid_length','bad_boundary','one_boundary','extra_field'])
 def test_refuse_malformed_uuid_contract(case):
     j=job();r=proof();p=r[e.FIELD][e.UUID_FIELD];rows=p['rows']
-    if case=='unnegotiated':j.pop(e.UUID_FLAG)
-    elif case=='no_lifecycle':j.pop(e.FLAG)
-    elif case=='false_flag':j[e.UUID_FLAG]=False
-    elif case=='v2c':j.update(version='v2c',credential={'community':'fixture'})
-    elif case=='missing_row':rows.pop()
-    elif case=='duplicate_index':rows[1][0]='1'
-    elif case=='foreign_index':rows[-1][0]='6'
-    elif case=='wrong_type':rows[1][1]=['int',123]
-    elif case=='ascii_uuid':rows[1][1]=['bytes',U.encode().hex()]
-    elif case=='invalid_length':rows[1][1]=['bytes','aa'*15]
-    elif case=='bad_boundary':p['boundaries'][1]=e.UUID_ROOT+'.99'
-    elif case=='one_boundary':p['boundaries'].pop()
-    elif case=='extra_field':p['extra']='unexpected'
+    if case=='unnegotiated':
+        j.pop(e.UUID_FLAG)
+    elif case=='no_lifecycle':
+        j.pop(e.FLAG)
+    elif case=='false_flag':
+        j[e.UUID_FLAG]=False
+    elif case=='v2c':
+        j.update(version='v2c',credential={'community':'fixture'})
+    elif case=='missing_row':
+        rows.pop()
+    elif case=='duplicate_index':
+        rows[1][0]='1'
+    elif case=='foreign_index':
+        rows[-1][0]='6'
+    elif case=='wrong_type':
+        rows[1][1]=['int',123]
+    elif case=='ascii_uuid':
+        rows[1][1]=['bytes',U.encode().hex()]
+    elif case=='invalid_length':
+        rows[1][1]=['bytes','aa'*15]
+    elif case=='bad_boundary':
+        p['boundaries'][1]=e.UUID_ROOT+'.99'
+    elif case=='one_boundary':
+        p['boundaries'].pop()
+    elif case=='extra_field':
+        p['extra']='unexpected'
     with pytest.raises(ValueError):
         site.validate_job(j);site.validate_result(j,[r])
 
@@ -75,28 +88,37 @@ def test_actual_collector_uuid_bracket(monkeypatch,mode):
         pool.extend((base.lstrip('.')+'.'+i,e._decode(name,v)) for i,v in p['columns'][name])
     base=list(pool)
     uuids=[(e.UUID_ROOT+'.'+i,bytes.fromhex(v[1])) for i,v in p[e.UUID_FIELD]['rows']]
-    if mode=='absent':uuids=[]
-    if mode=='missing':uuids.pop(1)
-    if mode=='bad_length':uuids[1]=(uuids[1][0],b'x'*15)
-    if mode=='extra':uuids.append((e.UUID_ROOT+'.99',b''))
+    if mode=='absent':
+        uuids=[]
+    if mode=='missing':
+        uuids.pop(1)
+    if mode=='bad_length':
+        uuids[1]=(uuids[1][0],b'x'*15)
+    if mode=='extra':
+        uuids.append((e.UUID_ROOT+'.99',b''))
     all_rows=sorted(base+uuids,key=lambda x:e.boundary._oid(x[0]))
     def get(host,oids,**kw):
         if e.identity.ENGINE_ID in oids:
             ids.append(1);boot=2 if mode=='epoch' and len(ids)>1 else 1
             kw['v3']._engines[(host,161)]=(engine,boot,100)
             return list(zip(oids,[engine,boot,100+len(ids)]))
-        if oids==[e.LAST_CHANGE]:return [(e.LAST_CHANGE,20)]
+        if oids==[e.LAST_CHANGE]:
+            return [(e.LAST_CHANGE,20)]
         return [('.'+o,v) for o,v in r['evidence']['local']]
     def nxt(host,params,oids,*args):
         cursor=oids[0].lstrip('.')
-        if cursor==e.UUID_ROOT:passes.append(1)
-        if mode=='denied' and cursor==e.UUID_ROOT:raise snmp.SNMPAccessError('fixture')
+        if cursor==e.UUID_ROOT:
+            passes.append(1)
+        if mode=='denied' and cursor==e.UUID_ROOT:
+            raise snmp.SNMPAccessError('fixture')
         for oid,val in all_rows:
             if e.boundary._oid(oid)>e.boundary._oid(cursor):
-                if mode=='changed' and len(passes)>1 and cursor.startswith(e.UUID_ROOT) and oid==e.UUID_ROOT+'.2':val=uuid.UUID(V).bytes
+                if mode=='changed' and len(passes)>1 and cursor.startswith(e.UUID_ROOT) and oid==e.UUID_ROOT+'.2':
+                    val=uuid.UUID(V).bytes
                 return [('.'+oid,val)]
         return [('.1.3.6.1.2.1.47.1.1.2',1)]
-    def walk(h,root,**kw):return [(o,v) for o,v in r['evidence']['entity'] if o.startswith(root+'.')]
+    def walk(h,root,**kw):
+        return [(o,v) for o,v in r['evidence']['entity'] if o.startswith(root+'.')]
     monkeypatch.setattr(snmp,'get_oids',get);monkeypatch.setattr(snmp,'_engine_for',lambda *a,**k:engine)
     monkeypatch.setattr(snmp,'getnext_v3',nxt);monkeypatch.setattr(snmp,'walk_subtree',walk)
     actual=site.collect(assigned() if mode=='old' else job())[0]
@@ -104,14 +126,17 @@ def test_actual_collector_uuid_bracket(monkeypatch,mode):
     assert (e.FIELD in actual)==(mode!='epoch'),actual
     if mode!='epoch':
         assert (e.UUID_FIELD in actual[e.FIELD])==(mode=='valid'),actual
-    if mode=='old':assert not passes
-    elif mode=='valid':assert len(passes)==2 and e.reported_uuids(*e.validate(actual))['2']['reported_uuid']==U
+    if mode=='old':
+        assert not passes
+    elif mode=='valid':
+        assert len(passes)==2 and e.reported_uuids(*e.validate(actual))['2']['reported_uuid']==U
 
 
 def enabled_setup(setup,monkeypatch,*,capture=True):
     m,s,cfg,j=configure(setup,monkeypatch)
     old=j['identity'];monkeypatch.setenv(e.UUID_ENV,'1')
-    if capture:monkeypatch.setenv(ledger.FLAG,'1')
+    if capture:
+        monkeypatch.setenv(ledger.FLAG,'1')
     else:monkeypatch.delenv(ledger.FLAG,raising=False)
     assert 'identity' not in assignment(s,cfg,allow_entity_lifecycle=True)
     j=assignment(s,cfg,allow_entity_lifecycle=True,allow_entity_uuid=True)['identity']
@@ -127,7 +152,8 @@ def events(m,**kw):
     return [(r,event) for r in ledger.view(m,'branch',**kw)['records'] for event in r['events'] if event['authority']==ledger.UUID_AUTHORITY]
 
 
-def resource(m,index):return next(r for r in scope(m,'identity')['resources'] if r['index']==str(index))
+def resource(m,index):
+    return next(r for r in scope(m,'identity')['resources'] if r['index']==str(index))
 
 
 def test_controller_first_reindex_reboot_archive_eviction(setup,monkeypatch):
@@ -209,15 +235,18 @@ def test_exact_uuid_search_separate_managed_ids_and_sparse_pages(setup,monkeypat
 @pytest.mark.parametrize('value',['bad',U.upper(),'00000000-0000-0000-0000-000000000000'])
 def test_invalid_search(setup,value):
     m,_,_=setup
-    with pytest.raises(ValueError):ledger.view(m,'branch',reported_uuid=value)
-    with pytest.raises(ValueError):ledger.view(m,'branch','sw',reported_uuid=U)
+    with pytest.raises(ValueError):
+        ledger.view(m,'branch',reported_uuid=value)
+    with pytest.raises(ValueError):
+        ledger.view(m,'branch','sw',reported_uuid=U)
 
 
 def test_tampered_uuid_record_binding_refused(setup,monkeypatch):
     m,s,cfg,j=enabled_setup(setup,monkeypatch);emit(s,cfg,j,proof(),1)
     row=m.db.conn.execute(f'SELECT body FROM {ledger.TABLE}').fetchone();data=__import__('json').loads(row['body'])
     data['events'][0]['evidence']['receipt']['seq']=99;body=ledger._dump(data)
-    with m.db.conn.transaction():m.db.conn.execute(f'UPDATE {ledger.TABLE} SET body=?,digest=?',(body,ledger._digest(body)))
+    with m.db.conn.transaction():
+        m.db.conn.execute(f'UPDATE {ledger.TABLE} SET body=?,digest=?',(body,ledger._digest(body)))
     assert ledger.view(m,'branch',reported_uuid=U)['state']=='invalid_receipt'
 
 

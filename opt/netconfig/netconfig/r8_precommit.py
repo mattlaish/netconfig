@@ -64,7 +64,8 @@ def inputs(fd, confirm):
 def prior(fd, high, successor):
     cfg = ocf.config(p.read_file(fd, ocf.CONFIG))
     for k in ('ca', 'cert', 'key'):
-        with root_directory(Path(cfg[k]).parent): pass
+        with root_directory(Path(cfg[k]).parent):
+            pass
     ocf.check_tls_files(cfg)
     _, read = p.transport(**{k:cfg[k] for k in ('host','port','pin','ca','cert','key')})
     observed = t.verify_remote(read, high)
@@ -125,7 +126,8 @@ def gateway(path, confirm, *, reconcile=False):
             if not reconcile or p.read_file(fd,GATEWAY,sync=True)!=p.canonical(base):
                 raise ValueError('Existing or conflicting gateway intent; reconcile only')
         else:
-            if reconcile: raise ValueError('No gateway intent')
+            if reconcile:
+                raise ValueError('No gateway intent')
             g.observe(pin,interfaces,absent=True)
             prior(fd,high,successor)
             if boot_id()!=boot or g.local_interfaces(interfaces)!=indexes:
@@ -143,7 +145,8 @@ def gateway(path, confirm, *, reconcile=False):
 
 
 def boot_name(boot):
-    if not c.BOOT.fullmatch(boot): raise ValueError('Invalid boot identity')
+    if not c.BOOT.fullmatch(boot):
+        raise ValueError('Invalid boot identity')
     return 'gateway-boot-'+boot+'.json'
 
 
@@ -181,7 +184,8 @@ def boot_restore(path):
         else:
             # Do not interpret a general readback failure as absence. Only an
             # exact successful absence observation permits create-only replay.
-            try: g.observe(pin,interfaces,absent=True)
+            try:
+                g.observe(pin,interfaces,absent=True)
             except ValueError:
                 g.observe(pin,interfaces)
                 p.create(fd,name,base)
@@ -231,7 +235,8 @@ def post_base(m, high, group, identity):
 
 def post_observe(path, confirm, group):
     """Read-only fresh observation on a committed participant. Never repair."""
-    if group not in ('endpoints','gateways'): raise ValueError('Invalid participant kind')
+    if group not in ('endpoints','gateways'):
+        raise ValueError('Invalid participant kind')
     with d.state(path) as fd:
         raw=p.read_file(fd,d.INCOMING,d.LIMIT)
         m,high=d.authority(fd,raw,confirm)
@@ -286,7 +291,8 @@ def admission_review(path, confirm):
             from .r8_cluster_fence import postcommit_power
             protected_publication_state(fd,path)
             power={'retired_owner_power':postcommit_power(fd,previous,high,successor)}
-        if d.authority(fd,inventory,pin)!=(m,high): raise ValueError('Custody changed during review')
+        if d.authority(fd,inventory,pin)!=(m,high):
+            raise ValueError('Custody changed during review')
         validate_rows(raw,expected,'postcommit')
         return dict(state='retirement_prerequisites_observed',checkpoint=high,
                     precommit_sha256=published['precommit_sha256'],postcommit_sha256=confirm,**FLAGS,**power)
@@ -321,21 +327,26 @@ def main(argv=None):
     parser.add_argument('--confirm-manifest-sha256')
     parser.add_argument('--confirm-postcommit-sha256')
     args=parser.parse_args(argv)
-    def timeout(*_): raise TimeoutError('Precommit deadline')
+    def timeout(*_):
+        raise TimeoutError('Precommit deadline')
     signal.signal(signal.SIGALRM,timeout); signal.alarm(90)
     try:
         if args.action in ('post-endpoint','post-gateway'):
-            if args.confirm_successor_sha256 is not None or args.confirm_postcommit_sha256 is not None: raise ValueError('Unexpected approval')
+            if args.confirm_successor_sha256 is not None or args.confirm_postcommit_sha256 is not None:
+                raise ValueError('Unexpected approval')
             result=post_observe(args.state,args.confirm_manifest_sha256,'endpoints' if args.action=='post-endpoint' else 'gateways')
         elif args.action=='admission-review':
-            if args.confirm_successor_sha256 is not None or args.confirm_manifest_sha256 is not None: raise ValueError('Unexpected approval')
+            if args.confirm_successor_sha256 is not None or args.confirm_manifest_sha256 is not None:
+                raise ValueError('Unexpected approval')
             result=admission_review(args.state,args.confirm_postcommit_sha256)
         elif args.confirm_manifest_sha256 is not None or args.confirm_postcommit_sha256 is not None:
             raise ValueError('Unexpected approval')
         elif args.action=='gateway-boot':
-            if args.confirm_successor_sha256 is not None: raise ValueError('Boot uses durable intent only')
+            if args.confirm_successor_sha256 is not None:
+                raise ValueError('Boot uses durable intent only')
             result=boot_restore(args.state)
-        elif args.action=='endpoint': result=endpoint(args.state,args.confirm_successor_sha256)
+        elif args.action=='endpoint':
+            result=endpoint(args.state,args.confirm_successor_sha256)
         else: result=gateway(args.state,args.confirm_successor_sha256,reconcile=args.action=='gateway-reconcile')
         print(p.canonical(result).decode('ascii')); return 0
     except Exception:
@@ -343,4 +354,5 @@ def main(argv=None):
     finally: signal.alarm(0)
 
 
-if __name__=='__main__': sys.exit(main())
+if __name__=='__main__':
+    sys.exit(main())

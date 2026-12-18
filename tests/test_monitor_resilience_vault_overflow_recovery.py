@@ -81,7 +81,8 @@ def opt_in_existing(m,monkeypatch):
 
 def test_legacy_vault_waiter_restart_and_rotation(m,monkeypatch,tmp_path):
     job=opt_in(m,monkeypatch);az.reserve(m,job)
-    with pytest.raises(cloud.BudgetExhausted):az.reserve(m,job,enqueue_manual=True)
+    with pytest.raises(cloud.BudgetExhausted):
+        az.reserve(m,job,enqueue_manual=True)
     old=dict(m.db.conn.execute('SELECT * FROM cloud_budget_waiters').fetchone())
     assert json.loads(old['buckets'])==['azure','microsoft_identity']
     assert old['credential_revision'] and old['manual_requested']==1
@@ -89,12 +90,14 @@ def test_legacy_vault_waiter_restart_and_rotation(m,monkeypatch,tmp_path):
     try:
         open_budget(other)
         queued=cloud.reconcile_waiters(other,set(),now=time.time())[job['key']]
-        with pytest.raises(cloud.VaultWait):az.reserve(other,queued,scheduled=True)
+        with pytest.raises(cloud.VaultWait):
+            az.reserve(other,queued,scheduled=True)
         assert dict(other.db.conn.execute('SELECT * FROM cloud_budget_waiters').fetchone())==old
         assert all(r[0]==0 for r in other.db.conn.execute('SELECT next_ts FROM cloud_read_budget'))
         other.unlock_vault('fixture-master-password')
         other.vault.set_secret('cloud-monitor-AZ1',cloud_profile=VAULT_PROFILE,cloud_credential=CREDS['azure'])
-        with pytest.raises(cloud.ManualIntentGone):az.reserve(other,queued,scheduled=True)
+        with pytest.raises(cloud.ManualIntentGone):
+            az.reserve(other,queued,scheduled=True)
         assert count(other,'cloud_budget_waiters')==0
         assert all(r[0]==0 for r in other.db.conn.execute('SELECT next_ts FROM cloud_read_budget'))
         assert json.loads(az.reserve(other,job))['profile']==VAULT_PROFILE
@@ -103,28 +106,33 @@ def test_legacy_vault_waiter_restart_and_rotation(m,monkeypatch,tmp_path):
 
 def test_legacy_vault_waiter_bucket_mismatch_refused(m,monkeypatch):
     job=opt_in(m,monkeypatch);az.reserve(m,job)
-    with pytest.raises(cloud.BudgetExhausted):az.reserve(m,job,enqueue_manual=True)
+    with pytest.raises(cloud.BudgetExhausted):
+        az.reserve(m,job,enqueue_manual=True)
     queued=cloud.reconcile_waiters(m,set(),now=time.time())[job['key']]
     m.db.conn.execute('UPDATE cloud_budget_waiters SET buckets=?',(json.dumps(['azure']),));m.db.conn.commit()
     open_budget(m)
-    with pytest.raises(cloud.ManualIntentGone):az.reserve(m,queued,scheduled=True)
+    with pytest.raises(cloud.ManualIntentGone):
+        az.reserve(m,queued,scheduled=True)
     assert count(m,'cloud_budget_waiters')==0
     assert all(r[0]==0 for r in m.db.conn.execute('SELECT next_ts FROM cloud_read_budget'))
 
 
 def test_legacy_vault_manual_waiter_resumes_after_unlock(m,monkeypatch,tmp_path):
     job=opt_in(m,monkeypatch);az.reserve(m,job)
-    with pytest.raises(cloud.BudgetExhausted):az.reserve(m,job,enqueue_manual=True)
+    with pytest.raises(cloud.BudgetExhausted):
+        az.reserve(m,job,enqueue_manual=True)
     other=Manager(str(tmp_path/'home'));other.settings['monitor_poll_interval']=0;open_budget(other)
     calls=[];clock=[0]
     class Process:
         expired=False
         def __init__(self,j,*,cloud_material=None):
             self.job=j;self.material=json.loads(cloud_material);calls.append(j['key'])
-        def done(self):return True
+        def done(self):
+            return True
         def result(self):
             row=result();d=json.loads(row['detail']);d['epoch']=self.material['epoch'];row['detail']=json.dumps(d,sort_keys=True,separators=(',',':'));return [row]
-        def stop(self):pass
+        def stop(self):
+            pass
     s=sched.MonitorSchedule(other,60,clock=lambda:clock[0],process_factory=Process)
     try:
         s.tick(legacy=False)
@@ -156,7 +164,8 @@ def test_pre_upgrade_unbound_pending_requires_fresh_acquisition(m):
     _device(m,'sw','192.0.2.1',snmp_version='v2c');dev=m.inv.get('sw')
     p.persist_snmp_bundle(m,dev,bundle(time.time()-10),begin_cycle=True)
     m.db.conn.execute('UPDATE monitor_snmp_pending SET credential_revision=NULL');m.db.conn.commit()
-    with pytest.raises(ValueError,match='unbound'):p.complete_snmp_cycle(m,dev,'sys-a',lambda:pytest.fail('must not project'))
+    with pytest.raises(ValueError,match='unbound'):
+        p.complete_snmp_cycle(m,dev,'sys-a',lambda:pytest.fail('must not project'))
     sample=bundle(time.time()-1);sample=[(a,b,c,d+'-new',e) for a,b,c,d,e in sample]
     p.persist_snmp_bundle(m,dev,sample,begin_cycle=True)
     p.complete_snmp_cycle(m,dev,'sys-a-new',lambda:None)
@@ -168,7 +177,8 @@ def test_projection_overflow_summary_accumulates_and_expires(console,monkeypatch
     monkeypatch.setattr(p,'history_space_available',lambda _:False)
     monkeypatch.setattr(p,'MAX_PROJECTION_GAPS',1)
     before=(count(m,'sensor_observations'),count(m,'sensor_channel_samples'))
-    for value in (1,2):p.central_aggregate_projection(m,lambda:projection(m,value))
+    for value in (1,2):
+        p.central_aggregate_projection(m,lambda:projection(m,value))
     assert before==(count(m,'sensor_observations'),count(m,'sensor_channel_samples'))
     assert len(projection_gaps(m))==1
     row=dict(m.db.conn.execute('SELECT * FROM monitor_projection_gap_overflow').fetchone())
@@ -179,7 +189,8 @@ def test_projection_overflow_summary_accumulates_and_expires(console,monkeypatch
     p.central_aggregate_projection(m,lambda:projection(m,3))
     assert projection_gaps(m)[0]['end_ts'] is not None
     assert count(m,'sensor_channel_samples')==before[1]+1
-    with m.db.conn.transaction():p.prune_receipts_and_closed_gaps(m.db.conn,row['last_ts']+p.HISTORY_SECONDS+1)
+    with m.db.conn.transaction():
+        p.prune_receipts_and_closed_gaps(m.db.conn,row['last_ts']+p.HISTORY_SECONDS+1)
     assert count(m,'monitor_projection_gap_overflow')==0
 
 
@@ -188,7 +199,8 @@ def test_projection_overflow_write_failure_rolls_back(m,monkeypatch):
     monkeypatch.setattr(p,'history_space_available',lambda _:False);monkeypatch.setattr(p,'MAX_PROJECTION_GAPS',1)
     m.db.conn.execute("CREATE TRIGGER overflow_fail BEFORE INSERT ON monitor_projection_gap_overflow BEGIN SELECT RAISE(ABORT,'fixture write failure'); END")
     m.db.conn.commit()
-    with pytest.raises(Exception,match='fixture write failure'):p.central_aggregate_projection(m,lambda:projection(m,1))
+    with pytest.raises(Exception,match='fixture write failure'):
+        p.central_aggregate_projection(m,lambda:projection(m,1))
     assert not projection_gaps(m) and not m.sensors.list(sensor_type='fixture.aggregate')
     assert count(m,'channel_sensors')==0 and count(m,'monitor_projection_gap_overflow')==0
 
@@ -239,7 +251,8 @@ def test_atomic_full_snmp_manager_acquisition_and_postcommit_feed(m,monkeypatch)
     before=[count(m,t) for t in ('monitor_skipped_receipts','sensor_observations','sensor_channel_samples')]
     old=m.inv.get_facts('sw');old_if=m.inv.get_interfaces('sw')
     # Inject at final projection after all raw categories were written.
-    def fail(*a,**k):raise RuntimeError('fixture projection error')
+    def fail(*a,**k):
+        raise RuntimeError('fixture projection error')
     original=m._refresh_sensors_and_bridge_events
     monkeypatch.setattr(m,'_refresh_sensors_and_bridge_events',fail)
     second=m.snmp_poll('sw',vendor_force=True)

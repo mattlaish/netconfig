@@ -133,7 +133,8 @@ def test_timezone_and_no_new_recipient(console,monkeypatch):
         {"timezone":"not/a/zone"},
         {"shifts":[{"days":[1],"start":"22:00","end":"06:00","recipients":[A]}]}]:
         monkeypatch.setenv(np.ENV,json.dumps(dict(data,**updates)))
-        with pytest.raises(ValueError):np.read(m.settings)
+        with pytest.raises(ValueError):
+            np.read(m.settings)
 
 def test_partial_smtp_refusal_is_terminal(console,monkeypatch):
     m,t,item,alert=active_case(console,monkeypatch)
@@ -146,10 +147,14 @@ def test_partial_smtp_refusal_is_terminal(console,monkeypatch):
 
 def test_actual_mailer_partial_response():
     class SMTP:
-        def __init__(self,*a,**kw): pass
-        def ehlo(self): pass
-        def send_message(self,msg):return {B:(550,b"refused")}
-        def quit(self):pass
+        def __init__(self,*a,**kw):
+            pass
+        def ehlo(self):
+            pass
+        def send_message(self,msg):
+            return {B:(550,b"refused")}
+        def quit(self):
+            pass
     ok,msg=mailer.send_mail({"smtp_host":"localhost","smtp_to":A+","+B,"smtp_starttls":False},"fixture","body",_smtp=SMTP)
     assert not ok and msg==mailer.PARTIAL_ACCEPTANCE
 

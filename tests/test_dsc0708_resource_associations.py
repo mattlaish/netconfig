@@ -37,7 +37,8 @@ def bind(local,**kw):
     a=args(local,**kw);token=local[1].preview(*a)[1];return local[1].confirm(*a,token)
 
 
-def snap(local): return local[1].snapshot('tester','pack',local[4])
+def snap(local):
+    return local[1].snapshot('tester','pack',local[4])
 
 
 def test_group_compare_and_persistence(local):
@@ -49,7 +50,8 @@ def test_group_compare_and_persistence(local):
     assert ('cpu.value.critical_above',None,'','Unspecified') in g['cpu']['fields']
     assert g['disk']['status']=='Unbound' and g['disk']['fields']==[]
     other=Database(db.path)
-    try: assert Associations(other).snapshot('tester','pack',local[4])==s
+    try:
+        assert Associations(other).snapshot('tester','pack',local[4])==s
     finally:other.close()
 
 
@@ -63,7 +65,8 @@ def test_cancel_and_reconfirm_history(local):
 
 @pytest.mark.parametrize('cap,ident',[('cpu','b'*32),('cpu','e'*32),('cpu','A'*32),('service','a'*32),('hardware','a'*32),('cpu','')])
 def test_incompatible_selection(local,cap,ident):
-    with pytest.raises(ValueError):local[1].preview(*args(local,cap=cap,ident=ident))
+    with pytest.raises(ValueError):
+        local[1].preview(*args(local,cap=cap,ident=ident))
     assert snap(local)['history']==[]
 
 
@@ -102,7 +105,8 @@ def test_deleted_pack_keeps_history_and_allows_cancellation(local):
     bind(local);db,svc,templates,pack,rev=local
     templates.delete('pack',rev,'tester');replacement=templates.save_preset('pack','linux','tester',capabilities=pack['selected'])
     assert replacement!=rev and not snap(local)['editable']
-    with pytest.raises(ValueError):svc.preview(*args(local,expected='1'))
+    with pytest.raises(ValueError):
+        svc.preview(*args(local,expected='1'))
     assert svc.cancel('tester','pack',rev,'1','cpu')==2
     assert len(snap(local)['history'])==2
     Drafts(db).save('tester','pack',replacement,'0',blank(pack))
@@ -112,27 +116,36 @@ def test_deleted_pack_keeps_history_and_allows_cancellation(local):
 @pytest.mark.parametrize('alter',['sensor','draft','association','tamper'])
 def test_confirm_rechecks_exact_preview(local,alter):
     a=args(local);token=local[1].preview(*a)[1];db,svc,_,pack,rev=local
-    if alter=='sensor':db.conn.execute('UPDATE channel_sensors SET revision=? WHERE id=?',('f'*32,'a'*32));db.conn.commit()
-    if alter=='draft':Drafts(db).save('tester','pack',rev,'1',blank(pack))
-    if alter=='association':bind(local,cap='memory',ident='b'*32)
-    if alter=='tamper':a=args(local,cap='memory',ident='b'*32)
-    with pytest.raises(ValueError):svc.confirm(*a,token)
+    if alter=='sensor':
+        db.conn.execute('UPDATE channel_sensors SET revision=? WHERE id=?',('f'*32,'a'*32));db.conn.commit()
+    if alter=='draft':
+        Drafts(db).save('tester','pack',rev,'1',blank(pack))
+    if alter=='association':
+        bind(local,cap='memory',ident='b'*32)
+    if alter=='tamper':
+        a=args(local,cap='memory',ident='b'*32)
+    with pytest.raises(ValueError):
+        svc.confirm(*a,token)
     assert len(snap(local)['history'])==(1 if alter=='association' else 0)
 
 
 def test_noop_and_replay_refused(local):
     a=args(local);token=local[1].preview(*a)[1];assert local[1].confirm(*a,token)==1
-    with pytest.raises(ValueError):local[1].confirm(*a,token)
-    with pytest.raises(ValueError):local[1].preview(*args(local,expected='1'))
+    with pytest.raises(ValueError):
+        local[1].confirm(*a,token)
+    with pytest.raises(ValueError):
+        local[1].preview(*args(local,expected='1'))
     assert len(snap(local)['history'])==1
 
 
 def test_atomic_audit_failure(local,monkeypatch):
     a=args(local);token=local[1].preview(*a)[1]
     with monkeypatch.context() as m:
-        def fail(*a):raise RuntimeError('audit unavailable')
+        def fail(*a):
+            raise RuntimeError('audit unavailable')
         m.setattr(local[0],'audit',fail)
-        with pytest.raises(RuntimeError):local[1].confirm(*a,token)
+        with pytest.raises(RuntimeError):
+            local[1].confirm(*a,token)
     assert snap(local)['history']==[]
     assert local[1].confirm(*a,token)==1
 
@@ -144,10 +157,13 @@ def test_two_connections_stale_revision(local):
     def writer(pair):
         other=Database(db.path)
         try:
-            try:return Associations(other).confirm(*pair[0],pair[1])
-            except ValueError:return 'stale'
+            try:
+                return Associations(other).confirm(*pair[0],pair[1])
+            except ValueError:
+                return 'stale'
         finally:other.close()
-    with concurrent.futures.ThreadPoolExecutor(2) as pool:result=list(pool.map(writer,zip(requests,tokens)))
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        result=list(pool.map(writer,zip(requests,tokens)))
     assert sorted(map(str,result))==['1','stale'] and len(snap(local)['history'])==1
 
 
@@ -159,8 +175,10 @@ def test_two_connections_stale_revision(local):
 ])
 def test_corrupt_history_refused(local,sql):
     bind(local);db=local[0];db.conn.execute(sql);db.conn.commit()
-    with pytest.raises(ValueError):snap(local)
-    with pytest.raises(ValueError):local[1].cancel('tester','pack',local[4],'1','cpu')
+    with pytest.raises(ValueError):
+        snap(local)
+    with pytest.raises(ValueError):
+        local[1].cancel('tester','pack',local[4],'1','cpu')
 
 
 def test_read_only_projection_authorizer(local):
@@ -168,9 +186,12 @@ def test_read_only_projection_authorizer(local):
     def auth(op,table,column,*rest):
         if op==sqlite3.SQLITE_READ and table=='channel_sensors':
             reads.add(column)
-            if column not in {'id','sensor_type','revision','definitions','limits_json'}:return sqlite3.SQLITE_DENY
-        if op in (sqlite3.SQLITE_INSERT,sqlite3.SQLITE_UPDATE,sqlite3.SQLITE_DELETE) and table not in {'local_resource_association_revisions','audit'}:return sqlite3.SQLITE_DENY
-        if op==sqlite3.SQLITE_READ and table in {'devices','sensor_channel_samples','channel_conditions'}:return sqlite3.SQLITE_DENY
+            if column not in {'id','sensor_type','revision','definitions','limits_json'}:
+                return sqlite3.SQLITE_DENY
+        if op in (sqlite3.SQLITE_INSERT,sqlite3.SQLITE_UPDATE,sqlite3.SQLITE_DELETE) and table not in {'local_resource_association_revisions','audit'}:
+            return sqlite3.SQLITE_DENY
+        if op==sqlite3.SQLITE_READ and table in {'devices','sensor_channel_samples','channel_conditions'}:
+            return sqlite3.SQLITE_DENY
         return sqlite3.SQLITE_OK
     raw.set_authorizer(auth)
     try:
@@ -185,12 +206,15 @@ def test_read_only_projection_authorizer(local):
 def test_disabled_admin(local):
     from netconfig.users import Users
     a=args(local);token=local[1].preview(*a)[1];Users(local[0].conn).set_disabled('tester',True)
-    with pytest.raises(PermissionError):snap(local)
-    with pytest.raises(PermissionError):local[1].confirm(*a,token)
+    with pytest.raises(PermissionError):
+        snap(local)
+    with pytest.raises(PermissionError):
+        local[1].confirm(*a,token)
 
 
 def test_non_sqlite():
-    with pytest.raises(ValueError):Associations(SimpleNamespace(dialect='postgres'))
+    with pytest.raises(ValueError):
+        Associations(SimpleNamespace(dialect='postgres'))
 
 
 def test_migration_guard_and_missing_schema(local,monkeypatch):
@@ -198,24 +222,31 @@ def test_migration_guard_and_missing_schema(local,monkeypatch):
     local[1].cancel('tester','pack',local[4],'1','cpu')
     assert contains_local_data(db.conn) and file_contains_local_data(db.path)
     monkeypatch.setattr('netconfig.postgres_core.PostgresDatabase',lambda *a,**kw:pytest.fail('No external backend'))
-    with pytest.raises(RuntimeError,match='Saved setup templates'):build_core_database({'core_db_backend':'postgres'},db.path)
-    with pytest.raises(RuntimeError,match='saved setup templates'):migrate_sqlite_to_postgres(db.path,object())
+    with pytest.raises(RuntimeError,match='Saved setup templates'):
+        build_core_database({'core_db_backend':'postgres'},db.path)
+    with pytest.raises(RuntimeError,match='saved setup templates'):
+        migrate_sqlite_to_postgres(db.path,object())
     db.conn.execute('DROP TABLE local_resource_association_revisions');db.conn.commit()
-    with pytest.raises(RuntimeError):contains_local_data(db.conn)
-    with pytest.raises(RuntimeError):snap(local)
+    with pytest.raises(RuntimeError):
+        contains_local_data(db.conn)
+    with pytest.raises(RuntimeError):
+        snap(local)
 
 
 def test_backup_reopen(local,tmp_path):
     bind(local);dest=tmp_path/'copy.sqlite'
-    with sqlite3.connect(local[0].path) as src,sqlite3.connect(dest) as out:src.backup(out)
+    with sqlite3.connect(local[0].path) as src,sqlite3.connect(dest) as out:
+        src.backup(out)
     other=Database(dest)
-    try:assert Associations(other).snapshot('tester','pack',local[4])==snap(local)
+    try:
+        assert Associations(other).snapshot('tester','pack',local[4])==snap(local)
     finally:other.close()
 
 
 def test_web_roundtrip_and_gates(console,local):
     admin=console.session();base={'csrf':'ux-csrf','name':'pack','revision':local[4]}
-    def req(action,**f):return console.request('POST','/device-template-action',{**base,'action':'resource_assoc_'+action,**f},token=admin)
+    def req(action,**f):
+        return console.request('POST','/device-template-action',{**base,'action':'resource_assoc_'+action,**f},token=admin)
     assert 'Manage saved resource associations' in console.request('POST','/device-template-action',{**base,'action':'persistent_draft_open'},token=admin)[2]
     assert req('open')[0]==200
     p=dict(expected='0',draft_revision='1',capability='cpu',sensor_id='a'*32)
@@ -246,7 +277,8 @@ def test_interface_capabilities_and_unresolved_profiles(console):
     assert all(k.startswith('interfaces.') and '.oper.' not in k for k,*_ in groups['interfaces']['fields'])
     assert all(k.startswith('interface_alerts.oper.') for k,*_ in groups['interface_alerts']['fields'])
     assert groups['hardware']['status']==groups['vpn']['status']=='Unresolved profile'
-    with pytest.raises(ValueError):local[1].preview(*args(local,cap='hardware',expected='2'))
+    with pytest.raises(ValueError):
+        local[1].preview(*args(local,cap='hardware',expected='2'))
 
 
 def test_stale_group_does_not_hide_other_comparisons(local):
@@ -255,18 +287,22 @@ def test_stale_group_does_not_hide_other_comparisons(local):
     groups={g['capability']:g for g in snap(local)['groups']}
     assert groups['cpu']['status']=='Reconfirmation required' and not groups['cpu']['fields']
     assert groups['memory']['status']=='Compared saved settings' and groups['memory']['fields']
-    with pytest.raises(ValueError):local[1].cancel('tester','pack',local[4],'1','cpu')
+    with pytest.raises(ValueError):
+        local[1].cancel('tester','pack',local[4],'1','cpu')
     assert local[1].cancel('tester','pack',local[4],'2','cpu')==3
 
 
 def test_missing_draft_history_blocks_association(local):
     bind(local);local[0].conn.execute('DELETE FROM local_policy_draft_revisions');local[0].conn.commit()
-    with pytest.raises(ValueError):snap(local)
-    with pytest.raises(ValueError):local[1].cancel('tester','pack',local[4],'1','cpu')
+    with pytest.raises(ValueError):
+        snap(local)
+    with pytest.raises(ValueError):
+        local[1].cancel('tester','pack',local[4],'1','cpu')
 
 
 def test_confirmation_bound_to_actor(console,local):
     a=args(local);token=local[1].preview(*a)[1]
     console.m.users.create('another','another-password-1',role='admin')
-    with pytest.raises(ValueError):local[1].confirm('another',*a[1:],token)
+    with pytest.raises(ValueError):
+        local[1].confirm('another',*a[1:],token)
     assert snap(local)['history']==[]

@@ -33,7 +33,8 @@ def result(value=20.,t=None,status=None):
         value=None
         detail="Server reports unsynchronized." if status=="unsynchronized" else ""
     row={"kind":"ntp","target":TARGET,"status":status,"value":value,"detail":detail}
-    if t is not None:row["observed_at"]=t
+    if t is not None:
+        row["observed_at"]=t
     return row
 
 
@@ -50,28 +51,39 @@ def test_opt_in_literal_and_fixed_job():
     for spec in ("ntp-offset-ms=0","ntp-offset-ms=60001","ntp-offset-ms=100 ntp-offset-ms=100","ntp-offset-ms=1.2"):
         bad=dict(dev,monitor_ports=spec)
         assert ntp.configured(bad)=={}
-        with pytest.raises(ValueError):ntp.configured(bad,strict=True)
+        with pytest.raises(ValueError):
+            ntp.configured(bad,strict=True)
     for host in ("example.test","0.0.0.0","224.0.0.1","fe80::1%eth0","255.255.255.255"):
-        with pytest.raises(ValueError):ntp.configured(dict(dev,host=host),strict=True)
+        with pytest.raises(ValueError):
+            ntp.configured(dict(dev,host=host),strict=True)
     assert ntp.configured(dict(dev,host="2001:db8::1"))=={("ntp",TARGET):100}
 
 
 def fixture(monkeypatch,*,offset=.02,mode=4,leap=0,stratum=2,wrong=False,short=False,wall=.1,elapsed=.1,fail=False,zero=False):
     class Clock:
-        def __init__(self):self.w=iter([1800000000.,1800000000.+wall]);self.m=iter([10.,10.+elapsed])
-        def time(self):return next(self.w)
-        def monotonic(self):return next(self.m)
+        def __init__(self):
+            self.w=iter([1800000000.,1800000000.+wall]);self.m=iter([10.,10.+elapsed])
+        def time(self):
+            return next(self.w)
+        def monotonic(self):
+            return next(self.m)
     calls=[]
     class Sock:
         def __init__(self,family,typ):
             calls.append((family,typ))
-        def __enter__(self):return self
-        def __exit__(self,*a):pass
-        def settimeout(self,value):assert value==3.
-        def connect(self,addr):calls.append(addr)
-        def sendall(self,data):self.tx=data;assert len(data)==48
+        def __enter__(self):
+            return self
+        def __exit__(self,*a):
+            pass
+        def settimeout(self,value):
+            assert value==3.
+        def connect(self,addr):
+            calls.append(addr)
+        def sendall(self,data):
+            self.tx=data;assert len(data)==48
         def recv(self,n):
-            if fail:raise socket.timeout()
+            if fail:
+                raise socket.timeout()
             b=bytearray(48);b[0]=(leap<<6)|(4<<3)|mode;b[1]=stratum
             b[24:32]=bytes(8) if wrong else self.tx[40:48]
             b[32:40]=bytes(8) if zero else ntp._wire_time(1800000000.+.04+offset)
@@ -170,7 +182,8 @@ def test_configuration_binding_and_no_remote_projection(console):
         monitor.persist_results(m,m.inv.get("ntp-test"),[dict(result(20),detail="delay_ms=1.000; stratum=0; leap=0")])
     m.inv.upsert(name="ntp-test",monitor_ports="ntp-offset-ms=50")
     assert svc.current(m,"ntp-test",KIND,TARGET)["state"]=="unknown"
-    with pytest.raises(ValueError):notify.preview(m,"sensor",item["id"])
+    with pytest.raises(ValueError):
+        notify.preview(m,"sensor",item["id"])
 
 
 def test_manual_and_scheduler_actual_admission(console,monkeypatch):
@@ -180,9 +193,12 @@ def test_manual_and_scheduler_actual_admission(console,monkeypatch):
         expired=False
         def __init__(self,job):
             self.job=job;self.finished=True;calls.append(job)
-        def done(self):return self.finished
-        def result(self):return [result()]
-        def stop(self):self.finished=True
+        def done(self):
+            return self.finished
+        def result(self):
+            return [result()]
+        def stop(self):
+            self.finished=True
     monkeypatch.setattr(monitor_schedule,"CheckProcess",Worker)
     rows=monitor.run_device_checks(m,m.inv.get("ntp-test"))
     assert len(rows)==1 and rows[0]["status"]=="within_limit" and calls[0]["hard_deadline"]==5
@@ -197,7 +213,8 @@ def test_manual_and_scheduler_actual_admission(console,monkeypatch):
         batch=stop.pause(m,stop.preview(m,"ntp-test"),5,"fixture","admin")
         now[0]=70;schedule.tick()
         assert len(calls)==1
-        with pytest.raises(ValueError):monitor.run_device_checks(m,m.inv.get("ntp-test"))
+        with pytest.raises(ValueError):
+            monitor.run_device_checks(m,m.inv.get("ntp-test"))
         stop.resume(m,"ntp-test",batch,"admin")
         schedule.tick()
         assert len(calls)==2

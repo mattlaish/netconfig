@@ -104,7 +104,8 @@ def test_unauthenticated_assignment_does_not_probe_count(monkeypatch,j):
 
 def test_llpd_table_failure_does_not_relabel_other_table(monkeypatch):
     def walk(host,root,**kwargs):
-        if root==topology.LLDP_REM_BASE:return []
+        if root==topology.LLDP_REM_BASE:
+            return []
         raise snmp.SNMPAccessError('fixture-secret')
     monkeypatch.setattr(snmp,'walk_subtree',walk)
     rows=site.collect(job('lldp'));d=q.decode(rows[0]['detail'])
@@ -135,7 +136,8 @@ def test_vendor_subset_rejected_before_projection(monkeypatch):
     assert rows[0]['status']=='unknown' and 'evidence' not in rows[0]
     assert d['tables']=={'vendor_root_01':'walk_values_returned','vendor_root_02':'empty_unproven'}
     r=result('vendor',[[j['roots'][0]['root']+'.1','9']]);r[0]['detail']=q.encode_tables('partial_coverage',d['tables'])
-    with pytest.raises(ValueError):site.validate_result(j,r)
+    with pytest.raises(ValueError):
+        site.validate_result(j,r)
 
 
 def test_vendor_partial_preserves_prior_values_and_channel_history(setup,monkeypatch):
@@ -177,7 +179,8 @@ def test_scoped_route_neighbors_preserves_context_and_reports_empty(monkeypatch)
     rows=site.collect(j);d=q.decode(rows[0]['detail'])
     assert d['tables']=={'ip_net_to_physical':'empty_unproven','ip_net_to_media':'empty_unproven'}
     assert rows[0]['route_scope']['context_name']=='ctx-blue'
-    with pytest.raises(ValueError):site.validate_result(dict(j,route_scope={'context_name':'ctx-red','vrf_label':'RED'}),rows)
+    with pytest.raises(ValueError):
+        site.validate_result(dict(j,route_scope={'context_name':'ctx-red','vrf_label':'RED'}),rows)
 
 
 def test_optional_route_policy_reason_visible_without_changing_rib(monkeypatch):
@@ -191,24 +194,34 @@ def test_optional_route_policy_reason_visible_without_changing_rib(monkeypatch):
     base={k:v for k,v in j.items() if k!='route_metrics'}
     assert site.validate_result(base,rows)==rows
     wrong=dict(base);wrong.pop('route_scope')
-    with pytest.raises(ValueError):site.validate_result(wrong,rows)
+    with pytest.raises(ValueError):
+        site.validate_result(wrong,rows)
 
 
 @pytest.mark.parametrize('bad',[{'bridge_ports':'counted_zero_view'},{'bogus_table':'timeout'}, {'bridge_ports':'secret text'}])
 def test_invalid_table_diagnostic_refused(bad):
-    with pytest.raises(ValueError):q.encode_tables('timeout',bad)
+    with pytest.raises(ValueError):
+        q.encode_tables('timeout',bad)
 
 
 def test_assignment_scope_and_status_diagnostics(monkeypatch):
     rows,d,_=bridge_report(monkeypatch)
-    with pytest.raises(ValueError):site.validate_result(job('vlan_fdb'),rows)
-    with pytest.raises(ValueError):site.validate_result(job('vlan_fdb',version='v3',credential={'username':'noauth'}),rows)
-    with pytest.raises(ValueError):site.validate_result(v3job('ip_neighbors'),[dict(rows[0],target='ip_neighbors')])
-    with pytest.raises(ValueError):site.validate_result(v3job(),[dict(rows[0],status='observed',evidence=[])])
-    with pytest.raises(ValueError):site.validate_result(job('vendor'),[dict(site.unknown('vendor')[0],detail=q.encode_tables('timeout',{'vendor_root_02':'timeout'}))])
-    with pytest.raises(ValueError):q.decode(rows[0]['detail']+' ')
-    with pytest.raises(ValueError):q.encode_tables(q.BRIDGE_ZERO,d['tables'],dict(d['proof'],count_after=False))
-    with pytest.raises(ValueError):q.encode_tables(q.BRIDGE_ZERO,d['tables'],dict(d['proof'],bridge_mac='000000000000'))
+    with pytest.raises(ValueError):
+        site.validate_result(job('vlan_fdb'),rows)
+    with pytest.raises(ValueError):
+        site.validate_result(job('vlan_fdb',version='v3',credential={'username':'noauth'}),rows)
+    with pytest.raises(ValueError):
+        site.validate_result(v3job('ip_neighbors'),[dict(rows[0],target='ip_neighbors')])
+    with pytest.raises(ValueError):
+        site.validate_result(v3job(),[dict(rows[0],status='observed',evidence=[])])
+    with pytest.raises(ValueError):
+        site.validate_result(job('vendor'),[dict(site.unknown('vendor')[0],detail=q.encode_tables('timeout',{'vendor_root_02':'timeout'}))])
+    with pytest.raises(ValueError):
+        q.decode(rows[0]['detail']+' ')
+    with pytest.raises(ValueError):
+        q.encode_tables(q.BRIDGE_ZERO,d['tables'],dict(d['proof'],count_after=False))
+    with pytest.raises(ValueError):
+        q.encode_tables(q.BRIDGE_ZERO,d['tables'],dict(d['proof'],bridge_mac='000000000000'))
     assert q.decode(q.encode('timeout'))=={'reason':'timeout'}
 
 

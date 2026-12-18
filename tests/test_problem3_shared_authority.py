@@ -137,10 +137,12 @@ def test_pg_exact_monitor_receipt_reentrancy_and_stale_release():
     assert db.release_monitor_device(a)
     b = db.acquire_monitor_device('fixture')
     assert b != a and not db.release_monitor_device(a)
-    with pytest.raises(RuntimeError,match='ownership changed'): db.require_monitor_device(a)
+    with pytest.raises(RuntimeError,match='ownership changed'):
+        db.require_monitor_device(a)
     db.require_monitor_device(b)
     first.fail_health=True
-    with pytest.raises(RuntimeError,match='ownership changed'): db.require_monitor_device(b)
+    with pytest.raises(RuntimeError,match='ownership changed'):
+        db.require_monitor_device(b)
     c=db.acquire_monitor_device('fixture')
     assert c[1]!=b[1] and not db.release_monitor_device(b)
     db.require_monitor_device(c)
@@ -153,7 +155,8 @@ def test_pg_manual_and_scheduled_device_claim_share_authority():
     assert monitor_schedule.claim_check(a,'fixture','*')
     assert not monitor_schedule.claim_check(b,'fixture','job')
     monitor_schedule.require_work_claim(a,'fixture','*')
-    with pytest.raises(RuntimeError,match='ownership changed'):monitor_schedule.require_work_claim(b,'fixture','job')
+    with pytest.raises(RuntimeError,match='ownership changed'):
+        monitor_schedule.require_work_claim(b,'fixture','job')
     monitor_schedule.release_check(a,'fixture','*')
     assert monitor_schedule.claim_check(b,'fixture','job')
     assert not monitor_schedule.claim_check(a,'fixture','*')
@@ -172,7 +175,8 @@ def test_pg_task_mutations_return_only_own_transaction_receipt():
             self.depth+=1
             try:
                 yield
-                if self.fail_commit: raise RuntimeError('commit refused')
+                if self.fail_commit:
+                    raise RuntimeError('commit refused')
             finally:self.depth-=1
         def execute(self,sql,params=()):
             assert self.depth==1
@@ -191,12 +195,15 @@ def test_pg_task_mutations_return_only_own_transaction_receipt():
     db.requeue_distributed_task(7,102,'reviewed')
     assert 'FOR UPDATE' in raw.calls[-2][0] and 'replay_safe=1' in raw.calls[-1][0]
     raw.row={}
-    with pytest.raises(ValueError,match='stale'):db.finish_distributed_task(7,'worker',103,claim_token='token',claim_generation=2)
+    with pytest.raises(ValueError,match='stale'):
+        db.finish_distributed_task(7,'worker',103,claim_token='token',claim_generation=2)
     raw.row={'id':7,'state':'CLAIMED','claim_generation':2,'claim_token':'token','claimed_by':'worker','updated_ts':103,'lease_until':163};raw.fail_commit=True
-    with pytest.raises(RuntimeError,match='commit refused'):db.renew_distributed_task(7,'worker','token',2,103)
+    with pytest.raises(RuntimeError,match='commit refused'):
+        db.renew_distributed_task(7,'worker','token',2,103)
     raw.fail_commit=False
     with db.conn.transaction():
-        with pytest.raises(RuntimeError,match='owning transaction'):db.renew_distributed_task(7,'worker','token',2,103)
+        with pytest.raises(RuntimeError,match='owning transaction'):
+            db.renew_distributed_task(7,'worker','token',2,103)
 
 
 def test_cloud_clock_rewind_cannot_remove_expired_waiter(tmp_path):
@@ -222,7 +229,8 @@ def test_advanced_adapter_projection_config_drift_rolls_back(tmp_path,monkeypatc
             m.db.conn.execute('UPDATE devices SET updated=updated+1 WHERE name=?',('dns-test',))
             return out
         monkeypatch.setattr(monitor,'normalize_results',drift)
-        with pytest.raises(ValueError,match='configuration or ownership changed'):persistence._persist_storage(m,dev,[row])
+        with pytest.raises(ValueError,match='configuration or ownership changed'):
+            persistence._persist_storage(m,dev,[row])
         assert m.db.conn.execute('SELECT COUNT(*) AS n FROM monitor_results').fetchone()['n']==0
         assert m.inv.get('dns-test')['updated']==dev['updated']
         assert 'sample_disposition' not in row
@@ -241,7 +249,8 @@ def test_pg_task_server_clock_and_atomic_enqueue():
             self.depth+=1
             try:
                 yield
-                if self.fail_commit: raise RuntimeError('commit refused')
+                if self.fail_commit:
+                    raise RuntimeError('commit refused')
             finally:self.depth-=1
         def execute(self,sql,params=()):
             assert self.depth==1
@@ -258,10 +267,12 @@ def test_pg_task_server_clock_and_atomic_enqueue():
     db.renew_distributed_task(8,'worker','token',1,None,10)
     assert raw.calls[-1][1][0]==133.25 and raw.calls[-1][1][-2:]==(123.25,123.25)
     raw.stamp=float('nan')
-    with pytest.raises(ValueError,match='clock unavailable'):db.finish_distributed_task(8,'worker',None,claim_token='token',claim_generation=1)
+    with pytest.raises(ValueError,match='clock unavailable'):
+        db.finish_distributed_task(8,'worker',None,claim_token='token',claim_generation=1)
     assert 'clock_timestamp()' in raw.calls[-1][0]
     raw.stamp=125;raw.fail_commit=True
-    with pytest.raises(RuntimeError,match='commit refused'):db.enqueue_distributed_task('fixture','read','{}')
+    with pytest.raises(RuntimeError,match='commit refused'):
+        db.enqueue_distributed_task('fixture','read','{}')
 
 
 def test_pg_manual_wait_discards_active_batch_on_authority_loss(monkeypatch):
@@ -271,15 +282,20 @@ def test_pg_manual_wait_discards_active_batch_on_authority_loss(monkeypatch):
     jobs=[dict(device='fixture',kind='port',target=t,key=t) for t in ('tcp/25','tcp/80')]
     stopped=[];launched=[]
     class Process:
-        def __init__(self,job):self.job=job;self.exited=False;launched.append(job['target'])
-        def done(self):return self.exited
-        def result(self):pytest.fail('lost ownership must not read results')
-        def stop(self):self.exited=True;stopped.append(self.job['target'])
+        def __init__(self,job):
+            self.job=job;self.exited=False;launched.append(job['target'])
+        def done(self):
+            return self.exited
+        def result(self):
+            pytest.fail('lost ownership must not read results')
+        def stop(self):
+            self.exited=True;stopped.append(self.job['target'])
     original=monitor_schedule.require_work_claim
     calls=[]
     def check(*args):
         calls.append(True)
-        if len(calls)>2:raise RuntimeError('ownership changed')
+        if len(calls)>2:
+            raise RuntimeError('ownership changed')
         return original(*args)
     monkeypatch.setattr(monitor_schedule,'jobs_for',lambda dev:jobs)
     monkeypatch.setattr(monitor_schedule,'CheckProcess',Process)
@@ -301,9 +317,11 @@ def test_pg_node_drain_and_instance_change_refuse_existing_claim(monkeypatch):
     try:
         monitor_schedule.require_work_claim(manager,'fixture','*')
         node['state']='DRAINING'
-        with pytest.raises(RuntimeError,match='node authority changed'):monitor_schedule.require_work_claim(manager,'fixture','*')
+        with pytest.raises(RuntimeError,match='node authority changed'):
+            monitor_schedule.require_work_claim(manager,'fixture','*')
         node.update(state='ACTIVE',instance_id='new-instance')
-        with pytest.raises(RuntimeError,match='node authority changed'):monitor_schedule.require_work_claim(manager,'fixture','*')
+        with pytest.raises(RuntimeError,match='node authority changed'):
+            monitor_schedule.require_work_claim(manager,'fixture','*')
     finally:monitor_schedule.release_check(manager,'fixture','*')
 
 
@@ -312,14 +330,18 @@ def test_pg_drain_retains_unconfirmed_worker_and_drains_other_slots(monkeypatch)
     manager=SimpleNamespace(db=db)
     schedule=monitor_schedule.MonitorSchedule(manager,60)
     class Process:
-        def __init__(self,drain):self.drain=drain;self.stopped=False
-        def stop(self):self.stopped=self.drain
-        def done(self):return self.stopped
+        def __init__(self,drain):
+            self.drain=drain;self.stopped=False
+        def stop(self):
+            self.stopped=self.drain
+        def done(self):
+            return self.stopped
     a,b=Process(False),Process(True)
     for device,process in [('first',a),('second',b)]:
         assert monitor_schedule.claim_check(manager,device,device)
         schedule.active[device]=({'device':device,'key':device},process,0)
-    with pytest.raises(RuntimeError,match='drain incomplete'):schedule.close()
+    with pytest.raises(RuntimeError,match='drain incomplete'):
+        schedule.close()
     assert set(schedule.active)=={'first'} and b.stopped
     assert not monitor_schedule.claim_check(manager,'first','*')
     assert monitor_schedule.claim_check(manager,'second','*')
@@ -333,9 +355,11 @@ def test_pg_ambiguous_release_does_not_reopen_same_session(monkeypatch):
     assert monitor_schedule.claim_check(manager,'fixture','*')
     receipt=manager._monitor_pg_claims[('fixture','*')]
     original=db.release_monitor_device
-    def refused(_):raise RuntimeError('ambiguous unlock')
+    def refused(_):
+        raise RuntimeError('ambiguous unlock')
     monkeypatch.setattr(db,'release_monitor_device',refused)
-    with pytest.raises(RuntimeError,match='ambiguous unlock'):monitor_schedule.release_check(manager,'fixture','*')
+    with pytest.raises(RuntimeError,match='ambiguous unlock'):
+        monitor_schedule.release_check(manager,'fixture','*')
     assert not manager._monitor_claims[1] and not manager._monitor_file_claims
     assert not monitor_schedule.claim_check(manager,'fixture','*')
     monkeypatch.setattr(db,'release_monitor_device',original)
@@ -402,10 +426,12 @@ def test_legacy_smtp_completion_rejects_rewind_and_stale_receipt(tmp_path):
     try:
         row=db.enqueue_notification('REPORT',100,report_run_id=1)
         lifecycle=SimpleNamespace(db=db,manager=SimpleNamespace(settings={}))
-        with pytest.raises(ValueError,match='clock unavailable'):receipts.claim_legacy(lifecycle,row,float('nan'))
+        with pytest.raises(ValueError,match='clock unavailable'):
+            receipts.claim_legacy(lifecycle,row,float('nan'))
         admitted,_=receipts.claim_legacy(lifecycle,row,101)
         assert admitted and admitted['last_error']==receipts.LEGACY_ADMITTED
-        with pytest.raises(ValueError,match='clock unavailable'):receipts.complete_legacy(db,admitted,True,100)
+        with pytest.raises(ValueError,match='clock unavailable'):
+            receipts.complete_legacy(db,admitted,True,100)
         assert db.list_notifications()[0]['state']=='FAILED'
         db.conn.execute('UPDATE notification_deliveries SET next_attempt_ts=102 WHERE id=?',(admitted['id'],));db.conn.commit()
         assert receipts.complete_legacy(db,admitted,True,103) is None
@@ -435,14 +461,17 @@ def test_pg_manual_undrained_worker_retains_claim(monkeypatch):
     assert monitor_schedule.claim_check(manager,'fixture','*')
     class Process:
         exited=False
-        def done(self):return self.exited
-        def stop(self):pass
+        def done(self):
+            return self.exited
+        def stop(self):
+            pass
     worker=Process()
     original=monitor_schedule.require_work_claim
     calls=[]
     def check(*args):
         calls.append(True)
-        if len(calls)>1:raise RuntimeError('ownership changed')
+        if len(calls)>1:
+            raise RuntimeError('ownership changed')
         return original(*args)
     monkeypatch.setattr(monitor_schedule,'jobs_for',lambda dev:[dict(device='fixture',kind='port',target='tcp/25',key='job')])
     monkeypatch.setattr(monitor_schedule,'CheckProcess',lambda job:worker)
@@ -475,10 +504,14 @@ def test_recipient_completion_refuses_changed_evidence(tmp_path, drift):
         admitted=db.update_notification(ident,'FAILED',1,101,error='SMTP attempt admitted; submission outcome unknown until receipt')
         db.conn.execute("INSERT INTO notification_recipient_receipts(delivery_id,recipient,ordinal,route_digest,state,attempts,attempted_ts) VALUES(?,?,0,'fixture','UNKNOWN',1,101)",(ident,address))
         db.conn.execute("INSERT INTO notification_recipient_attempts(delivery_id,recipient,attempt,admitted_ts,state) VALUES(?,?,1,101,'UNKNOWN')",(ident,address))
-        if drift=='delivery':db.conn.execute('UPDATE notification_deliveries SET report_run_id=2 WHERE id=?',(ident,))
-        if drift=='journal':db.conn.execute('UPDATE notification_recipient_attempts SET admitted_ts=102 WHERE delivery_id=?',(ident,))
-        if drift=='projection':db.conn.execute('UPDATE notification_recipient_receipts SET attempted_ts=102 WHERE delivery_id=?',(ident,))
-        if drift=='extra':db.conn.execute("INSERT INTO notification_recipient_attempts(delivery_id,recipient,attempt,admitted_ts,state) VALUES(?,'other@example.test',1,101,'UNKNOWN')",(ident,))
+        if drift=='delivery':
+            db.conn.execute('UPDATE notification_deliveries SET report_run_id=2 WHERE id=?',(ident,))
+        if drift=='journal':
+            db.conn.execute('UPDATE notification_recipient_attempts SET admitted_ts=102 WHERE delivery_id=?',(ident,))
+        if drift=='projection':
+            db.conn.execute('UPDATE notification_recipient_receipts SET attempted_ts=102 WHERE delivery_id=?',(ident,))
+        if drift=='extra':
+            db.conn.execute("INSERT INTO notification_recipient_attempts(delivery_id,recipient,attempt,admitted_ts,state) VALUES(?,'other@example.test',1,101,'UNKNOWN')",(ident,))
         db.conn.commit()
         def snapshot():
             return [list(map(dict,db.conn.execute('SELECT * FROM '+table).fetchall())) for table in ('notification_deliveries','notification_recipient_receipts','notification_recipient_attempts')]
@@ -487,9 +520,11 @@ def test_recipient_completion_refuses_changed_evidence(tmp_path, drift):
             return receipts.complete(lifecycle,admitted,[] if drift=='empty' else [address],{address:('ACCEPTED',None)},100 if drift=='rewind' else float('nan') if drift=='nan' else 103,5,60,3600)
         if drift=='nested':
             with db.conn.transaction():
-                with pytest.raises(RuntimeError,match='own its transaction'):complete()
+                with pytest.raises(RuntimeError,match='own its transaction'):
+                    complete()
         else:
-            with pytest.raises(ValueError):complete()
+            with pytest.raises(ValueError):
+                complete()
         assert snapshot()==before
         assert not db.due_notifications(200)
     finally:db.close()
@@ -692,7 +727,8 @@ def test_pg_enqueue_rejects_inconsistent_snapshot(field,bad):
         rolled_back=False
         @contextmanager
         def transaction(self):
-            try: yield
+            try:
+                yield
             except BaseException:
                 self.rolled_back=True
                 raise
@@ -717,7 +753,8 @@ def test_pg_claim_rejects_inconsistent_snapshot(field,bad):
         row=_pending_receipt(7,('fixture','record','{}',100,0,100,100))
         @contextmanager
         def transaction(self):
-            try: yield
+            try:
+                yield
             except BaseException:
                 self.rolled_back=True
                 raise
@@ -756,7 +793,8 @@ def test_pg_recovery_preserves_exact_evidence(fault):
         @contextmanager
         def transaction(self):
             before=copy.deepcopy(self.rows)
-            try: yield
+            try:
+                yield
             except BaseException:
                 self.rows=before; self.rolled_back=True
                 raise
@@ -766,10 +804,13 @@ def test_pg_recovery_preserves_exact_evidence(fault):
                 return Cursor([dict(r) for r in self.rows.values()],[('id',)])
             if sql.startswith('UPDATE'):
                 reason,stamp,i,*_=params
-                if i==2 and fault=='rowcount': return Cursor(rowcount=0)
+                if i==2 and fault=='rowcount':
+                    return Cursor(rowcount=0)
                 self.rows[i].update(state='RECOVERY_REQUIRED',lease_until=None,recovery_reason=reason,updated_ts=stamp)
-                if i==2 and fault=='owner': self.rows[i]['claimed_by']='other'
-                if i==2 and fault=='prior_row': self.rows[1]['result']='other'
+                if i==2 and fault=='owner':
+                    self.rows[i]['claimed_by']='other'
+                if i==2 and fault=='prior_row':
+                    self.rows[1]['result']='other'
                 return Cursor(rowcount=1)
             return Cursor([dict(self.rows[params[0]])],[('id',)])
     raw=Raw(); db=object.__new__(PostgresDatabase); db.conn=PostgresConn(raw)
@@ -830,7 +871,8 @@ def test_cloud_recovery_invalid_expiry_retains_complete_queue(tmp_path,expires):
         m.db.conn.execute("INSERT INTO cloud_budget_waiters(job_id,buckets,first_ts,expires_ts) VALUES('old','[\"azure\"]',1,2)")
         m.db.conn.execute("INSERT INTO cloud_budget_waiters(job_id,buckets,first_ts,expires_ts) VALUES('invalid','[\"aws\"]',10,?)",(expires,))
         m.db.conn.commit()
-        def snapshot():return [dict(r) for r in m.db.conn.execute('SELECT * FROM cloud_budget_waiters ORDER BY seq')]
+        def snapshot():
+            return [dict(r) for r in m.db.conn.execute('SELECT * FROM cloud_budget_waiters ORDER BY seq')]
         before=snapshot()
         assert cloud.reconcile_waiters(m,set(),now=100)=={}
         assert snapshot()==before
@@ -844,7 +886,8 @@ def test_cloud_recovery_cross_row_mutation_rolls_back(tmp_path):
             m.db.conn.execute("INSERT INTO cloud_budget_waiters(job_id,buckets,first_ts,expires_ts) VALUES(?,'[\"azure\"]',1,2)",(name,))
         m.db.conn.execute("CREATE TRIGGER fixture_cloud_delete AFTER DELETE ON cloud_budget_waiters WHEN OLD.job_id='old' BEGIN DELETE FROM cloud_budget_waiters WHERE job_id='other'; END")
         m.db.conn.commit()
-        def snapshot():return [dict(r) for r in m.db.conn.execute('SELECT * FROM cloud_budget_waiters ORDER BY seq')]
+        def snapshot():
+            return [dict(r) for r in m.db.conn.execute('SELECT * FROM cloud_budget_waiters ORDER BY seq')]
         before=snapshot()
         with pytest.raises(ValueError,match='Cloud recovery evidence changed'):
             cloud.reconcile_waiters(m,set(),now=100)
@@ -880,7 +923,8 @@ def test_recipient_completion_refuses_post_write_drift(tmp_path,monkeypatch,drif
         db.conn.execute("INSERT INTO notification_recipient_attempts(delivery_id,recipient,attempt,admitted_ts,state) VALUES(?,?,1,101,'UNKNOWN')",(ident,address))
         db.conn.commit()
         tables=('notification_deliveries','notification_recipient_receipts','notification_recipient_attempts','audit')
-        def snapshot():return [[dict(r) for r in db.conn.execute('SELECT * FROM '+t)] for t in tables]
+        def snapshot():
+            return [[dict(r) for r in db.conn.execute('SELECT * FROM '+t)] for t in tables]
         before=snapshot();original=db.audit
         def corrupt(*args,**kwargs):
             original(*args,**kwargs)
@@ -918,8 +962,10 @@ def test_pending_cycle_exact_evidence_rollback(tmp_path,fault):
         before=dict(m.db.conn.execute('SELECT * FROM monitor_snmp_pending').fetchone())
         def project():
             m.sensors.upsert('fixture.projection',device='sw',value='99',status='OK')
-            if fault=='marker_update':m.db.conn.execute('UPDATE monitor_snmp_pending SET started_ts=started_ts+1')
-            if fault=='device_update':m.db.conn.execute('UPDATE devices SET updated=updated+1 WHERE name=?',('sw',))
+            if fault=='marker_update':
+                m.db.conn.execute('UPDATE monitor_snmp_pending SET started_ts=started_ts+1')
+            if fault=='device_update':
+                m.db.conn.execute('UPDATE devices SET updated=updated+1 WHERE name=?',('sw',))
         with pytest.raises(ValueError,match='pending evidence changed'):
             persistence.complete_snmp_cycle(m,dev,'sys-a',project)
         assert dict(m.db.conn.execute('SELECT * FROM monitor_snmp_pending').fetchone())==before
@@ -951,7 +997,8 @@ def test_projection_gap_written_evidence_rollback(tmp_path,monkeypatch,overflow)
         _device(m,'sw','192.0.2.1',snmp_version='v2c')
         monkeypatch.setattr(persistence,'history_space_available',lambda _:False)
         table='monitor_projection_gap_overflow' if overflow else 'monitor_projection_history_gaps'
-        if overflow:monkeypatch.setattr(persistence,'MAX_PROJECTION_GAPS',1)
+        if overflow:
+            monkeypatch.setattr(persistence,'MAX_PROJECTION_GAPS',1)
         m.db.conn.execute(f'CREATE TRIGGER fixture_gap AFTER INSERT ON {table} BEGIN UPDATE {table} SET scalar_skipped=scalar_skipped+1; END');m.db.conn.commit()
         with pytest.raises(ValueError,match='projection (gap|overflow) evidence changed'):
             persistence.central_aggregate_projection(m,lambda:projection(m,1))
@@ -971,7 +1018,8 @@ def test_notification_completion_retains_previous_attempts(tmp_path,monkeypatch)
         db.conn.execute("INSERT INTO notification_recipient_attempts(delivery_id,recipient,attempt,admitted_ts,state,completed_ts,smtp_code) VALUES(?,?,1,101,'RETRY',102,450)",(ident,address))
         db.conn.execute("INSERT INTO notification_recipient_attempts(delivery_id,recipient,attempt,admitted_ts,state) VALUES(?,?,2,103,'UNKNOWN')",(ident,address));db.conn.commit()
         tables=('notification_deliveries','notification_recipient_receipts','notification_recipient_attempts','audit')
-        def snap():return [[dict(r) for r in db.conn.execute('SELECT * FROM '+t)] for t in tables]
+        def snap():
+            return [[dict(r) for r in db.conn.execute('SELECT * FROM '+t)] for t in tables]
         before=snap();original=db.audit
         def corrupt(*args,**kwargs):
             original(*args,**kwargs);db.conn.execute('UPDATE notification_recipient_attempts SET smtp_code=451 WHERE delivery_id=? AND attempt=1',(ident,))
@@ -993,11 +1041,13 @@ def test_adapter_projection_preserves_gap_receipt(tmp_path,monkeypatch,fault):
             persistence._persist_storage(m,dev,[result(t=stamp)])
             monkeypatch.setattr(persistence,'history_space_available',lambda _:True)
         tables=('monitor_current_results','monitor_results','monitor_history_gaps','monitor_skipped_receipts')
-        def snap():return [[dict(r) for r in m.db.conn.execute('SELECT * FROM '+t)] for t in tables]
+        def snap():
+            return [[dict(r) for r in m.db.conn.execute('SELECT * FROM '+t)] for t in tables]
         before=snap();original=monitor.normalize_results
         def drift(*args,**kwargs):
             events=original(*args,**kwargs)
-            if fault=='receipt':m.db.conn.execute("UPDATE monitor_skipped_receipts SET ts=ts+1")
+            if fault=='receipt':
+                m.db.conn.execute("UPDATE monitor_skipped_receipts SET ts=ts+1")
             else:m.db.conn.execute("UPDATE monitor_history_gaps SET skipped=skipped+1")
             return events
         monkeypatch.setattr(monitor,'normalize_results',drift)
@@ -1126,7 +1176,8 @@ def test_extra_raw_projection_drift_rollback(tmp_path,table,column):
                               ('network_tables',pair(),stamp,'network-a',None),('lldp',neighbor('lldp'),stamp,'lldp-a',None)]
         persistence.persist_snmp_bundle(m,dev,samples,begin_cycle=True)
         before=[dict(r) for r in m.db.conn.execute('SELECT * FROM '+table)]
-        def project():m.db.conn.execute(f"UPDATE {table} SET {column}='changed' WHERE device='sw'")
+        def project():
+            m.db.conn.execute(f"UPDATE {table} SET {column}='changed' WHERE device='sw'")
         with pytest.raises(ValueError,match='projection raw evidence changed'):
             persistence.complete_snmp_cycle(m,dev,'sys-a',project)
         assert [dict(r) for r in m.db.conn.execute('SELECT * FROM '+table)]==before
@@ -1176,7 +1227,8 @@ def test_bundle_cross_category_atomic_rollback(tmp_path,phase):
         stamp=time.time()-10
         samples=bundle(stamp)
         tables=('device_facts','topology_device_identity','monitor_current_results','monitor_skipped_receipts','monitor_snmp_pending')
-        def snapshot():return [list(map(dict,m.db.conn.execute('SELECT * FROM '+t).fetchall())) for t in tables]
+        def snapshot():
+            return [list(map(dict,m.db.conn.execute('SELECT * FROM '+t).fetchall())) for t in tables]
         before=snapshot()
         table='topology_device_identity' if phase=='later_category' else 'monitor_snmp_pending'
         m.db.conn.execute(f"CREATE TRIGGER fixture_bundle AFTER INSERT ON {table} BEGIN UPDATE device_facts SET sysname='changed' WHERE device='sw'; END")
@@ -1251,7 +1303,8 @@ def test_cloud_recovery_batch_evaluation_preserves_evidence(tmp_path,monkeypatch
         for name in ('old-a','old-b'):
             conn.execute("INSERT INTO cloud_budget_waiters(job_id,buckets,first_ts,expires_ts) VALUES(?,'[\"azure\"]',1,2)",(name,))
         conn.commit()
-        def snapshot():return [list(map(dict,conn.execute('SELECT * FROM '+table).fetchall())) for table in ('cloud_budget_waiters','cloud_read_budget')]
+        def snapshot():
+            return [list(map(dict,conn.execute('SELECT * FROM '+table).fetchall())) for table in ('cloud_budget_waiters','cloud_read_budget')]
         before=snapshot()
         original=site_collectors.assigned_devices
         if fault=='later_retired':
@@ -1259,7 +1312,8 @@ def test_cloud_recovery_batch_evaluation_preserves_evidence(tmp_path,monkeypatch
         else:
             def changed(manager):
                 answer=original(manager)
-                if fault=='candidate_queue':conn.execute("UPDATE cloud_budget_waiters SET expires_ts=3 WHERE job_id='old-b'")
+                if fault=='candidate_queue':
+                    conn.execute("UPDATE cloud_budget_waiters SET expires_ts=3 WHERE job_id='old-b'")
                 else:conn.execute("UPDATE cloud_read_budget SET next_ts=0")
                 return answer
             monkeypatch.setattr(site_collectors,'assigned_devices',changed)
@@ -1267,7 +1321,8 @@ def test_cloud_recovery_batch_evaluation_preserves_evidence(tmp_path,monkeypatch
             cloud.reconcile_waiters(m,set(),now=100)
         assert snapshot()==before
         monkeypatch.setattr(site_collectors,'assigned_devices',original)
-        if fault=='later_retired':conn.execute('DROP TRIGGER fixture_retire');conn.commit()
+        if fault=='later_retired':
+            conn.execute('DROP TRIGGER fixture_retire');conn.commit()
         assert cloud.reconcile_waiters(m,set(),now=100)=={}
         assert not conn.execute('SELECT * FROM cloud_budget_waiters').fetchall()
         assert conn.execute('SELECT next_ts FROM cloud_read_budget').fetchone()[0]==500
@@ -1300,7 +1355,8 @@ def test_terminal_receipt_recovery_preserves_history(tmp_path,monkeypatch,branch
         db.conn.commit()
         lifecycle=SimpleNamespace(db=db,manager=SimpleNamespace(settings=settings))
         tables=('notification_deliveries','notification_recipient_receipts','notification_recipient_attempts')
-        def snapshot():return [list(map(dict,db.conn.execute('SELECT * FROM '+table).fetchall())) for table in tables]
+        def snapshot():
+            return [list(map(dict,db.conn.execute('SELECT * FROM '+table).fetchall())) for table in tables]
         before=snapshot()
         # The terminal decision is due but the supplied clock precedes the last attempt.
         with pytest.raises(ValueError,match='terminal recovery clock'):

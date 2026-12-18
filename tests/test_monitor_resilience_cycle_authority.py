@@ -20,7 +20,8 @@ def test_locked_vault_restart_retains_exact_manual_intent(m,monkeypatch,tmp_path
     try:
         snapshot=cloud.reconcile_waiters(other,set(),now=time.time())[job['key']]
         assert snapshot['manual_seq']==old['seq']
-        with pytest.raises(cloud.VaultWait):cloud.reserve(other,snapshot,scheduled=True)
+        with pytest.raises(cloud.VaultWait):
+            cloud.reserve(other,snapshot,scheduled=True)
         s.tick(legacy=False)
         assert s.status['quota_waiting'][job['key']]['reason_code']=='DEFERRED_VAULT'
         assert not FakeProcess.calls and count(other,'monitor_results')==0
@@ -40,7 +41,8 @@ def test_queued_credential_rotation_cannot_rebind_manual_snapshot(m,monkeypatch)
     # Even replacement by the same material changes its authenticated revision.
     m.vault.set_secret(ref,cloud_profile=job['expected'],cloud_credential=CREDS['aws'])
     open_budget(m)
-    with pytest.raises(cloud.ManualIntentGone):cloud.reserve(m,snapshot,scheduled=True)
+    with pytest.raises(cloud.ManualIntentGone):
+        cloud.reserve(m,snapshot,scheduled=True)
     assert count(m,'cloud_budget_waiters')==0 and count(m,'monitor_results')==0
     assert m.db.conn.execute('SELECT next_ts FROM cloud_read_budget').fetchone()[0]==0
     assert json.loads(cloud.reserve(m,job))['credential']==CREDS['aws']
@@ -51,7 +53,22 @@ def test_old_or_expired_waiter_cannot_dispatch(m,monkeypatch,field,value):
     job=configured(m,monkeypatch);cloud.reserve(m,job);queue(m,job)
     m.db.conn.execute('UPDATE cloud_budget_waiters SET '+field+'=?',(value,));m.db.conn.commit()
     assert cloud.reconcile_waiters(m,set(),now=time.time())=={}
-    assert count(m,'cloud_budget_waiters')==0 and count(m,'monitor_results')==0
+    # An old credential revision is cancelled. A malformed expiry (before the
+    # intent was created) is unknown time: the queue is retained unchanged,
+    # matching test_cloud_recovery_invalid_expiry_retains_complete_queue.
+    assert count(m,'cloud_budget_waiters')==(1 if field=='expires_ts' else 0)
+    assert count(m,'monitor_results')==0
+
+
+@pytest.mark.parametrize('now_offset',[float('nan'),-10**9])
+def test_unknown_or_backward_clock_keeps_waiter(m,monkeypatch,now_offset):
+    # Unknown time is not evidence of expiry: nothing is cancelled or replayed.
+    job=configured(m,monkeypatch);cloud.reserve(m,job);queue(m,job)
+    before=[dict(r) for r in m.db.conn.execute('SELECT * FROM cloud_budget_waiters')]
+    now=now_offset if now_offset!=now_offset else time.time()+now_offset
+    assert cloud.reconcile_waiters(m,set(),now=now)=={}
+    assert [dict(r) for r in m.db.conn.execute('SELECT * FROM cloud_budget_waiters')]==before
+    assert count(m,'monitor_results')==0
 
 
 def bundle(stamp,proof=None):
@@ -62,15 +79,18 @@ def bundle(stamp,proof=None):
 def test_bundle_atomic_replay_and_partial_conflict(m,monkeypatch):
     _device(m,'sw','192.0.2.1',snmp_version='v2c');dev=m.inv.get('sw');stamp=time.time()-10
     original=m.db.set_topology_device_identity
-    def fail(*a,**k):original(*a,**k);raise OSError('fixture write failure')
+    def fail(*a,**k):
+        original(*a,**k);raise OSError('fixture write failure')
     monkeypatch.setattr(m.db,'set_topology_device_identity',fail)
-    with pytest.raises(OSError):p.persist_snmp_bundle(m,dev,bundle(stamp),begin_cycle=True)
+    with pytest.raises(OSError):
+        p.persist_snmp_bundle(m,dev,bundle(stamp),begin_cycle=True)
     assert not m.inv.get_facts('sw') and count(m,'monitor_skipped_receipts')==0 and count(m,'monitor_snmp_pending')==0
     monkeypatch.setattr(m.db,'set_topology_device_identity',original)
     assert p.persist_snmp_bundle(m,dev,bundle(stamp),begin_cycle=True)==[True,True]
     assert p.persist_snmp_bundle(m,dev,bundle(stamp),begin_cycle=True)==[None,None]
     mixed=bundle(stamp);mixed[1]=('topology',{'identity':{'sys_name':'changed'},'interfaces':None},stamp+1,'top-b',None)
-    with pytest.raises(ValueError,match='Partial'):p.persist_snmp_bundle(m,dev,mixed,begin_cycle=True)
+    with pytest.raises(ValueError,match='Partial'):
+        p.persist_snmp_bundle(m,dev,mixed,begin_cycle=True)
     assert count(m,'monitor_skipped_receipts')==2 and count(m,'monitor_snmp_pending')==1
 
 
@@ -83,9 +103,11 @@ def test_pending_cycle_survives_restart_and_projection_rollback(m,tmp_path):
         assert 'cycle_id' not in p.pending_snmp_cycle(other,'sw')
         def failure():
             other.sensors.upsert('fixture.projection',device='sw',value='99',status='OK');raise OSError('fixture')
-        with pytest.raises(OSError):p.complete_snmp_cycle(other,dev,'sys-a',failure)
+        with pytest.raises(OSError):
+            p.complete_snmp_cycle(other,dev,'sys-a',failure)
         assert not other.sensors.list(sensor_type='fixture.projection') and p.pending_snmp_cycle(other,'sw')
-        with pytest.raises(ValueError):p.complete_snmp_cycle(other,dev,'wrong',lambda:None)
+        with pytest.raises(ValueError):
+            p.complete_snmp_cycle(other,dev,'wrong',lambda:None)
         p.complete_snmp_cycle(other,dev,'sys-a',lambda:other.sensors.upsert('fixture.projection',device='sw',value='99',status='OK'))
         assert other.sensors.list(sensor_type='fixture.projection') and not p.pending_snmp_cycle(other,'sw')
     finally:other.close()
@@ -98,7 +120,8 @@ def test_cycle_completion_revalidates_acquisition_credential(m):
     proof=p.central_credential_proof(m,dev,('snmp_ref',))
     p.persist_snmp_bundle(m,dev,bundle(time.time()-10,proof),begin_cycle=True)
     m.vault.set_secret('fixture-snmp',snmp_community='fixture-two')
-    with pytest.raises(ValueError,match='credential changed'):p.complete_snmp_cycle(m,dev,'sys-a',lambda:pytest.fail('must not project'),credential_proof=proof)
+    with pytest.raises(ValueError,match='credential changed'):
+        p.complete_snmp_cycle(m,dev,'sys-a',lambda:pytest.fail('must not project'),credential_proof=proof)
     assert p.pending_snmp_cycle(m,'sw')
 
 

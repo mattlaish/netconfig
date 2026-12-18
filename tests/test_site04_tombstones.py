@@ -47,7 +47,8 @@ def test_exact_invalid_fdb_removal_and_raw_receipt(setup,monkeypatch,with_siblin
     assert send(s,cfg,samples(j,neg,t+2,2))=={'ack':2}
     new=m.db.get_vlan_fdb('sw')
     assert len(new)==3 and not any(r['fdb_id']=='10' and r['mac']=='02:00:00:00:00:01' for r in new)
-    for fid in ('30',):assert next(r for r in new if r['fdb_id']==fid)==next(r for r in old if r['fdb_id']==fid)
+    for fid in ('30',):
+        assert next(r for r in new if r['fdb_id']==fid)==next(r for r in old if r['fdb_id']==fid)
     rec=detail(m,cfg,2); assert rec['body']==neg and detail(m,cfg,1)['body']==first
     assert rec['scoped_disappearance_applied']; events=rec['resource_lifecycle']['events']; assert len(events)==1
     event=events[0];assert event['event']=='removed' and event['reason']=='fdb_invalid' and event['prior_seq']==1 and event['prior_observed_at']==t
@@ -62,20 +63,28 @@ def test_extended_report_admission_fences(monkeypatch,mutation):
     j=spec('vlan_fdb',**{FLAG:True}); neg=neg_fdb(monkeypatch,j,True)
     assert neg[0][d.FIELD][d.INVALID_FDB]==[INDEX],neg
     a=neg[0][d.FIELD]
-    if mutation=='unassigned':j.pop(FLAG)
-    if mutation=='scope_count':a['scopes']=[10]
-    if mutation=='wrong_index':a[d.INVALID_FDB]=['10.2.0.0.0.0.2']
-    if mutation=='bool':a[d.INVALID_FDB]=[True]
-    if mutation=='extra':a['other']=True
-    if mutation=='duplicate':a[d.INVALID_FDB]=[INDEX,INDEX]
+    if mutation=='unassigned':
+        j.pop(FLAG)
+    if mutation=='scope_count':
+        a['scopes']=[10]
+    if mutation=='wrong_index':
+        a[d.INVALID_FDB]=['10.2.0.0.0.0.2']
+    if mutation=='bool':
+        a[d.INVALID_FDB]=[True]
+    if mutation=='extra':
+        a['other']=True
+    if mutation=='duplicate':
+        a[d.INVALID_FDB]=[INDEX,INDEX]
     if mutation in {'table_missing','mapping_bad'}:
         r=q.decode(neg[0]['detail'])
-        if mutation=='table_missing':r['tables'].pop('bridge_fdb')
+        if mutation=='table_missing':
+            r['tables'].pop('bridge_fdb')
         else:r['tables']['vlan_fdb_mapping']='empty_unproven'
         neg[0]['detail']=q.encode_resources(r['reason'],r['tables'],r['resources'],r.get('resources_truncated',False))
     if mutation=='positive_conflict':
         good=positive(monkeypatch,j,fdbvalues([FDB1]));neg[0]['evidence']=good[0]['evidence']
-    with pytest.raises(ValueError):site.validate_result(j,neg)
+    with pytest.raises(ValueError):
+        site.validate_result(j,neg)
 
 
 @pytest.mark.parametrize('fault',['missing','flapping','bool','denied','changed_engine','no_mapping','truncated'])
@@ -84,13 +93,15 @@ def test_invalid_fdb_requires_exact_authenticated_reads(monkeypatch,fault):
     def override(oids,scalars,data):
         if oids==[d.FDB_STATUS+'.'+INDEX]:
             hits.append(1)
-            if fault=='denied':raise snmp.SNMPAccessError('fixture')
+            if fault=='denied':
+                raise snmp.SNMPAccessError('fixture')
             return [(oids[0], None if fault=='missing' else True if fault=='bool' else 3 if fault=='flapping' and len(hits)==2 else 2)]
         if fault=='changed_engine' and hits and d.ENGINE_BOOTS in oids:
             return [(o,99 if o==d.ENGINE_BOOTS else scalars[o]) for o in oids]
     if fault in {'no_mapping','truncated'}:
         vals=fdbvalues([(*FDB1[:3],2)])
-        if fault=='no_mapping':vals={k:v for k,v in vals.items() if not k.startswith('.1.3.6.1.2.1.17.7.1.4.2.1.3')}
+        if fault=='no_mapping':
+            vals={k:v for k,v in vals.items() if not k.startswith('.1.3.6.1.2.1.17.7.1.4.2.1.3')}
         else:
             vals=fdbvalues([(i+10,'020000000001',1,2) for i in range(20)])
         wire(monkeypatch,vals,ticks=1200,exact_override=override);r=site.collect(j)
@@ -108,7 +119,8 @@ def test_reobserved_mapping_is_new_scoped_receipt(setup,monkeypatch,mode):
     again=positive(monkeypatch,j,fdbvalues([entry]),ticks=1500,**({'engine':b'\x80\x00\x01\x02\x03\x09'} if mode=='engine' else {}))
     send(s,cfg,samples(j,again,t-1 if mode=='replay' else t+3,3))
     rec=detail(m,cfg,3)
-    if mode in {'engine','replay'}:assert 'resource_lifecycle' not in rec
+    if mode in {'engine','replay'}:
+        assert 'resource_lifecycle' not in rec
     else:
         e=rec['resource_lifecycle']['events'];assert len(e)==1 and e[0]['event']=='reobserved' and e[0]['prior_seq']==2
         assert e[0]['reason']==('same_mapping' if mode=='same' else 'changed_mapping')
@@ -132,7 +144,8 @@ def test_ledger_failure_rolls_back_removal_and_pending_can_retry(setup,monkeypat
     neg=neg_fdb(monkeypatch,j)
     with monkeypatch.context() as patch:
         patch.setattr(ledger,'MAX_BYTES',1)
-        with pytest.raises(RuntimeError,match='Resource lifecycle receipt'):send(s,cfg,samples(j,neg,t+2,2))
+        with pytest.raises(RuntimeError,match='Resource lifecycle receipt'):
+            send(s,cfg,samples(j,neg,t+2,2))
     assert m.db.get_vlan_fdb('sw')==old and detail(m,cfg,2) is None
     assert m.db.conn.execute('SELECT COUNT(*) AS n FROM site_snmp_pending').fetchone()['n']==1
     controller.project(m,'branch');assert len(m.db.get_vlan_fdb('sw'))==1 and detail(m,cfg,2)['resource_lifecycle']
@@ -184,7 +197,8 @@ def test_http_lifecycle_authorized_detail(console,monkeypatch):
 def test_report_only_does_not_create_tombstone(setup,monkeypatch,condition):
     m,s,cfg,jobs,t=cfg_extended(setup,monkeypatch);j=jobs['vlan_fdb']
     first=positive(monkeypatch,j,fdbvalues([(*FDB1[:3],5) if condition=='prior_static' else FDB1,FDB2]))
-    if condition=='unanchored':first[0].pop(d.FIELD)
+    if condition=='unanchored':
+        first[0].pop(d.FIELD)
     send(s,cfg,samples(j,first,t));seq=2
     if condition=='wrong_key':
         m.db.conn.execute("UPDATE vlan_fdb SET ifindex='999' WHERE device='sw' AND fdb_id='10'");m.db.conn.commit()
@@ -194,7 +208,8 @@ def test_report_only_does_not_create_tombstone(setup,monkeypatch,condition):
         monkeypatch.delenv('NETCONFIG_SITE04_EXTENDED_NEGATIVE_AUTHORITY');j=assignment(s,cfg)['vlan_fdb']
     before=m.db.get_vlan_fdb('sw')
     neg=neg_fdb(monkeypatch,j,**({'engine':b'\x80\x00\x01\x02\x03\x09'} if condition=='engine_change' else {}))
-    if condition=='ordinary_unknown':neg=site.unknown('vlan_fdb',job=j)
+    if condition=='ordinary_unknown':
+        neg=site.unknown('vlan_fdb',job=j)
     send(s,cfg,samples(j,neg,t+2,seq))
     assert m.db.get_vlan_fdb('sw')==before
     assert 'resource_lifecycle' not in detail(m,cfg,seq)
@@ -202,13 +217,15 @@ def test_report_only_does_not_create_tombstone(setup,monkeypatch,condition):
 
 def test_ipv6_style_scope_invalid_mac_and_index_rejected():
     for idx in ('10.0.0.0.0.0.0','10.3.0.0.0.0.1','10.2.0.0.0.0.256','010.2.0.0.0.0.1','10.2.0.0.0.0','4294967296.2.0.0.0.0.1'):
-        with pytest.raises(ValueError):d.fdb_index_scope(idx)
+        with pytest.raises(ValueError):
+            d.fdb_index_scope(idx)
     assert d.fdb_index_scope(INDEX)==('10','02:00:00:00:00:01')
 
 
 @pytest.mark.parametrize('category',['lldp','cdp','ip_neighbors','routes','identity','interfaces'])
 def test_no_extended_negative_authority_for_other_categories(category):
-    with pytest.raises(ValueError):site.validate_job(spec(category,**{FLAG:True}))
+    with pytest.raises(ValueError):
+        site.validate_job(spec(category,**{FLAG:True}))
 
 
 def test_ip_reobserved_changed_mapping_is_not_hardware_identity(setup,monkeypatch):
@@ -255,6 +272,7 @@ def test_archive_collision_rolls_back_exact_removal(setup,monkeypatch):
     neg=neg_fdb(monkeypatch,j)
     conn=m.db.conn
     conn.execute("INSERT INTO site_snmp_history(site,generation,instance,device,category,job_key,observed_at,seq,body,status,disposition) SELECT site,generation,instance,device,category,job_key,observed_at-3,2,body,status,disposition FROM site_snmp_history WHERE seq=1");conn.commit()
-    with pytest.raises(RuntimeError,match='archive collision'):send(s,cfg,samples(j,neg,t+2,2))
+    with pytest.raises(RuntimeError,match='archive collision'):
+        send(s,cfg,samples(j,neg,t+2,2))
     assert m.db.get_vlan_fdb('sw')==old and 'resource_lifecycle' not in detail(m,cfg,2)
     assert conn.execute('SELECT COUNT(*) AS n FROM site_snmp_pending').fetchone()['n']==1

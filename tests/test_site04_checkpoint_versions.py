@@ -83,12 +83,17 @@ def test_boundary_invalidates_closed_intervals(setup,monkeypatch,kind):
     advance_clock(monkeypatch,t+2);emit(s,cfg,j['lldp'],adj_report('lldp',up=120),2,t+1)
     assert read(m,t,True)['versioned_scopes']==1
     r=adj_report('lldp',up=130);ts=t+2
-    if kind=='late':ts=t+0.5
-    if kind=='equal':ts=t+1
-    if kind=='reboot':r[inv.components.adjacency.FIELD]['identity']['boots']=2
-    if kind=='disabled':monkeypatch.delenv(inv.components.FLAG)
+    if kind=='late':
+        ts=t+0.5
+    if kind=='equal':
+        ts=t+1
+    if kind=='reboot':
+        r[inv.components.adjacency.FIELD]['identity']['boots']=2
+    if kind=='disabled':
+        monkeypatch.delenv(inv.components.FLAG)
     emit(s,cfg,j['lldp'],r,3,ts)
-    if kind=='disabled':monkeypatch.setenv(inv.components.FLAG,'1')
+    if kind=='disabled':
+        monkeypatch.setenv(inv.components.FLAG,'1')
     assert 'versions' not in stored(m)[0]
     assert read(m,t,True)['versioned_scopes']==0
     assert not read(m,t,True)['scopes']
@@ -99,8 +104,10 @@ def test_disabled_gap_never_filled(setup,monkeypatch):
     t=time.time()
     for i in range(1,5):
         advance_clock(monkeypatch,t+i)
-        if i==3:monkeypatch.delenv(inv.VERSION_FLAG)
-        if i==4:monkeypatch.setenv(inv.VERSION_FLAG,'1')
+        if i==3:
+            monkeypatch.delenv(inv.VERSION_FLAG)
+        if i==4:
+            monkeypatch.setenv(inv.VERSION_FLAG,'1')
         send(s,cfg,samples(j,positive(proof([V4])),t+i,i))
     assert read(m,t+1)['versioned_scopes']==1
     assert read(m,t+2)['state']=='checkpoint_not_reconstructable_at_cutoff'
@@ -130,12 +137,18 @@ def test_corrupt_versions_refuse_view(setup,monkeypatch,bad):
     for i in range(1,4):
         advance_clock(monkeypatch,t+i);send(s,cfg,samples(j,positive(proof([V4])),t+i,i))
     scopes=stored(m);vs=scopes[0]['versions'];prior=vs[0]['checkpoint']
-    if bad=='future_reference':prior['resources'][0]['observed_at']=t+100
-    if bad=='nested':prior['versions']=[]
-    if bad=='wrong_binding':prior['binding']['job_key']='other'
-    if bad=='overlap':vs[1]['checkpoint']['receipt']['observed_at']=t+1.5
-    if bad=='successor_hash':vs[-1]['successor']['sha256']='0'*64
-    if bad=='excess':vs.extend(copy.deepcopy(vs)*2)
+    if bad=='future_reference':
+        prior['resources'][0]['observed_at']=t+100
+    if bad=='nested':
+        prior['versions']=[]
+    if bad=='wrong_binding':
+        prior['binding']['job_key']='other'
+    if bad=='overlap':
+        vs[1]['checkpoint']['receipt']['observed_at']=t+1.5
+    if bad=='successor_hash':
+        vs[-1]['successor']['sha256']='0'*64
+    if bad=='excess':
+        vs.extend(copy.deepcopy(vs)*2)
     overwrite(m,scopes)
     assert read(m,t+1)['state']=='invalid_checkpoint'
     assert inv.view(m,'branch')['state']=='invalid_checkpoint'
@@ -206,6 +219,7 @@ def test_local_restore_retains_versions_but_not_admission(tmp_path,monkeypatch):
     try:
         assert stored(m)==before
         m.unlock_vault(PW)
-        with pytest.raises(PermissionError):assignment(Sites(m),cfg)
+        with pytest.raises(PermissionError):
+            assignment(Sites(m),cfg)
         assert not read(m,t,True)['scopes']
     finally:m.close()

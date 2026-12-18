@@ -113,7 +113,8 @@ def test_publication_real_mutual_tls(provision, tls_fixture):
         assert not (state/pub.PENDING).exists() and not (state/pub.NEXT).exists()
         assert server_model.commits == 1
         # Exact prior epoch prevents repeating the same successor.
-        with pytest.raises(ValueError): pub.publish(**args)
+        with pytest.raises(ValueError):
+            pub.publish(**args)
         assert len(server.calls) == 4
         assert r8.read_custody(host=args['host'],port=args['port'],pin=pin,ca=args['ca'],cert=args['cert'],key=args['key'],highwater=result['committed_checkpoint'])['record'] == successor
 
@@ -123,13 +124,15 @@ def test_uncertain_or_refused_publication_holds(provision, monkeypatch, mode, co
     state, successor, _ = provision
     model = SimulatedEtcd(state,mode)
     monkeypatch.setattr(pub,'post',model.post)
-    with pytest.raises((ValueError,OSError)): pub.publish(**arguments(provision))
+    with pytest.raises((ValueError,OSError)):
+        pub.publish(**arguments(provision))
     assert model.commits == commits
     assert r8.checkpoint(json.loads((state/pub.CHECKPOINT).read_text())) == r8.checkpoint(HIGH)
     assert (state/pub.PENDING).exists()
     assert not (state/'receipt-9.json').exists()
     n = len(model.calls)
-    with pytest.raises(ValueError,match='Unresolved'): pub.publish(**arguments(provision))
+    with pytest.raises(ValueError,match='Unresolved'):
+        pub.publish(**arguments(provision))
     assert len(model.calls) == n
 
 
@@ -138,7 +141,8 @@ def test_preexisting_marker_refuses_before_network(provision,monkeypatch,target)
     state,_,write=provision
     write(target,b'partial')
     monkeypatch.setattr(pub,'post',lambda *a,**k:pytest.fail('network called'))
-    with pytest.raises(ValueError):pub.publish(**arguments(provision))
+    with pytest.raises(ValueError):
+        pub.publish(**arguments(provision))
 
 
 @pytest.mark.parametrize('change',['digest','skip_epoch','authority','evidence','duplicate_json','symlink','hardlink','permissions','wrong_checkpoint'])
@@ -147,19 +151,26 @@ def test_invalid_inputs(provision,monkeypatch,change):
     args=arguments(provision)
     model=SimulatedEtcd(state)
     monkeypatch.setattr(pub,'post',model.post)
-    if change=='digest':args['confirm']='0'*64
+    if change=='digest':
+        args['confirm']='0'*64
     elif change=='skip_epoch':
         successor.update(epoch=10,previous_epoch=9);write('successor.json',successor);args['confirm']=r8.digest(successor)
     elif change=='authority':
         successor['authority_id']='foreign';write('successor.json',successor);args['confirm']=r8.digest(successor)
-    elif change=='evidence':write('fencing-evidence.bin',b'changed')
-    elif change=='duplicate_json':write('successor.json',b'{"schema":1,"schema":1}')
+    elif change=='evidence':
+        write('fencing-evidence.bin',b'changed')
+    elif change=='duplicate_json':
+        write('successor.json',b'{"schema":1,"schema":1}')
     elif change=='symlink':
         p=state/'fencing-evidence.bin';p.unlink();p.symlink_to(state/'writer-exclusion.bin')
-    elif change=='hardlink':os.link(state/'fencing-evidence.bin',state/'extra')
-    elif change=='permissions':(state/'fencing-evidence.bin').chmod(0o644)
-    elif change=='wrong_checkpoint':write(pub.CHECKPOINT,HIGH|{'record_sha256':'0'*64})
-    with pytest.raises((ValueError,OSError)):pub.publish(**args)
+    elif change=='hardlink':
+        os.link(state/'fencing-evidence.bin',state/'extra')
+    elif change=='permissions':
+        (state/'fencing-evidence.bin').chmod(0o644)
+    elif change=='wrong_checkpoint':
+        write(pub.CHECKPOINT,HIGH|{'record_sha256':'0'*64})
+    with pytest.raises((ValueError,OSError)):
+        pub.publish(**args)
     assert model.commits==0 and not (state/pub.PENDING).exists()
     assert len(model.calls)==(1 if change in {'authority','wrong_checkpoint'} else 0)
 
@@ -167,7 +178,8 @@ def test_invalid_inputs(provision,monkeypatch,change):
 def test_local_lock_refuses_second_writer(provision,monkeypatch):
     monkeypatch.setattr(pub,'post',lambda *a,**k:pytest.fail('network called'))
     with pub.locked_state(provision[0]):
-        with pytest.raises(BlockingIOError):pub.publish(**arguments(provision))
+        with pytest.raises(BlockingIOError):
+            pub.publish(**arguments(provision))
 
 
 @pytest.mark.parametrize('failure',['receipt','checkpoint','replace','unlink'])
@@ -178,16 +190,19 @@ def test_local_io_failure_after_remote_commit(provision,monkeypatch,failure):
     orig=pub.create
     if failure in {'receipt','checkpoint'}:
         def broken(fd,name,value):
-            if name==('receipt-9.json' if failure=='receipt' else pub.NEXT):raise OSError('fixture disk error')
+            if name==('receipt-9.json' if failure=='receipt' else pub.NEXT):
+                raise OSError('fixture disk error')
             return orig(fd,name,value)
         monkeypatch.setattr(pub,'create',broken)
     else:
         monkeypatch.setattr(pub.os,failure,lambda *a,**k:(_ for _ in ()).throw(OSError('fixture disk error')))
-    with pytest.raises(OSError):pub.publish(**arguments(provision))
+    with pytest.raises(OSError):
+        pub.publish(**arguments(provision))
     assert model.commits==1 and (state/pub.PENDING).exists()
     assert json.loads((state/pub.CHECKPOINT).read_text())['epoch']==(9 if failure=='unlink' else 8)
     n=len(model.calls)
-    with pytest.raises(ValueError,match='Unresolved'):pub.publish(**arguments(provision))
+    with pytest.raises(ValueError,match='Unresolved'):
+        pub.publish(**arguments(provision))
     assert len(model.calls)==n
 
 
@@ -200,14 +215,16 @@ def test_external_profile_still_blocked_after_publication(provision,monkeypatch,
     model=SimulatedEtcd(provision[0]);monkeypatch.setattr(pub,'post',model.post)
     assert pub.publish(**arguments(provision))['writer_admission'] is False
     monkeypatch.setenv('NETCONFIG_R8_EXTERNAL_PROFILE','1')
-    with pytest.raises(RuntimeError,match='not admitted'):Manager(str(tmp_path/'never-start'))
+    with pytest.raises(RuntimeError,match='not admitted'):
+        Manager(str(tmp_path/'never-start'))
     assert not (tmp_path/'never-start').exists()
 
 
 def test_explicit_reconcile_after_lost_reply(provision,monkeypatch):
     state,successor,_=provision
     model=SimulatedEtcd(state,'lost_reply');monkeypatch.setattr(pub,'post',model.post)
-    with pytest.raises(OSError):pub.publish(**arguments(provision))
+    with pytest.raises(OSError):
+        pub.publish(**arguments(provision))
     assert model.commits==1 and (state/pub.PENDING).exists()
     # A fresh invocation can only finish local state; it never issues txn.
     model.mode='success';before=len(model.calls)
@@ -217,17 +234,21 @@ def test_explicit_reconcile_after_lost_reply(provision,monkeypatch):
     assert [x[0] for x in model.calls[before:]]==['/v3/kv/range','/v3/kv/range']
     assert model.commits==1 and not (state/pub.PENDING).exists()
     assert r8.read_checkpoint(state/pub.CHECKPOINT)['epoch']==9
-    with pytest.raises(OSError):pub.reconcile_committed(**arguments(provision))
+    with pytest.raises(OSError):
+        pub.reconcile_committed(**arguments(provision))
 
 
 @pytest.mark.parametrize('mode',['cas_conflict','bad_audit','bad_readback','wrong_cluster'])
 def test_reconcile_does_not_invent_commit(provision,monkeypatch,mode):
     state,_,_=provision
     model=SimulatedEtcd(state,mode);monkeypatch.setattr(pub,'post',model.post)
-    with pytest.raises(ValueError):pub.publish(**arguments(provision))
-    if mode=='wrong_cluster':model.reply['header']['cluster_id']='1'
+    with pytest.raises(ValueError):
+        pub.publish(**arguments(provision))
+    if mode=='wrong_cluster':
+        model.reply['header']['cluster_id']='1'
     before=len(model.calls)
-    with pytest.raises(ValueError):pub.reconcile_committed(**arguments(provision))
+    with pytest.raises(ValueError):
+        pub.reconcile_committed(**arguments(provision))
     assert all(x[0]=='/v3/kv/range' for x in model.calls[before:])
     assert (state/pub.PENDING).exists() and r8.read_checkpoint(state/pub.CHECKPOINT)['epoch']==8
 
@@ -240,11 +261,13 @@ def test_explicit_reconcile_local_commit_interruption(provision,monkeypatch,fail
         orig=pub.create
         if failure in {'receipt','checkpoint'}:
             def broken(fd,name,value):
-                if name==('receipt-9.json' if failure=='receipt' else pub.NEXT):raise OSError('fixture disk error')
+                if name==('receipt-9.json' if failure=='receipt' else pub.NEXT):
+                    raise OSError('fixture disk error')
                 return orig(fd,name,value)
             m.setattr(pub,'create',broken)
         else:m.setattr(pub.os,failure,lambda *a,**k:(_ for _ in ()).throw(OSError('fixture disk error')))
-        with pytest.raises(OSError):pub.publish(**arguments(provision))
+        with pytest.raises(OSError):
+            pub.publish(**arguments(provision))
     result=pub.reconcile_committed(**arguments(provision))
     assert result['reconciled'] and model.commits==1
     assert not (state/pub.PENDING).exists() and r8.read_checkpoint(state/pub.CHECKPOINT)['epoch']==9
@@ -254,16 +277,24 @@ def test_explicit_reconcile_local_commit_interruption(provision,monkeypatch,fail
 def test_reconcile_conflicts_hold(provision,monkeypatch,tamper):
     state,successor,write=provision
     model=SimulatedEtcd(state,'lost_reply');monkeypatch.setattr(pub,'post',model.post)
-    with pytest.raises(OSError):pub.publish(**arguments(provision))
+    with pytest.raises(OSError):
+        pub.publish(**arguments(provision))
     args=arguments(provision)
-    if tamper=='evidence':write('fencing-evidence.bin',b'changed')
-    elif tamper=='receipt':write('receipt-9.json',{'unexpected':True})
-    elif tamper=='next':write(pub.NEXT,HIGH)
-    elif tamper=='input':write('successor.json',successor|{'owner':'node-c'})
-    elif tamper=='approval':args['confirm']='0'*64
-    elif tamper=='local':write(pub.CHECKPOINT,HIGH|{'record_sha256':'0'*64})
+    if tamper=='evidence':
+        write('fencing-evidence.bin',b'changed')
+    elif tamper=='receipt':
+        write('receipt-9.json',{'unexpected':True})
+    elif tamper=='next':
+        write(pub.NEXT,HIGH)
+    elif tamper=='input':
+        write('successor.json',successor|{'owner':'node-c'})
+    elif tamper=='approval':
+        args['confirm']='0'*64
+    elif tamper=='local':
+        write(pub.CHECKPOINT,HIGH|{'record_sha256':'0'*64})
     before=len(model.calls)
-    with pytest.raises(ValueError):pub.reconcile_committed(**args)
+    with pytest.raises(ValueError):
+        pub.reconcile_committed(**args)
     assert (state/pub.PENDING).exists() and model.commits==1
     assert all(x[0]=='/v3/kv/range' for x in model.calls[before:])
 

@@ -68,7 +68,8 @@ def local_interfaces(interfaces):
 
 def observe(pin, interfaces, *, absent=False):
     raw = nft('list','ruleset')
-    if len(raw)>LIMIT: raise ValueError('Firewall response outside budget')
+    if len(raw)>LIMIT:
+        raise ValueError('Firewall response outside budget')
     value = strict_json(raw)
     if not isinstance(value,dict) or set(value) != {'nftables'} or not isinstance(value['nftables'],list):
         raise ValueError('Unexpected firewall report')
@@ -77,15 +78,19 @@ def observe(pin, interfaces, *, absent=False):
         if not isinstance(entry,dict) or len(entry)!=1:
             raise ValueError('Unexpected firewall object')
         kind,obj = next(iter(entry.items()))
-        if not isinstance(obj,dict): raise ValueError('Unexpected firewall object')
+        if not isinstance(obj,dict):
+            raise ValueError('Unexpected firewall object')
         # Flowtables can bypass forward filtering, including established flows.
         # This deliberately narrow profile refuses any reported flowtable.
-        if kind == 'flowtable': raise ValueError('Flow offload unsupported')
-        if kind == 'metainfo': continue
+        if kind == 'flowtable':
+            raise ValueError('Flow offload unsupported')
+        if kind == 'metainfo':
+            continue
         if obj.get('family') == 'inet' and (obj.get('table') == target or (kind=='table' and obj.get('name') == target)):
             found.append({kind:{k:v for k,v in obj.items() if k!='handle'}})
     if absent:
-        if found: raise ValueError('Target firewall table already exists without intent')
+        if found:
+            raise ValueError('Target firewall table already exists without intent')
     elif found != objects(pin,interfaces):
         raise ValueError('Independent gateway deny table differs')
 
@@ -111,7 +116,8 @@ def isolate(path, confirm, *, reconcile=False):
             # has its own exact durable one-way contract.
             observe(confirm,interfaces)
             if not saved:
-                if reconcile or pub.exists(fd,receipt): raise ValueError('Missing postcommit intent')
+                if reconcile or pub.exists(fd,receipt):
+                    raise ValueError('Missing postcommit intent')
                 pub.create(fd,intent,record)
                 saved = True
             reconcile = True
@@ -147,7 +153,8 @@ def main(argv=None):
     parser.add_argument('--state',required=True)
     parser.add_argument('--confirm-manifest-sha256',required=True)
     args = parser.parse_args(argv)
-    def timeout(*_): raise TimeoutError('Gateway retirement deadline')
+    def timeout(*_):
+        raise TimeoutError('Gateway retirement deadline')
     signal.signal(signal.SIGALRM,timeout); signal.alarm(90)
     try:
         print(pub.canonical(isolate(args.state,args.confirm_manifest_sha256,reconcile=args.action=='reconcile')).decode('ascii'))
@@ -158,4 +165,5 @@ def main(argv=None):
     finally: signal.alarm(0)
 
 
-if __name__=='__main__': sys.exit(main())
+if __name__=='__main__':
+    sys.exit(main())

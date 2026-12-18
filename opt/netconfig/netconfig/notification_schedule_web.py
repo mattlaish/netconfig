@@ -43,54 +43,70 @@ def editor(manager, raw, revision, csrf):
 def proposal(manager, form):
     def one(k):
         values=form.get(k,[])
-        if len(values)!=1: raise ValueError('Invalid schedule field.')
+        if len(values)!=1:
+            raise ValueError('Invalid schedule field.')
         return values[0]
-    if not policy.web_enabled(): raise ValueError('Web policy management disabled.')
+    if not policy.web_enabled():
+        raise ValueError('Web policy management disabled.')
     raw,revision=policy._authority(manager.settings,manager.db.conn)
-    if one('base')!=revision: raise ValueError('Schedule editor is stale.')
+    if one('base')!=revision:
+        raise ValueError('Schedule editor is stale.')
     op=one('operation')
     fields={'catalog_set':{'name','recipients'},'catalog_delete':{'name'},'weekly':{'index','days','start','end','recipients'},'weekly_delete':{'index'},'holiday':{'date','recipients'},'holiday_delete':{'date'},'swap':{'first','second'}}
-    if op not in fields or set(form)-({'csrf','action','base','operation'}|fields[op]): raise ValueError('Invalid schedule operation.')
+    if op not in fields or set(form)-({'csrf','action','base','operation'}|fields[op]):
+        raise ValueError('Invalid schedule operation.')
     data=json.loads(raw)
     recipients=form.get('recipients',[])
     policy._recipients(recipients,set(_allowed(manager)))
     if op.startswith('catalog'):
         catalog=data.setdefault('roster_catalog',{})
         name=one('name')
-        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}',name): raise ValueError('Invalid roster name.')
+        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}',name):
+            raise ValueError('Invalid roster name.')
         if op=='catalog_set':
-            if len(recipients)!=1: raise ValueError('Select one approved address.')
+            if len(recipients)!=1:
+                raise ValueError('Select one approved address.')
             catalog[name]=recipients[0]
         else:
-            if name not in catalog: raise ValueError('Unknown roster name.')
+            if name not in catalog:
+                raise ValueError('Unknown roster name.')
             del catalog[name]
     elif op.startswith('weekly'):
         index=one('index'); shifts=data['shifts']
-        if index=='new' and op=='weekly': i=len(shifts)
-        elif index.isascii() and index.isdigit() and len(index)<=2 and int(index)<len(shifts): i=int(index)
+        if index=='new' and op=='weekly':
+            i=len(shifts)
+        elif index.isascii() and index.isdigit() and len(index)<=2 and int(index)<len(shifts):
+            i=int(index)
         else: raise ValueError('Invalid shift identity.')
-        if op=='weekly_delete': del shifts[i]
+        if op=='weekly_delete':
+            del shifts[i]
         else:
             days=form.get('days',[])
-            if any(d not in '1234567' or len(d)!=1 for d in days): raise ValueError('Invalid weekdays.')
+            if any(d not in '1234567' or len(d)!=1 for d in days):
+                raise ValueError('Invalid weekdays.')
             shifts[i:i+1]=[{'days':[int(d) for d in days],'start':one('start'),'end':one('end'),'recipients':recipients}]
     elif op in {'holiday','holiday_delete'}:
         day=one('date'); holidays=data.setdefault('holidays',{})
         if op=='holiday_delete':
-            if day not in holidays: raise ValueError('Unknown holiday.')
+            if day not in holidays:
+                raise ValueError('Unknown holiday.')
             del holidays[day]
         else: holidays[day]=recipients
     else:
         first,second=one('first'),one('second'); holidays=data.setdefault('holidays',{})
         rotation=data.get('rotation')
-        if not rotation or first==second or first in holidays or second in holidays: raise ValueError('Swap requires two unoverridden rotation dates.')
+        if not rotation or first==second or first in holidays or second in holidays:
+            raise ValueError('Swap requires two unoverridden rotation dates.')
         def member(day):
-            if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}',day): raise ValueError('Invalid date.')
+            if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}',day):
+                raise ValueError('Invalid date.')
             elapsed=(date.fromisoformat(day)-date.fromisoformat(rotation['anchor'])).days
-            if elapsed<0: raise ValueError('Date precedes rotation.')
+            if elapsed<0:
+                raise ValueError('Date precedes rotation.')
             return rotation['roster'][(elapsed//rotation['days'])%len(rotation['roster'])]
         a,b=member(first),member(second)
-        if a==b: raise ValueError('Swap requires different roster members.')
+        if a==b:
+            raise ValueError('Swap requires different roster members.')
         holidays[first]=[b]; holidays[second]=[a]
     result=policy.canonical(data)
     policy.parse(manager.settings,result)

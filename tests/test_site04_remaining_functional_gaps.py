@@ -68,7 +68,8 @@ def test_explicit_adapter_coverage_cannot_contradict_evidence(monkeypatch, adapt
         fixtures(monkeypatch,issue='empty' if kind=='unavailable' else None); j=resource_job()
     row=site.collect(j)[0]
     assert row['status']=='observed'
-    if kind=='absent': row['evidence'].pop('route_targets')
+    if kind=='absent':
+        row['evidence'].pop('route_targets')
     # Keep a nonpositive table state so the report remains valid partial syntax.
     row['detail']=q.encode_tables('partial_coverage',{'route_rows':'partial_columns',adapter:'timeout' if kind=='positive' else 'walk_values_returned'})
     with pytest.raises(ValueError, match='Optional route coverage'):
@@ -84,7 +85,8 @@ def test_archived_positive_gap_coverage_matches_live_scope(category,table,index)
     detail=q.encode_resources('missing_identity',tables,[[table,index,'missing_identity']],False) if index else q.encode_tables('missing_identity',tables)
     r=dict(target=category,status='observed',positive_only=True,detail=detail)
     assert q.archived_coverage(r,category)==tables
-    if index: assert q.archived_resources(r,category)['entries']==[[table,index,'missing_identity']]
+    if index:
+        assert q.archived_resources(r,category)['entries']==[[table,index,'missing_identity']]
     assert q.archived_coverage(dict(r,positive_only=False),category)=={}
 
 
@@ -102,7 +104,8 @@ def test_optional_failure_still_requires_final_count_bracket(monkeypatch):
         nonlocal calls
         if oids==[route.COUNT,snmp.SYS['sysUpTime']]:
             calls+=1
-            if calls==2:return [(oids[0],2),(oids[1],100)]
+            if calls==2:
+                return [(oids[0],2),(oids[1],100)]
         return old(host,oids,**kw)
     monkeypatch.setattr(snmp,'get_oids',get)
     r=site.collect(cef_job())[0]
@@ -136,11 +139,14 @@ def test_actual_controller_archive_keeps_rib_but_not_failed_cef(setup,monkeypatc
 def test_same_receipt_tuple_only(monkeypatch,mode,expected,count):
     fixture_walk(monkeypatch); row=site.collect(cef_job())[0]; p=row['evidence']; c=p['vendor_fib']['rows'][0]
     c['ifindex']=1  # actual fixture RIB uses ifIndex 1
-    if mode=='different_ifindex': c['ifindex']=2
+    if mode=='different_ifindex':
+        c['ifindex']=2
     if mode=='different_prefix':
         c['index']=c['index'].replace('192.0.2.0.24','192.0.2.0.25'); c.update(cef.parse_index(c['index']))
-    if mode=='zero_hop':c['next_hop_hex']='00000000'
-    if mode=='zero_ifindex':c['ifindex']=0
+    if mode=='zero_hop':
+        c['next_hop_hex']='00000000'
+    if mode=='zero_ifindex':
+        c['ifindex']=0
     if mode=='duplicate_rib_tuple':
         r=copy.deepcopy(p['rows'][0]);r['index']=r['index'].replace('.24.2.0.0.','.24.2.0.1.');r.update(route.parse_index(r['index']));p['rows'].append(r);p.update(count_before=2,count_after=2)
     result=cef.rib_tuple_coobservations(p)[c['index']]
@@ -155,7 +161,8 @@ def test_conflicting_optional_vendor_identities_preserve_rib(monkeypatch):
         nonlocal count
         if oids==[snmp.SYS['sysObjectID']]:
             count+=1
-            if count==2:return [(oids[0],'.1.3.6.1.4.1.9.1.9999')]
+            if count==2:
+                return [(oids[0],'.1.3.6.1.4.1.9.1.9999')]
         return old(host,oids,**kw)
     monkeypatch.setattr(snmp,'get_oids',get)
     j=cef_job(route_fib_resources='cisco'); r=site.collect(j)[0]
@@ -170,8 +177,10 @@ def test_conflicting_optional_vendor_identities_refused_on_receipt(monkeypatch):
     fixtures(monkeypatch,'cisco'); j=cef_job(route_fib_resources='cisco'); r=site.collect(j)[0]
     assert r['status']=='observed' and r['evidence']['vendor_fib']['state']=='observed'
     r['evidence']['fib_resources']['sysobjectid']='.1.3.6.1.4.1.9.1.9999'
-    with pytest.raises(ValueError,match='Conflicting optional FIB identities'):site.validate_result(j,[r])
-    with pytest.raises(ValueError,match='Conflicting optional FIB identities'):route.archived_scope([r])
+    with pytest.raises(ValueError,match='Conflicting optional FIB identities'):
+        site.validate_result(j,[r])
+    with pytest.raises(ValueError,match='Conflicting optional FIB identities'):
+        route.archived_scope([r])
 
 
 def test_actual_archive_tuple_comparison_is_observation_local(setup,monkeypatch):

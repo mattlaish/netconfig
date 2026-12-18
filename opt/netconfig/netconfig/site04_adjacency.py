@@ -66,8 +66,10 @@ def _value(v):
     if not isinstance(v,list) or len(v)!=2:
         raise ValueError('Invalid typed value')
     kind,val=v
-    if kind=='int' and quality.uint(val): return val
-    if kind=='bytes' and isinstance(val,str) and re.fullmatch(r'(?:[0-9a-f]{2}){0,4096}',val): return bytes.fromhex(val)
+    if kind=='int' and quality.uint(val):
+        return val
+    if kind=='bytes' and isinstance(val,str) and re.fullmatch(r'(?:[0-9a-f]{2}){0,4096}',val):
+        return bytes.fromhex(val)
     raise ValueError('Invalid raw value')
 
 
@@ -79,61 +81,77 @@ def _scan(job,kwargs,root,limit):
         if not oid.startswith(root+'.'):
             boundary._outside(root,cursor,oid)
             return rows,oid
-        if len(rows)>=limit: raise ValueError('Adjacency scan budget exceeded')
+        if len(rows)>=limit:
+            raise ValueError('Adjacency scan budget exceeded')
         rows.append([oid,_typed(value)]); cursor=oid
     raise ValueError('Adjacency scan incomplete')
 
 
 def _table(category, raw):
-    if not isinstance(raw,list) or len(raw)>512: raise ValueError('Invalid adjacency table')
+    if not isinstance(raw,list) or len(raw)>512:
+        raise ValueError('Invalid adjacency table')
     root=BASE[category]; width=3 if category=='lldp' else 2
     grouped={}; previous=boundary._oid(root); formatted=[]
     for item in raw:
-        if not isinstance(item,list) or len(item)!=2: raise ValueError('Invalid raw row')
+        if not isinstance(item,list) or len(item)!=2:
+            raise ValueError('Invalid raw row')
         oid,value=item; order=boundary._oid(oid)
-        if order<=previous or not oid.startswith(root+'.'): raise ValueError('Invalid raw order')
+        if order<=previous or not oid.startswith(root+'.'):
+            raise ValueError('Invalid raw order')
         previous=order; suffix=oid[len(root)+1:].split('.')
-        if len(suffix)!=width+1 or not all(positive.canonical_uint(p,2**32-1) for p in suffix): raise ValueError('Invalid adjacency index')
+        if len(suffix)!=width+1 or not all(positive.canonical_uint(p,2**32-1) for p in suffix):
+            raise ValueError('Invalid adjacency index')
         col,*index=suffix; port=index[-2]
-        if not 0<int(port)<2**31 or not 0<int(index[-1])<2**31: raise ValueError('Invalid port or remote index')
+        if not 0<int(port)<2**31 or not 0<int(index[-1])<2**31:
+            raise ValueError('Invalid port or remote index')
         val=_value(value); grouped.setdefault(tuple(index),{})[col]=val
         formatted.append([oid,snmp._fmt_value(val)])
     entries={}
     for idx,cols in grouped.items():
         if category=='lldp':
             cs,ps=cols.get('4'),cols.get('6')
-            if type(cs) is not int or type(ps) is not int or not 1<=cs<=7 or not 1<=ps<=7: raise ValueError('Unproved LLDP subtype')
+            if type(cs) is not int or type(ps) is not int or not 1<=cs<=7 or not 1<=ps<=7:
+                raise ValueError('Unproved LLDP subtype')
             remote=(str(cs),_octets(cols.get('5')),str(ps),_octets(cols.get('7')))
         else:
             remote=(_octets(cols.get('6')),_octets(cols.get('7')))
         key=(idx[-2],*remote)
-        if key in entries: raise ValueError('Ambiguous remote identity')
+        if key in entries:
+            raise ValueError('Ambiguous remote identity')
         entries[key]='.'.join(idx)
     return entries,formatted
 
 
 def _ports(category, ports):
-    if not isinstance(ports,list) or not 1<=len(ports)<=MAX_PORTS: raise ValueError('Missing or oversized local ports')
+    if not isinstance(ports,list) or not 1<=len(ports)<=MAX_PORTS:
+        raise ValueError('Missing or oversized local ports')
     out={}; ids=set(); prev=0
     for p in ports:
-        if not isinstance(p,list) or len(p)!=4: raise ValueError('Invalid port evidence')
+        if not isinstance(p,list) or len(p)!=4:
+            raise ValueError('Invalid port evidence')
         idx,mode,subtype,ident=p
-        if not positive.canonical_uint(idx,2**31-1) or int(idx)<=prev or type(mode) is not int: raise ValueError('Invalid local index')
+        if not positive.canonical_uint(idx,2**31-1) or int(idx)<=prev or type(mode) is not int:
+            raise ValueError('Invalid local index')
         prev=int(idx); _unhex(ident)
         if category=='lldp':
-            if mode not in (1,2,3,4) or type(subtype) is not int or not 1<=subtype<=7: raise ValueError('Invalid LLDP port mode')
-        elif mode not in (1,2) or subtype is not None: raise ValueError('Invalid CDP port mode')
-        if (subtype,ident) in ids: raise ValueError('Ambiguous local port identity')
+            if mode not in (1,2,3,4) or type(subtype) is not int or not 1<=subtype<=7:
+                raise ValueError('Invalid LLDP port mode')
+        elif mode not in (1,2) or subtype is not None:
+            raise ValueError('Invalid CDP port mode')
+        if (subtype,ident) in ids:
+            raise ValueError('Ambiguous local port identity')
         ids.add((subtype,ident)); out[idx]=(mode,subtype,ident)
     return out
 
 
 def _local(category, local):
     if category=='lldp':
-        if not isinstance(local,list) or len(local)!=2 or type(local[0]) is not int or not 1<=local[0]<=7: raise ValueError('Invalid local chassis')
+        if not isinstance(local,list) or len(local)!=2 or type(local[0]) is not int or not 1<=local[0]<=7:
+            raise ValueError('Invalid local chassis')
         _unhex(local[1])
     else:
-        if not isinstance(local,list) or len(local)!=2 or type(local[0]) is not int or local[0] not in (1,2): raise ValueError('Unknown global CDP mode')
+        if not isinstance(local,list) or len(local)!=2 or type(local[0]) is not int or local[0] not in (1,2):
+            raise ValueError('Unknown global CDP mode')
         _unhex(local[1])
 
 
@@ -170,17 +188,23 @@ def validate(row):
                 raise ValueError('Unanchored or invalid per-port age-out counters')
         if counters['before'] != counters['after']:
             raise ValueError('Unstable per-port age-out counters')
-    if any(k[0] not in ports for k in entries): raise ValueError('Unanchored local port')
+    if any(k[0] not in ports for k in entries):
+        raise ValueError('Unanchored local port')
     d=quality.decode(row['detail']); table='lldp_remote' if category=='lldp' else 'cdp_cache'
-    if d.get('resources') or d.get('resources_truncated'): raise ValueError('Incomplete resource view')
+    if d.get('resources') or d.get('resources_truncated'):
+        raise ValueError('Incomplete resource view')
     if entries:
-        if row['status']!='observed' or row.get('positive_only') is not True or (row['detail'] and d.get('tables',{}).get(table)!='walk_values_returned'): raise ValueError('Incomplete positive base')
+        if row['status']!='observed' or row.get('positive_only') is not True or (row['detail'] and d.get('tables',{}).get(table)!='walk_values_returned'):
+            raise ValueError('Incomplete positive base')
         pairs=row['evidence']['remote'] if category=='lldp' else row['evidence']
-        if sorted(pairs)!=sorted(formatted): raise ValueError('Raw view differs from admitted positive base')
-    elif row['status']!='unknown' or d.get('reason')!='empty_unproven' or d.get('tables',{}).get(table)!='empty_unproven': raise ValueError('Unproved empty view')
+        if sorted(pairs)!=sorted(formatted):
+            raise ValueError('Raw view differs from admitted positive base')
+    elif row['status']!='unknown' or d.get('reason')!='empty_unproven' or d.get('tables',{}).get(table)!='empty_unproven':
+        raise ValueError('Unproved empty view')
     # Both sweeps end explicitly outside the table and local admin column.
     bs=p['boundaries']; root=TABLE[category]; portroot=PORT_ROOT[category]
-    if not isinstance(bs,list) or len(bs)!=4: raise ValueError('Missing scan boundaries')
+    if not isinstance(bs,list) or len(bs)!=4:
+        raise ValueError('Missing scan boundaries')
     for i in (0,2):
         boundary._outside(root,p['raw'][-1][0] if p['raw'] else root,bs[i])
         boundary._outside(portroot,portroot+'.'+p['ports'][-1][0],bs[i+1])
@@ -192,7 +216,8 @@ def _sample(job,kwargs):
     configs,pb=_scan(job,kwargs,PORT_ROOT[cat],MAX_PORTS); ports=[]
     for oid,value in configs:
         idx=oid[len(PORT_ROOT[cat])+1:]
-        if not positive.canonical_uint(idx,2**31-1) or idx=='0': raise ValueError('Invalid port index')
+        if not positive.canonical_uint(idx,2**31-1) or idx=='0':
+            raise ValueError('Invalid port index')
         vals=identity._exact_get(job['host'],['.'+r+'.'+idx for r in PORT_IDS[cat]],kwargs)
         ports.append([idx,_value(value),vals[0] if cat=='lldp' else None,_octets(vals[-1])])
     if cat=='lldp':
@@ -230,12 +255,16 @@ def collect(job, collect_quality):
     from . import site_snmp
     kwargs=site_snmp._collection_kwargs(job)
     with snmp.strict_walks():
-        try: ident,up1=identity.identity_sample(job,kwargs)
-        except FAILURES: return collect_quality(job,kwargs)
+        try:
+            ident,up1=identity.identity_sample(job,kwargs)
+        except FAILURES:
+            return collect_quality(job,kwargs)
         stats_before = None
         if job.get(STATS_FLAG) is True:
-            try: stats_before = _cache_sample(job,kwargs)
-            except FAILURES: return collect_quality(job,kwargs)
+            try:
+                stats_before = _cache_sample(job,kwargs)
+            except FAILURES:
+                return collect_quality(job,kwargs)
         rows=collect_quality(job,kwargs)
         try:
             # Extra probes cannot turn a failed or incomplete base into proof.
@@ -250,20 +279,23 @@ def collect(job, collect_quality):
                 return rows
             stats_after = _cache_sample(job,kwargs) if stats_before is not None else None
             after,up2=identity.identity_sample(job,kwargs)
-            if first!=second or ident!=after or up2<up1: return rows
+            if first!=second or ident!=after or up2<up1:
+                return rows
             report=dict(first,identity=ident,uptime_before=up1,uptime_after=up2,boundaries=b1+b2)
             if stats_before is not None:
                 report[STATS_FIELD] = {'before':stats_before,'after':stats_after}
                 if port_before is not None and port_before==port_after:
                     report[STATS_FIELD]['port_ageouts'] = {'before':port_before,'after':port_after}
             return site_snmp.validate_result(job,[dict(rows[0],**{FIELD:report})])
-        except FAILURES: return rows
+        except FAILURES:
+            return rows
 
 
 def compare(category, prior, current):
     """Compare exact protocol identities, ignoring LLDP timeMark/index changes."""
     a=validate(prior); b=validate(current)
-    if a['identity']!=b['identity'] or a['uptime_after']>b['uptime_before']: return []
+    if a['identity']!=b['identity'] or a['uptime_after']>b['uptime_before']:
+        return []
     old,_=_table(category,a['raw']); new,_=_table(category,b['raw']); ap=_ports(category,a['ports']); bp=_ports(category,b['ports'])
     events=[]
     for k,idx in old.items():
@@ -272,10 +304,14 @@ def compare(category, prior, current):
             state='local_identity_changed_or_unknown'
         elif (category=='lldp' and (before[0] not in (2,3) or after[0] not in (2,3)) or category=='cdp' and (a['local'][0]!=1 or b['local'][0]!=1 or before[0]!=1 or after[0]!=1)):
             state='discovery_disabled_or_not_receiving'
-        elif before!=after: state='discovery_mode_changed'
-        elif k in new: state='reobserved' if new[k]==idx else 'reobserved_reindexed'
-        elif any(n[1:]==k[1:] for n in new): state='remote_seen_other_port'
-        elif any(n[0]==port and n not in old for n in new): state='remote_identity_changed'
+        elif before!=after:
+            state='discovery_mode_changed'
+        elif k in new:
+            state='reobserved' if new[k]==idx else 'reobserved_reindexed'
+        elif any(n[1:]==k[1:] for n in new):
+            state='remote_seen_other_port'
+        elif any(n[0]==port and n not in old for n in new):
+            state='remote_identity_changed'
         else: state='not_reobserved_in_complete_view'
         events.append(dict(port=port,prior_index=idx,remote_identity=list(k[1:]),state=state))
     return events
@@ -293,25 +329,30 @@ def historical_view(conn, record, cutoff):
     """Derived from two exact adjacent admitted archive receipts, no mutation."""
     try:
         current=record['body'][0]; p=validate(current)
-        if record['disposition']!='live': return None
+        if record['disposition']!='live':
+            return None
         key=conn.execute('SELECT job_key FROM site_snmp_history WHERE site=? AND generation=? AND seq=?',(record['site'],record['generation'],record['seq'])).fetchone()
-        if not key: return None
+        if not key:
+            return None
         # Do not skip an intervening Unknown, retired, changed job or duplicate time.
         args=(record['site'],record['generation'],record['instance'],record['device'],record['category'],record['observed_at'],cutoff)
         rows=conn.execute('SELECT body,observed_at,seq,disposition,job_key FROM site_snmp_history WHERE site=? AND generation=? AND instance=? AND device=? AND category=? AND observed_at<=? AND observed_at>=? ORDER BY observed_at DESC,seq DESC LIMIT 4',args).fetchall()
-        if not rows or rows[0]['seq']!=record['seq']: return None
+        if not rows or rows[0]['seq']!=record['seq']:
+            return None
         view=dict(kind='empty_visible_view' if not p['raw'] else 'complete_visible_view',prior_seq=None,events=[])
         if STATS_FIELD in p:
             view[STATS_FIELD] = {'reported':p[STATS_FIELD]['after'], 'comparison':'unknown', 'prior_seq':None, 'observed_difference':None}
             if 'port_ageouts' in p[STATS_FIELD]:
                 view[STATS_FIELD]['port_ageouts'] = {idx:{'reported':val,'observed_difference':None}
                     for idx,val in p[STATS_FIELD]['port_ageouts']['after'].items()}
-        if len(rows)<2: return view
+        if len(rows)<2:
+            return view
         prev=rows[1]
         if (not _adjacent(conn,args,prev,rows[0]) or rows[0]['job_key']!=key['job_key']
                 or len(rows)>2 and rows[2]['observed_at']==prev['observed_at']): return view
         prior=json.loads(prev['body'])[0]
-        if prior.get('target')!=record['category'] or FIELD not in prior: return view
+        if prior.get('target')!=record['category'] or FIELD not in prior:
+            return view
         events=compare(record['category'],prior,current)
         if STATS_FIELD in view:
             prior_proof = validate(prior)
@@ -329,7 +370,8 @@ def historical_view(conn, record, cutoff):
                         if (idx in old_ports and old_config.get(idx)==new_config[idx]
                                 and new_config[idx][0] in (2,3) and port['reported']>=old_ports[idx]):
                             port['observed_difference'] = port['reported']-old_ports[idx]
-        if events: view.update(prior_seq=prev['seq'],events=events)
+        if events:
+            view.update(prior_seq=prev['seq'],events=events)
         # Three successive complete views can establish reobservation after a
         # visible gap, not the first physical reappearance or a resurrection.
         if len(rows)>2 and (len(rows)<4 or rows[3]['observed_at']!=rows[2]['observed_at']) and _adjacent(conn,args,rows[2],prev):
@@ -343,6 +385,8 @@ def historical_view(conn, record, cutoff):
                     for event in compare(record['category'],earliest,current):
                         if (event['port'],tuple(event['remote_identity'])) in candidates and event['state'] in {'reobserved','reobserved_reindexed'}:
                             events.append(dict(event,state='reobserved_after_visible_gap',earliest_seq=rows[2]['seq']))
-                    if events: view.update(prior_seq=prev['seq'],events=events)
+                    if events:
+                        view.update(prior_seq=prev['seq'],events=events)
         return view
-    except (ValueError,TypeError,KeyError,IndexError,AttributeError,OverflowError): return None
+    except (ValueError,TypeError,KeyError,IndexError,AttributeError,OverflowError):
+        return None

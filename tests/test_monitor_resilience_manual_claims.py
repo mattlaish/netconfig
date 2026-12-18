@@ -32,11 +32,13 @@ class FakeProcess:
     expired=False
     def __init__(self,job,*,cloud_material=None):
         self.job=job;self.material=json.loads(cloud_material);self.calls.append(job['key'])
-    def done(self):return True
+    def done(self):
+        return True
     def result(self):
         stamp=time.time();detail=json.dumps(dict(provider='aws',state='ok',sample_ts=stamp,epoch=self.material['epoch']),sort_keys=True,separators=(',',':'))
         return [dict(kind=cloud.KIND,target=self.job['target'],status='normal',value=None,detail=detail,observed_at=stamp)]
-    def stop(self):pass
+    def stop(self):
+        pass
 
 
 def test_explicit_manual_only_restart_and_no_periodic_replay(m,monkeypatch,tmp_path):
@@ -56,9 +58,12 @@ def test_explicit_manual_only_restart_and_no_periodic_replay(m,monkeypatch,tmp_p
 @pytest.mark.parametrize('action',['disable','replace','schedule_off','binding_removed'])
 def test_stale_waiter_cancelled_without_sample(m,monkeypatch,action):
     job=configured(m,monkeypatch);cloud.reserve(m,job);queue(m,job,manual=action!='schedule_off')
-    if action=='disable':m.inv.update_operator_fields(job['device'],enabled=False)
-    elif action=='replace':m.inv.upsert(name=job['device'],notes='changed incarnation')
-    elif action=='binding_removed':monkeypatch.delenv('NETCONFIG_CLOUD_READ_BINDINGS')
+    if action=='disable':
+        m.inv.update_operator_fields(job['device'],enabled=False)
+    elif action=='replace':
+        m.inv.upsert(name=job['device'],notes='changed incarnation')
+    elif action=='binding_removed':
+        monkeypatch.delenv('NETCONFIG_CLOUD_READ_BINDINGS')
     assert cloud.reconcile_waiters(m,set(),now=time.time())=={}
     assert count(m,'cloud_budget_waiters')==0 and count(m,'monitor_results')==0
 
@@ -70,7 +75,8 @@ def test_stale_manual_snapshot_cannot_consume_newer_sequence(m,monkeypatch):
     queue(m,job)
     assert cloud.reconcile_waiters(m,set(),now=time.time())[job['key']]['manual_seq']!=snapshot['manual_seq']
     open_budget(m)
-    with pytest.raises(cloud.ManualIntentGone):cloud.reserve(m,snapshot,scheduled=True)
+    with pytest.raises(cloud.ManualIntentGone):
+        cloud.reserve(m,snapshot,scheduled=True)
     assert count(m,'cloud_budget_waiters')==1
     cloud.cancel_manual_intent(m,snapshot)
     assert count(m,'cloud_budget_waiters')==1
@@ -147,7 +153,8 @@ def test_global_aggregate_current_without_history_and_rollback(m,monkeypatch):
     def fail():
         m.sensors.upsert('fixture.aggregate',value='99',status='OK')
         raise OSError('injected write failure')
-    with pytest.raises(OSError):p.central_aggregate_projection(m,fail)
+    with pytest.raises(OSError):
+        p.central_aggregate_projection(m,fail)
     assert not m.sensors.list(sensor_type='fixture.aggregate')
 
 

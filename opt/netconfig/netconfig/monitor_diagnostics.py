@@ -93,7 +93,8 @@ def http_reason(status):
 
 
 def deferred_quota(job, retry_at, *, code="DEFERRED_QUOTA"):
-    if code not in DEFERRED_CODES: raise ValueError("Invalid deferred diagnostic")
+    if code not in DEFERRED_CODES:
+        raise ValueError("Invalid deferred diagnostic")
     return {"kind":job["kind"], "target":job["target"], "status":"not_executed", "value":None,
             "detail":code, "quality":"not_executed", "reason_code":code,
             "reason_summary":REASONS[code], "retry_at":retry_at}
@@ -115,7 +116,8 @@ def retry_after_seconds(header, now):
             delay=int(header)
         else:
             stamp=parsedate_to_datetime(header)
-            if stamp.tzinfo is None: return None
+            if stamp.tzinfo is None:
+                return None
             delay=math.ceil(stamp.timestamp()-now)
         return max(1,delay) if 0<=delay<=86400 else None
     except (ValueError,TypeError,OverflowError,OSError):

@@ -107,12 +107,14 @@ def test_atomic_audit_failure_and_corrupt_contract_refusal(console):
     _,digest=c.preview(*args)
     m.db.conn.execute("CREATE TRIGGER reject_contract BEFORE INSERT ON audit WHEN NEW.action='site_sla_contract_save' BEGIN SELECT RAISE(ABORT,'fixture'); END")
     m.db.conn.commit()
-    with pytest.raises(sqlite3.IntegrityError):c.save(*args,digest,'tester')
+    with pytest.raises(sqlite3.IntegrityError):
+        c.save(*args,digest,'tester')
     assert not c.revisions(m,'branch')
     m.db.conn.execute('DROP TRIGGER reject_contract');m.db.conn.commit()
     rid=c.save(*args,digest,'tester')
     m.db.conn.execute('UPDATE site_sla_contracts SET body=? WHERE id=?',('{}',rid));m.db.conn.commit()
-    with pytest.raises(ValueError,match='digest'):c.report(m,'branch',rid)
+    with pytest.raises(ValueError,match='digest'):
+        c.report(m,'branch',rid)
 
 
 def test_web_preview_save_history_admin_csrf_and_no_get_write(console):
@@ -151,7 +153,8 @@ def test_contract_persists_after_new_manager_and_metadata_corruption_refuses(con
     finally:
         other.close()
     m.db.conn.execute('UPDATE site_sla_contracts SET actor=? WHERE id=?',('tampered',rid));m.db.conn.commit()
-    with pytest.raises(ValueError,match='Invalid stored contract'):c.report(m,'branch',rid)
+    with pytest.raises(ValueError,match='Invalid stored contract'):
+        c.report(m,'branch',rid)
 
 
 def test_contract_expiry_retention_and_no_timezone_reinterpretation(console,monkeypatch):
@@ -160,7 +163,8 @@ def test_contract_expiry_retention_and_no_timezone_reinterpretation(console,monk
     obj,digest=c.preview(*args)
     rid=c.save(*args,digest,'tester')
     _observations(site,cfg,job)
-    def unavailable(*a,**kw):raise AssertionError('Historical calendar must not be recomputed')
+    def unavailable(*a,**kw):
+        raise AssertionError('Historical calendar must not be recomputed')
     monkeypatch.setattr(c.calendar,'windows',unavailable)
     report=c.report(m,'branch',rid,now=obj['expires_at']+86400)
     assert report['end']==obj['expires_at']

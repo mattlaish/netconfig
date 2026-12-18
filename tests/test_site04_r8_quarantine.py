@@ -45,53 +45,69 @@ def digest(raw):
 @pytest.mark.parametrize('change',[{'schema':True},{'schema':2},{'node':'--bad space'},{'active_owner':'bad space'},{'boot_id':'other'},{'checkpoint_sha256':'z'*64},{'postgres_unit':'sshd.service'},{'postgres_unit':'postgresql.service;evil'},{'vg_uuid':'short'},{'lv_uuid':'short'},{'mountpoint':'/'},{'mountpoint':'/srv/../x'},{'mountpoint':'/srv/./x'},{'mountpoint':'relative'},{'mountpoint':'/srv/a b'},{'extra':True}])
 def test_invalid_plan(change):
     raw=pub.canonical(PLAN|change)
-    with pytest.raises(ValueError):q.plan(raw,digest(raw))
+    with pytest.raises(ValueError):
+        q.plan(raw,digest(raw))
 
 
 def test_plan_digest_and_canonical():
     raw=pub.canonical(PLAN)
     assert q.plan(raw,digest(raw))==PLAN
-    with pytest.raises(ValueError):q.plan(raw,'0'*64)
-    with pytest.raises(ValueError):q.plan(raw+b'\n',digest(raw+b'\n'))
+    with pytest.raises(ValueError):
+        q.plan(raw,'0'*64)
+    with pytest.raises(ValueError):
+        q.plan(raw+b'\n',digest(raw+b'\n'))
 
 
 @pytest.mark.parametrize('old,new',[(b'with_quorum="true"',b'with_quorum="false"'),(b'stonith-enabled="true"',b'stonith-enabled="false"'),(b'no-quorum-policy="stop"',b'no-quorum-policy="ignore"'),(b'standby="true"',b'standby="false"'),(b'resources_running="0"',b'resources_running="1"'),(b'unclean="false"',b'unclean="true"'),(b'pending="false"',b'pending="true"'),(b'online="true"',b'online="false"'),(b'maintenance-mode="false"',b'maintenance-mode="true"'),(b'<resources/>',b'<resources><resource><node name="retired-node"/></resource></resources>'),(b'code="0"',b'code="1"'),(b'<nodes>',b'<nodes/><nodes>')])
 def test_cluster_hold(old,new):
     assert old in XML
-    with pytest.raises(ValueError):q.cluster_state(XML.replace(old,new),NODE)
+    with pytest.raises(ValueError):
+        q.cluster_state(XML.replace(old,new),NODE)
 
 
 def test_cluster_positive_and_unknown():
     assert q.cluster_state(XML,NODE)['resources_running']==0
-    with pytest.raises(ValueError):q.cluster_state(XML,'unknown')
-    with pytest.raises(ValueError):q.cluster_state(b'<!DOCTYPE x>'+XML,NODE)
+    with pytest.raises(ValueError):
+        q.cluster_state(XML,'unknown')
+    with pytest.raises(ValueError):
+        q.cluster_state(b'<!DOCTYPE x>'+XML,NODE)
 
 
 @pytest.mark.parametrize('change',[{'Id':'other.service'},{'Job':'45'},{'LoadState':'not-found'},{'UnitFileState':'masked-runtime'},{'ActiveState':'active'},{'ControlGroup':'/system.slice/something'},{'MainPID':'123'},{'ControlPID':'123'}])
 def test_systemd_exclusion_hold(change):
     unit=q.UNITS[1]
-    with pytest.raises(ValueError):q.unit_state(q.unit_values(raw_props(props(unit)|change),unit),unit)
+    with pytest.raises(ValueError):
+        q.unit_state(q.unit_values(raw_props(props(unit)|change),unit),unit)
 
 
 def test_systemd_valid_timer_and_service():
     for unit in q.UNITS:
         assert q.unit_state(q.unit_values(raw_props(props(unit)),unit),unit)['UnitFileState']=='masked'
-    with pytest.raises(ValueError):q.unit_values(raw_props(props(unit))+b'Id=duplicate\n',unit)
+    with pytest.raises(ValueError):
+        q.unit_values(raw_props(props(unit))+b'Id=duplicate\n',unit)
 
 
 @pytest.mark.parametrize('which',['active','missing','duplicate','mounted','child_mount','mapped','empty_mountinfo','wrong_vg_owner'])
 def test_storage_hold(which):
     raw=lv_report(); mounts=MOUNT; dm=[]
-    if which=='active':raw=lv_report(lv_active='active')
-    if which=='missing':raw=lv_report(lv_uuid='other')
+    if which=='active':
+        raw=lv_report(lv_active='active')
+    if which=='missing':
+        raw=lv_report(lv_uuid='other')
     if which=='duplicate':
         val=json.loads(raw); val['report'][0]['lv']*=2; raw=pub.canonical(val)
-    if which=='mounted':mounts+='2 1 253:0 / /srv/netconfig rw - xfs /dev/dm-0 rw\n'
-    if which=='child_mount':mounts+='2 1 253:0 / /srv/netconfig/pg rw - xfs /dev/dm-0 rw\n'
-    if which=='mapped':dm=['LVM-'+(VG+LV).replace('-','')+'-real']
-    if which=='empty_mountinfo':mounts=''
-    if which=='wrong_vg_owner':raw=lv_report(vg_sysid=NODE)
-    with pytest.raises(ValueError):q.storage_state(raw,PLAN,mounts,dm)
+    if which=='mounted':
+        mounts+='2 1 253:0 / /srv/netconfig rw - xfs /dev/dm-0 rw\n'
+    if which=='child_mount':
+        mounts+='2 1 253:0 / /srv/netconfig/pg rw - xfs /dev/dm-0 rw\n'
+    if which=='mapped':
+        dm=['LVM-'+(VG+LV).replace('-','')+'-real']
+    if which=='empty_mountinfo':
+        mounts=''
+    if which=='wrong_vg_owner':
+        raw=lv_report(vg_sysid=NODE)
+    with pytest.raises(ValueError):
+        q.storage_state(raw,PLAN,mounts,dm)
 
 
 def test_storage_observation_not_exclusive_authority():
@@ -115,14 +131,19 @@ def setup(distributed,monkeypatch):
     calls=[]; behavior={'cluster':XML,'node':NODE,'fail':None,'storage':lv_report(vg_sysid=p['active_owner'])}
     def run(tool,*args):
         calls.append((tool,args))
-        if tool=='crm_node':return behavior['node'].encode()
-        if tool=='crm_mon':return behavior['cluster']
-        if tool=='lvs':return behavior['storage']
+        if tool=='crm_node':
+            return behavior['node'].encode()
+        if tool=='crm_mon':
+            return behavior['cluster']
+        if tool=='lvs':
+            return behavior['storage']
         assert tool=='systemctl' and args[:2]==('--system','--no-pager')
         unit=args[-1]
-        if args[2]=='show':return raw_props(states[unit])
+        if args[2]=='show':
+            return raw_props(states[unit])
         assert args[2:4]==('mask','--now') and unit in q.UNITS
-        if behavior['fail']==unit:raise subprocess.CalledProcessError(1,unit)
+        if behavior['fail']==unit:
+            raise subprocess.CalledProcessError(1,unit)
         states[unit]=props(unit)
         return b''
     monkeypatch.setattr(q,'run',run)
@@ -153,22 +174,33 @@ def test_local_quarantine_end_to_end_and_exact_retry(setup):
 @pytest.mark.parametrize('cause',['quorum','wrong_node','storage','postgres','bad_digest','pending','unexpected_unit','unit_job','wrong_custody'])
 def test_precondition_refusal_no_masks(setup,cause):
     d=setup; b=d['behavior']; receiver=d['receiver']
-    if cause=='quorum':b['cluster']=XML.replace(b'with_quorum="true"',b'with_quorum="false"')
-    if cause=='wrong_node':b['node']='another'
-    if cause=='storage':b['storage']=lv_report(lv_active='active')
-    if cause=='postgres':d['states'][d['plan']['postgres_unit']]=props(d['plan']['postgres_unit'],False)
-    if cause=='bad_digest':d['confirm_plan']='0'*64
-    if cause=='pending':put(receiver,pub.PENDING,{'pending':True})
-    if cause=='unexpected_unit':d['states'][q.UNITS[0]]['Id']='another.timer'
-    if cause=='unit_job':d['states'][q.UNITS[0]]['Job']='4'
-    if cause=='wrong_custody':put(receiver,pub.CHECKPOINT,d['high']|{'record_sha256':'0'*64})
-    with pytest.raises(ValueError):execute(d)
+    if cause=='quorum':
+        b['cluster']=XML.replace(b'with_quorum="true"',b'with_quorum="false"')
+    if cause=='wrong_node':
+        b['node']='another'
+    if cause=='storage':
+        b['storage']=lv_report(lv_active='active')
+    if cause=='postgres':
+        d['states'][d['plan']['postgres_unit']]=props(d['plan']['postgres_unit'],False)
+    if cause=='bad_digest':
+        d['confirm_plan']='0'*64
+    if cause=='pending':
+        put(receiver,pub.PENDING,{'pending':True})
+    if cause=='unexpected_unit':
+        d['states'][q.UNITS[0]]['Id']='another.timer'
+    if cause=='unit_job':
+        d['states'][q.UNITS[0]]['Job']='4'
+    if cause=='wrong_custody':
+        put(receiver,pub.CHECKPOINT,d['high']|{'record_sha256':'0'*64})
+    with pytest.raises(ValueError):
+        execute(d)
     assert masks(d)==[] and not list(receiver.glob('quarantine-receipt-*'))
 
 
 def test_partial_mask_failure_preserves_intent_and_resumes(setup):
     d=setup; d['behavior']['fail']=q.UNITS[2]
-    with pytest.raises(subprocess.CalledProcessError):execute(d)
+    with pytest.raises(subprocess.CalledProcessError):
+        execute(d)
     assert masks(d)==list(q.UNITS[:3])
     assert list(d['receiver'].glob('quarantine-intent-*')) and not list(d['receiver'].glob('quarantine-receipt-*'))
     d['behavior']['fail']=None
@@ -182,7 +214,8 @@ def test_remote_owner_refusal(setup,monkeypatch):
         result=original(*args,**kwargs)
         return result|{'record':result['record']|{'owner':NODE}}
     monkeypatch.setattr(tr,'verify_remote',same_owner)
-    with pytest.raises(ValueError):execute(d)
+    with pytest.raises(ValueError):
+        execute(d)
     assert masks(d)==[]
 
 
@@ -190,10 +223,12 @@ def test_mid_operation_loss_of_standby_never_rolls_back(setup,monkeypatch):
     d=setup; original=q.run
     def run(tool,*args):
         out=original(tool,*args)
-        if tool=='systemctl' and args[2]=='mask':d['behavior']['cluster']=XML.replace(b'standby="true"',b'standby="false"')
+        if tool=='systemctl' and args[2]=='mask':
+            d['behavior']['cluster']=XML.replace(b'standby="true"',b'standby="false"')
         return out
     monkeypatch.setattr(q,'run',run)
-    with pytest.raises(ValueError):execute(d)
+    with pytest.raises(ValueError):
+        execute(d)
     assert masks(d)==[q.UNITS[0]] and not list(d['receiver'].glob('quarantine-receipt-*'))
 
 OWNER_MOUNT=MOUNT+'2 1 253:4 / /srv/netconfig rw - xfs /dev/dm-4 rw\n'
@@ -214,16 +249,26 @@ def test_owner_storage_mismatch(cause):
     p=PLAN|{'active_owner':NODE}; raw=active_report(p); mount=OWNER_MOUNT; system=NODE; dm=q.dm_id(p)
     if cause in ('foreign_vg','inactive','bad_major'):
         val=json.loads(raw); val['report'][0]['lv'][0].update({'foreign_vg':{'vg_sysid':'foreign'},'inactive':{'lv_active':'inactive'},'bad_major':{'lv_kernel_major':'-1'}}[cause]);raw=pub.canonical(val)
-    if cause=='foreign_system':system='foreign'
-    if cause=='kernel_id':dm+='-wrong'
-    if cause=='ro':mount=mount.replace('netconfig rw','netconfig ro')
-    if cause=='wrong_fstype':mount=mount.replace('xfs','ext4')
-    if cause=='wrong_device':mount=mount.replace('253:4','253:5')
-    if cause=='alias_mount':mount+='3 1 253:4 / /srv/alias rw - xfs /dev/dm-4 rw\n'
-    if cause=='child_mount':mount+='3 1 253:5 / /srv/netconfig/pg rw - xfs /dev/dm-5 rw\n'
-    if cause=='subroot':mount=mount.replace('253:4 / ','253:4 /sub ')
-    if cause=='missing_mount':mount=MOUNT
-    with pytest.raises(ValueError):q.owner_storage_state(raw,p,mount,system,lambda dev:dm)
+    if cause=='foreign_system':
+        system='foreign'
+    if cause=='kernel_id':
+        dm+='-wrong'
+    if cause=='ro':
+        mount=mount.replace('netconfig rw','netconfig ro')
+    if cause=='wrong_fstype':
+        mount=mount.replace('xfs','ext4')
+    if cause=='wrong_device':
+        mount=mount.replace('253:4','253:5')
+    if cause=='alias_mount':
+        mount+='3 1 253:4 / /srv/alias rw - xfs /dev/dm-4 rw\n'
+    if cause=='child_mount':
+        mount+='3 1 253:5 / /srv/netconfig/pg rw - xfs /dev/dm-5 rw\n'
+    if cause=='subroot':
+        mount=mount.replace('253:4 / ','253:4 /sub ')
+    if cause=='missing_mount':
+        mount=MOUNT
+    with pytest.raises(ValueError):
+        q.owner_storage_state(raw,p,mount,system,lambda dev:dm)
 
 
 def owner_setup(d,monkeypatch):
@@ -249,13 +294,15 @@ def test_owner_observation_refuses_changed_storage(setup,monkeypatch):
         val=original(p); seen.append(1)
         return val if len(seen)==1 else val|{'device':'253:5'}
     monkeypatch.setattr(q,'read_owner_storage',changing)
-    with pytest.raises(ValueError):q.observe_owner(str(d['receiver']),confirm)
+    with pytest.raises(ValueError):
+        q.observe_owner(str(d['receiver']),confirm)
     assert not masks(d)
 
 
 def test_owner_observation_wrong_role(setup):
     d=setup;raw=pub.canonical(d['plan']);put(d['receiver'],q.OWNER_PLAN,raw)
-    with pytest.raises(ValueError):q.observe_owner(str(d['receiver']),digest(raw))
+    with pytest.raises(ValueError):
+        q.observe_owner(str(d['receiver']),digest(raw))
     assert not masks(d)
 
 
@@ -288,6 +335,8 @@ def test_marker_change_during_mask_withholds_quarantine_receipt(setup,monkeypatc
             r8_hold.HOLD_PATH.write_bytes(b'changed')
         return result
     monkeypatch.setattr(q,'run',run)
-    with pytest.raises(ValueError):execute(setup)
+    with pytest.raises(ValueError):
+        execute(setup)
     assert not list(setup['receiver'].glob('quarantine-receipt-*'))
-    with pytest.raises(RuntimeError,match='HOLD'):r8_hold.require_unheld()
+    with pytest.raises(RuntimeError,match='HOLD'):
+        r8_hold.require_unheld()

@@ -67,7 +67,8 @@ def test_unknown_receipt_fences_each_resource_without_refresh(setup,monkeypatch)
 def test_malformed_route_gap_index_rejected():
     r=positive(proof([V4]));r[0]['evidence'].update(count_before=2,count_after=2)
     r[0]['detail']=quality.encode_resources('missing_identity',{'route_rows':'invalid_or_incomplete'},[['route_rows','1.2.3','missing_identity']],False)
-    with pytest.raises(ValueError):site_snmp.validate_result(job('routes',positive_route_resources=True),r)
+    with pytest.raises(ValueError):
+        site_snmp.validate_result(job('routes',positive_route_resources=True),r)
 
 
 def scoped_jobs(setup,monkeypatch):
@@ -111,7 +112,8 @@ def test_scoped_neighbor_gap_matches_exact_raw_index(setup,monkeypatch):
 
 def test_gap_count_cannot_exceed_bracketed_route_count():
     r=positive(proof([V4]));r[0]['detail']=quality.encode_resources('missing_identity',{'route_rows':'invalid_or_incomplete'},[['route_rows',V6,'missing_identity']],False)
-    with pytest.raises(ValueError,match='count'):site_snmp.validate_result(job('routes',positive_route_resources=True),r)
+    with pytest.raises(ValueError,match='count'):
+        site_snmp.validate_result(job('routes',positive_route_resources=True),r)
 
 
 def test_late_archive_uses_observation_time_not_receipt_sequence(setup,monkeypatch):

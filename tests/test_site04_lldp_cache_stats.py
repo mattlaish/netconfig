@@ -26,17 +26,28 @@ def enabled_job():
 @pytest.mark.parametrize('case',['unassigned','missing','cdp','bool','negative','overflow','future_change','mismatch','extra','missing_scalar','bad_shape'])
 def test_statistics_contract(case):
     j=enabled_job();r=envelope();p=r[a.FIELD][a.STATS_FIELD]
-    if case=='unassigned':j.pop(a.STATS_FLAG)
-    elif case=='missing':r[a.FIELD].pop(a.STATS_FIELD)
-    elif case=='cdp':j=assigned('cdp');j[a.STATS_FLAG]=True;r=report('cdp');r[a.FIELD][a.STATS_FIELD]=p
-    elif case=='bool':p['before']['drops']=True
-    elif case=='negative':p['after']['drops']=-1
-    elif case=='overflow':p['after']['drops']=2**32
-    elif case=='future_change':p['before']['last_change_ticks']=101
-    elif case=='mismatch':p['after']['inserts']+=1
-    elif case=='extra':p['after']['extra']=0
-    elif case=='missing_scalar':p['before'].pop('deletes')
-    elif case=='bad_shape':r[a.FIELD][a.STATS_FIELD]=[]
+    if case=='unassigned':
+        j.pop(a.STATS_FLAG)
+    elif case=='missing':
+        r[a.FIELD].pop(a.STATS_FIELD)
+    elif case=='cdp':
+        j=assigned('cdp');j[a.STATS_FLAG]=True;r=report('cdp');r[a.FIELD][a.STATS_FIELD]=p
+    elif case=='bool':
+        p['before']['drops']=True
+    elif case=='negative':
+        p['after']['drops']=-1
+    elif case=='overflow':
+        p['after']['drops']=2**32
+    elif case=='future_change':
+        p['before']['last_change_ticks']=101
+    elif case=='mismatch':
+        p['after']['inserts']+=1
+    elif case=='extra':
+        p['after']['extra']=0
+    elif case=='missing_scalar':
+        p['before'].pop('deletes')
+    elif case=='bad_shape':
+        r[a.FIELD][a.STATS_FIELD]=[]
     with pytest.raises(ValueError):
         site.validate_job(j);site.validate_result(j,[r])
 
@@ -53,24 +64,29 @@ def test_collect_stats_bracket(monkeypatch,mode):
             assert all(x.startswith(a.PORT_AGEOUT_ROOT+'.') for x in oids)
             return [None]*len(oids)
         calls.append(1)
-        if mode=='denied':raise snmp.SNMPAccessError('fixture')
+        if mode=='denied':
+            raise snmp.SNMPAccessError('fixture')
         v=list(values().values())
-        if mode=='missing':v[2]=None
-        if mode=='changed' and len(calls)>1:v[1]+=1
+        if mode=='missing':
+            v[2]=None
+        if mode=='changed' and len(calls)>1:
+            v[1]+=1
         return v
     monkeypatch.setattr(a.identity,'identity_sample',epoch)
     monkeypatch.setattr(a.identity,'_exact_get',exact)
     monkeypatch.setattr(a,'_sample',lambda *args:({k:p[k] for k in ('raw','ports','local')},p['boundaries'][:2]))
     rows=a.collect(enabled_job(),lambda *args:[copy.deepcopy(base)])
     assert (a.FIELD in rows[0])==(mode in {'stable','empty'})
-    if mode in {'stable','empty'}:assert rows==[expected] and len(calls)==2
+    if mode in {'stable','empty'}:
+        assert rows==[expected] and len(calls)==2
     else:assert rows==[base]
 
 
 def configure(m,monkeypatch):
     m.vault.set_secret('branch-snmp',snmp_user='fixture',snmp_auth_proto='sha256',snmp_auth_pass='fixture-auth')
     m.inv.upsert(name='sw',snmp_version='v3')
-    for flag in ('NETCONFIG_SITE04_POSITIVE_NETWORK_RESOURCES',a.ENV,a.STATS_ENV):monkeypatch.setenv(flag,'1')
+    for flag in ('NETCONFIG_SITE04_POSITIVE_NETWORK_RESOURCES',a.ENV,a.STATS_ENV):
+        monkeypatch.setenv(flag,'1')
 
 
 @pytest.mark.parametrize('mode',['increase','unchanged','reset','epoch','local','unknown_gap'])
@@ -83,10 +99,14 @@ def test_admission_and_history(setup,monkeypatch,mode):
     assert send(s,cfg,samples(j,[envelope()],t))['ack']==1
     original=m.db.get_neighbors('sw'); assert original
     r=envelope((),up=110,last_change_ticks=105,inserts=11,deletes=3,drops=1,ageouts=3)
-    if mode=='unchanged':r=envelope((),up=110)
-    if mode=='reset':r=envelope((),up=110,inserts=1)
-    if mode=='epoch':r[a.FIELD]['identity']['boots']=2
-    if mode=='local':r[a.FIELD]['local'][1]='6e6577'
+    if mode=='unchanged':
+        r=envelope((),up=110)
+    if mode=='reset':
+        r=envelope((),up=110,inserts=1)
+    if mode=='epoch':
+        r[a.FIELD]['identity']['boots']=2
+    if mode=='local':
+        r[a.FIELD]['local'][1]='6e6577'
     seq=2
     if mode=='unknown_gap':
         assert send(s,cfg,samples(j,site.unknown('lldp',reason='timeout'),t+1,2))['ack']==2
@@ -124,9 +144,11 @@ def test_collect_port_ageouts(monkeypatch,mode):
     def epoch_sample(*args):
         epoch.append(1);return IDENT,99+len(epoch)
     def exact(host,oids,kwargs):
-        if oids==list(a.STATS_OIDS.values()):return list(values().values())
+        if oids==list(a.STATS_OIDS.values()):
+            return list(values().values())
         assert oids==[a.PORT_AGEOUT_ROOT+'.1',a.PORT_AGEOUT_ROOT+'.2'];calls.append(1)
-        if mode=='denied':raise snmp.SNMPAccessError('fixture')
+        if mode=='denied':
+            raise snmp.SNMPAccessError('fixture')
         return [2,None] if mode=='partial' else [2,4 if mode=='changed' and len(calls)>1 else 3]
     monkeypatch.setattr(a.identity,'identity_sample',epoch_sample);monkeypatch.setattr(a.identity,'_exact_get',exact)
     monkeypatch.setattr(a,'_sample',lambda *args:({k:p[k] for k in ('raw','ports','local')},p['boundaries'][:2]))
@@ -137,19 +159,26 @@ def test_collect_port_ageouts(monkeypatch,mode):
     assert a.FIELD in r
     stats=r[a.FIELD][a.STATS_FIELD]
     assert ('port_ageouts' in stats)==(mode=='stable')
-    if mode=='stable':assert stats['port_ageouts']=={'before':{'1':2,'2':3},'after':{'1':2,'2':3}}
+    if mode=='stable':
+        assert stats['port_ageouts']=={'before':{'1':2,'2':3},'after':{'1':2,'2':3}}
 
 
 @pytest.mark.parametrize('mode',['missing','extra','mismatch','bool','negative'])
 def test_port_ageout_invalid(mode):
     r=envelope();stats=r[a.FIELD][a.STATS_FIELD];stats['port_ageouts']={'before':{'1':2,'2':3},'after':{'1':2,'2':3}}
     p=stats['port_ageouts']['after']
-    if mode=='missing':p.pop('2')
-    elif mode=='extra':p['3']=3
-    elif mode=='mismatch':p['1']=4
-    elif mode=='bool':p['1']=True
-    elif mode=='negative':p['1']=-1
-    with pytest.raises(ValueError):site.validate_result(enabled_job(),[r])
+    if mode=='missing':
+        p.pop('2')
+    elif mode=='extra':
+        p['3']=3
+    elif mode=='mismatch':
+        p['1']=4
+    elif mode=='bool':
+        p['1']=True
+    elif mode=='negative':
+        p['1']=-1
+    with pytest.raises(ValueError):
+        site.validate_result(enabled_job(),[r])
 
 
 @pytest.mark.parametrize('mode',['increase','port_changed','disabled','reset','no_prior_port'])
@@ -157,11 +186,14 @@ def test_port_ageout_history(setup,monkeypatch,mode):
     m,s,cfg=setup;configure(m,monkeypatch)
     j=assignment(s,cfg,allow_adjacency_lifecycle=True,allow_lldp_cache_stats=True)['lldp'];t=time.time()-20
     prior=envelope();current=envelope((),up=110,ageouts=3)
-    if mode!='no_prior_port':prior[a.FIELD][a.STATS_FIELD]['port_ageouts']={'before':{'1':2,'2':1},'after':{'1':2,'2':1}}
+    if mode!='no_prior_port':
+        prior[a.FIELD][a.STATS_FIELD]['port_ageouts']={'before':{'1':2,'2':1},'after':{'1':2,'2':1}}
     after={'1':1 if mode=='reset' else 3,'2':1}
     current[a.FIELD][a.STATS_FIELD]['port_ageouts']={'before':after,'after':after.copy()}
-    if mode=='port_changed':current[a.FIELD]['ports'][0][3]='6e6577'
-    if mode=='disabled':current[a.FIELD]['ports'][0][1]=4
+    if mode=='port_changed':
+        current[a.FIELD]['ports'][0][3]='6e6577'
+    if mode=='disabled':
+        current[a.FIELD]['ports'][0][1]=4
     assert send(s,cfg,samples(j,[prior],t))['ack']==1
     assert send(s,cfg,samples(j,[current],t+1,2))['ack']==2
     stats=ctrl.topology_history_detail(m,cfg['site'],cfg['generation'],2)['adjacency_lifecycle'][a.STATS_FIELD]
@@ -188,7 +220,8 @@ def test_full_collector_wire(monkeypatch):
         cursor=oids[0].lstrip('.');root=a.TABLE['lldp'] if cursor.startswith(a.TABLE['lldp']) else a.PORT_ROOT['lldp']
         pool=remote if root==a.TABLE['lldp'] else configs
         for oid,val in pool:
-            if a.boundary._oid(oid)>a.boundary._oid(cursor):return [('.'+oid,val)]
+            if a.boundary._oid(oid)>a.boundary._oid(cursor):
+                return [('.'+oid,val)]
         return [('.'+root.rsplit('.',1)[0]+'.'+str(int(root.rsplit('.',1)[1])+1),1)]
     monkeypatch.setattr(snmp,'get_oids',get);monkeypatch.setattr(snmp,'_engine_for',lambda *a,**k:engine)
     monkeypatch.setattr(snmp,'getnext_v3',next_)

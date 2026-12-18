@@ -66,9 +66,12 @@ def test_traversal_discontinuity(setup,monkeypatch,tmp_path,mode):
             wire(monkeypatch,n=600,start_ticks=10000)
             skipped=collect(dict(j,route_resume_cursor=cursor))
             cursor=route.next_resume_cursor(skipped)
-        if mode=='restart': cursor=None
-        if mode=='disabled': monkeypatch.delenv(route.RESUME_ENV)
-        if mode=='cap': monkeypatch.setattr(inv,'MAX_TRAVERSAL_WINDOWS',1)
+        if mode=='restart':
+            cursor=None
+        if mode=='disabled':
+            monkeypatch.delenv(route.RESUME_ENV)
+        if mode=='cap':
+            monkeypatch.setattr(inv,'MAX_TRAVERSAL_WINDOWS',1)
         wire(monkeypatch,n=601 if mode=='count' else 600,start_ticks=20000,
              engine=b'new-engine' if mode=='engine' else b'engine-fixture')
         next_rows=collect(dict(j,route_resume_cursor=cursor) if cursor else j)
@@ -95,19 +98,23 @@ def test_retained_provenance_not_count_alone(setup,monkeypatch,tmp_path,mode):
         cursor=spool.route_cursor(j['key'])
         wire(monkeypatch,n=300,start_ticks=10000);upload(spool,s,cfg,j,collect(dict(j,route_resume_cursor=cursor)))
         scope=raw_scope(m);assert current(m)['traversal_evidence']['state']=='root_to_tail_count_matches'
-        if mode=='missing':scope['resources'].pop()
-        elif mode=='wrong_hash':scope['resources'][0]['observed_sha256']='0'*64
+        if mode=='missing':
+            scope['resources'].pop()
+        elif mode=='wrong_hash':
+            scope['resources'][0]['observed_sha256']='0'*64
         elif mode=='wrong_index':
             # Preserve the count and receipt reference but substitute a valid
             # different index within the first window's numeric bounds.
             first=scope['route_traversal']['windows'][0]['receipt']['seq']
             row=next(x for x in scope['resources'] if x['observed_seq']==first)
             row['index']=row['index'].rsplit('.',2)[0]+'.0.0'
-        elif mode=='duplicate':scope['resources'].append(copy.deepcopy(scope['resources'][0]))
+        elif mode=='duplicate':
+            scope['resources'].append(copy.deepcopy(scope['resources'][0]))
         else:scope['route_traversal']['windows'][1]['start']=None
         stored_scope(m,scope)
         found=current(m).get('traversal_evidence')
-        if mode=='bad_window':assert found is None
+        if mode=='bad_window':
+            assert found is None
         else:
             assert found['state'] in {'positive_provenance_gap','invalid_traversal_metadata'} and not found['complete']
     finally:spool.close()
@@ -170,7 +177,8 @@ def test_cisco_profile_match(oid,matched):
 def test_cisco_unsigned_index(index,valid):
     p=load_profile_file(PROFILE);r=normalize(p,[dict(oid=f'{BASE}.7.{index}',value='22',ts=20)])
     assert bool(r)==valid
-    if valid:assert r[0]['resource']=='cpu-row-'+index and r[0]['status']=='UNKNOWN'
+    if valid:
+        assert r[0]['resource']=='cpu-row-'+index and r[0]['status']=='UNKNOWN'
 
 
 @pytest.mark.parametrize('col,value,expected',[(7,'0','0'),(8,'100','100'),(31,'101',''),(6,'-1',''),(7,'1.5',''),(17,'4294967296','4294967296'),(19,'0','0'),(17,'1000000000001',''),(19,'NaN','')])
@@ -224,5 +232,7 @@ def test_traversal_filter_excludes_old_cycle_and_pins_pages(setup,monkeypatch,tm
 
 
 def test_traversal_filter_rejects_component_scope(setup):
-    with pytest.raises(ValueError):inv.view(setup[0],'branch',component_view=True,traversal_only=True)
-    with pytest.raises(ValueError):inv.view(setup[0],'branch',traversal_only='1')
+    with pytest.raises(ValueError):
+        inv.view(setup[0],'branch',component_view=True,traversal_only=True)
+    with pytest.raises(ValueError):
+        inv.view(setup[0],'branch',traversal_only='1')

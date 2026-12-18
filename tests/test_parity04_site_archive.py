@@ -130,7 +130,8 @@ def test_offline_rebuild_matches_online_and_retains_source(tmp_path):
     try:
         _retire(m,now)
         assert archive.saved(m.db.conn,ident,day_start(times[0]))==result
-        with m.db.conn.transaction():expire_daily(m.db.conn,now+31*DAY)
+        with m.db.conn.transaction():
+            expire_daily(m.db.conn,now+31*DAY)
         assert archive.saved(m.db.conn,ident,day_start(times[0])) is None
     finally:
         m.close()
@@ -153,7 +154,8 @@ def test_scope_mismatch_and_invalid_archived_intervals():
     assert archive.intervals([[10,20,'UP','c'*64]],0,30,('d'*64,0))==[(0,30,'UNKNOWN')]
     assert archive.intervals([[10,20,'UP','c'*64]],0,30,('c'*64,15))==[(0,30,'UNKNOWN')]
     raw={'schema':1,'finalized_at':DAY,'reason':'archived_evidence','spans':[[0,10,'DOWN','c'*64],[9,20,'UP','c'*64]]}
-    with pytest.raises(ValueError,match='Invalid archived Site'):archive.validate(json.dumps(raw),0)
+    with pytest.raises(ValueError,match='Invalid archived Site'):
+        archive.validate(json.dumps(raw),0)
 
 
 def test_disabled_site_ping_stays_in_current_configured_denominator(console):

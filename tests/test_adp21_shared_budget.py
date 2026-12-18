@@ -10,7 +10,8 @@ def test_shared_microsoft_identity(manager,monkeypatch):
     a=cloud_setup(manager,monkeypatch,'azure','azure-cpu')
     b=cloud_setup(manager,monkeypatch,'m365','m365-suite')
     c.reserve(manager,a)
-    with pytest.raises(c.BudgetExhausted):c.reserve(manager,b)
+    with pytest.raises(c.BudgetExhausted):
+        c.reserve(manager,b)
     assert {r['provider'] for r in manager.db.conn.execute('SELECT * FROM cloud_read_budget')}=={'azure','microsoft_identity'}
     manager.db.conn.execute("UPDATE cloud_read_budget SET next_ts=0 WHERE provider='microsoft_identity'");manager.db.conn.commit()
     c.reserve(manager,b)
@@ -24,20 +25,26 @@ def test_shared_azure_budget(manager,monkeypatch,first):
     a=cloud_setup(manager,monkeypatch,'azure','azure-cpu')
     if first=='legacy':
         az.reserve(manager,h)
-        with pytest.raises(c.BudgetExhausted):c.reserve(manager,a)
+        with pytest.raises(c.BudgetExhausted):
+            c.reserve(manager,a)
     else:
         c.reserve(manager,a)
-        with pytest.raises(c.BudgetExhausted):az.reserve(manager,h)
+        with pytest.raises(c.BudgetExhausted):
+            az.reserve(manager,h)
 
 
 def test_legacy_scheduler_and_manual_budget(manager,monkeypatch):
     health_setup(manager,monkeypatch);calls=[]
     class Process:
         expired=False
-        def __init__(self,job):calls.append(job);self.rows=[az.unknown(job['target'])]
-        def done(self):return True
-        def result(self):return self.rows
-        def stop(self):pass
+        def __init__(self,job):
+            calls.append(job);self.rows=[az.unknown(job['target'])]
+        def done(self):
+            return True
+        def result(self):
+            return self.rows
+        def stop(self):
+            pass
     monkeypatch.setattr(monitor_schedule,'CheckProcess',Process)
     sched=monitor_schedule.MonitorSchedule(manager,60,process_factory=Process)
     try:
@@ -79,7 +86,8 @@ def test_vault_backed_resource_health(manager,monkeypatch):
     assert c.SENSOR not in availability_reports.SUPPORTED
     manager.vault.set_cloud_monitor_credential('cloud-monitor-H1',j['expected'],CREDS['azure'])
     assert service_channels.current(manager,j['device'],c.SENSOR,j['target'])['state']=='unknown'
-    with pytest.raises(ValueError,match='authority changed'):monitor.persist_results(manager,manager.inv.get(j['device']),[dict(row,sample_token='replay',observed_at=time.time())])
+    with pytest.raises(ValueError,match='authority changed'):
+        monitor.persist_results(manager,manager.inv.get(j['device']),[dict(row,sample_token='replay',observed_at=time.time())])
 
 
 @pytest.mark.parametrize('wrong',['identity','state','stale'])
@@ -89,8 +97,10 @@ def test_health_rejects_invalid_provider_evidence(manager,monkeypatch,wrong):
     j=new_profile(manager,monkeypatch,'azure-health',ARM,'H1')
     monkeypatch.setenv(c.ENV,c.reserve(manager,j))
     report={'id':ARM+az.SUFFIX,'properties':{'availabilityState':'Available','reportedTime':stamp()}}
-    if wrong=='identity':report['id']='/wrong'
-    elif wrong=='state':report['properties']['availabilityState']='Unknown'
+    if wrong=='identity':
+        report['id']='/wrong'
+    elif wrong=='state':
+        report['properties']['availabilityState']='Unknown'
     else:report['properties']['reportedTime']=stamp(time.time()-700)
     fake_http(monkeypatch,[json_response(oauth()),json_response(report)])
     assert c.collect(j)==c.unknown(j['target'],{'identity':'IDENTITY_MISMATCH','state':'RESPONSE_INVALID','stale':'SAMPLE_STALE'}[wrong])

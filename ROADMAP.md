@@ -1,3 +1,5 @@
+# Roadmap
+
 # 2026-12-13 — D07 INV-04 atomic administrative reservation renewal (PARTIAL / NO-GO)
 
 Exact sole parent: 948-file D06-TLS-Verification-Evidence SHA-256 `acb303388d2221277ba861922c57e14f2d7c71a79d22f9d3a0aa1cbd5896624b`. Owner pauses D06 residuals and authorizes existing NET/INV authority only. INV-04: add explicit renewal to existing admin-only `/ipam` POST and LocalIPAM; compose existing cancellation and restoration in one SQLite transaction, exact record/revision, same address/subnet/kind/label, new expiry 1–365 days from current clock and strictly later than original expiry, no automatic expiry action or clock rollback before creation. Current (including expired) reservation only; reported use/cancelled/stale records rejected. Prior record retained with new revision/cancellation; replacement linked by existing restored_from; validate registry and paired existing audit receipts before commit. No new schema, service, query endpoint, acquisition, assignment, provider sync, inference, alert or authority. Existing caps apply including retained history. Renewal is represented by the existing cancel/restore lineage and audit pair, not a separate historical event category. Explicitly administrative, actual network use remains Unknown. Existing review tokens change because local record history changes; no rewrite of saved reviews. Existing port evidence and topology unchanged.
@@ -4268,7 +4270,6 @@ Selected local final source groups: 97 + 144 PASS; 14 new cases included (identi
 升級、部署均未驗收；使用者要求先完成產品來源功能，現場驗收暫緩。此候選不等於 SITE-04 全部完成。
 160 項清單維持 19 已實作、90 部分、49 待實作、2 待核對，不計算總百分比。
 
-# Roadmap
 
 ## SITE-04 — 分站 SNMP 收集端與回覆驗證（2026-12-08 獨立未完成候選）
 

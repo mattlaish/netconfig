@@ -162,7 +162,8 @@ def test_group_batch_transaction_rolls_back(console,monkeypatch):
     m=group_setup(console);apply(m,'device','b','leaf')
     original=m.db.add_maintenance_window
     def fail(name,device,*args):
-        if device=='b':raise RuntimeError('injected second-window fault')
+        if device=='b':
+            raise RuntimeError('injected second-window fault')
         return original(name,device,*args)
     monkeypatch.setattr(m.db,'add_maintenance_window',fail)
     with pytest.raises(RuntimeError,match='injected'):

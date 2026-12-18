@@ -55,15 +55,20 @@ def test_actual_throttled_worker_persists_safe_shared_hold(m,monkeypatch):
     j=setup(m,monkeypatch); material=c.reserve(m,j);monkeypatch.setenv(c.ENV,material)
     responses=[(200,oauth()),(429,{'secret':'DO-NOT-STORE'})]
     class Conn:
-        def __init__(self,*a,**kw):pass
-        def request(self,*a,**kw):pass
+        def __init__(self,*a,**kw):
+            pass
+        def request(self,*a,**kw):
+            pass
         def getresponse(self):
             status,body=responses.pop(0)
             class R:
-                def getheader(self,k,default=None):return '90' if k=='Retry-After' else 'application/json'
-                def read(self,n):return json.dumps(body).encode()
+                def getheader(self,k,default=None):
+                    return '90' if k=='Retry-After' else 'application/json'
+                def read(self,n):
+                    return json.dumps(body).encode()
             r=R();r.status=status;return r
-        def close(self):pass
+        def close(self):
+            pass
     monkeypatch.setattr(c.http.client,'HTTPSConnection',Conn)
     row=c.collect(j)
     assert row['detail']=='PROVIDER_THROTTLED' and row['retry_after_seconds']==90

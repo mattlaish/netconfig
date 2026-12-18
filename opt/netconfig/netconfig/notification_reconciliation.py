@@ -165,7 +165,8 @@ def https_submit(manager,form,actor):
         raise ValueError('Invalid HTTPS observation form.')
     def number(k):
         v=form[k][0]
-        if not v.isascii() or not v.isdigit() or len(v)>10: raise ValueError('Invalid identity.')
+        if not v.isascii() or not v.isdigit() or len(v)>10:
+            raise ValueError('Invalid identity.')
         return int(v)
     ident=number('delivery')
     if form['action'][0] not in {'https_observation','https_incomplete_observation'}:
@@ -175,17 +176,20 @@ def https_submit(manager,form,actor):
 
 
 def https_render(conn,ident,independent,attempts,csrf):
-    if not independent: return ''
+    if not independent:
+        return ''
     body='<div class="panel"><h3>Independent HTTPS reconciliation observations</h3><p>Operator reports only; no change to delivery state, no replay. Incomplete claims may still be in flight; review again if completion changes.</p>'
     from .notification_https import marker_aliases
     parent=conn.execute('SELECT kind FROM notification_deliveries WHERE id=?',(ident,)).fetchone()
     for r in attempts:
-        if not parent or r['alias'] not in marker_aliases(independent,parent['kind']): continue
+        if not parent or r['alias'] not in marker_aliases(independent,parent['kind']):
+            continue
         target=f'{ident}:{r["alias"]}:{r["attempt"]}'
         notes=conn.execute('SELECT actor,action,detail FROM audit WHERE action IN (?,?) AND target=? ORDER BY id LIMIT 2',(HTTPS_OBSERVATION,HTTPS_INCOMPLETE,target)).fetchall()
         body+=''.join('<p>'+html.escape(n['actor'])+'</p><pre>'+html.escape(n['detail'])+'</pre>' for n in notes)
         incomplete=r['completed_ts'] is None
         action=HTTPS_INCOMPLETE if incomplete else HTTPS_OBSERVATION
-        if r['state']!='UNKNOWN' or any(n['action']==action for n in notes) or not _https_eligible(conn,ident,r['alias'],r['attempt'],incomplete=incomplete): continue
+        if r['state']!='UNKNOWN' or any(n['action']==action for n in notes) or not _https_eligible(conn,ident,r['alias'],r['attempt'],incomplete=incomplete):
+            continue
         body+='<form method="post" action="/notification-policy">'+csrf+f'<input type="hidden" name="delivery" value="{ident}"><input type="hidden" name="attempt" value="{r["attempt"]}"><input type="hidden" name="alias" value="{html.escape(r["alias"],quote=True)}"><label>Observation</label><select name="outcome">'+''.join(f'<option>{x}</option>' for x in sorted(OUTCOMES))+'</select><label>External evidence ID (no secrets)</label><input name="reference" maxlength="128" required><button name="action" value="'+('https_incomplete_observation' if incomplete else 'https_observation')+'">Record HTTPS observation'+(' (incomplete claim only)' if incomplete else ' (completed UNKNOWN)')+'</button></form>'
     return body+'</div>'

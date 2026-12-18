@@ -136,7 +136,8 @@ def test_named_service_invalid_definitions_and_stale_review(console):
     for bad in [[valid,{**valid,'name':'MAIL'}], [{**valid,'required':['not-member']}],
                 [{**valid,'required':[ident,ident]}], [{**valid,'target':float('nan')}],
                 [{**valid,'name':'Bad\nName'}], [valid]*9, [{**valid,'required':[]}]]:
-        with pytest.raises(ValueError):c.preview(*args,services=bad)
+        with pytest.raises(ValueError):
+            c.preview(*args,services=bad)
     _,digest=c.preview(*args,services=[valid])
     with pytest.raises(ValueError,match='changed'):
         c.save(*args,digest,'tester',services=[{**valid,'target':90}])

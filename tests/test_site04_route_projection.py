@@ -36,8 +36,10 @@ def test_worker_partial_and_legacy_refusal(monkeypatch):
     assert [x['index'] for x in r[0]['evidence']['rows']]==[V4]
     assert q.decode(r[0]['detail'])['reason']=='missing_identity'
     assert site_snmp.validate_result(j,r)==r
-    with pytest.raises(ValueError):site_snmp.validate_result(job('routes'),r)
-    with pytest.raises(ValueError):route.validate(r[0]['evidence'])
+    with pytest.raises(ValueError):
+        site_snmp.validate_result(job('routes'),r)
+    with pytest.raises(ValueError):
+        route.validate(r[0]['evidence'])
     route_wire(monkeypatch,[V4,V6],missing=(V6,9))
     assert site_snmp.collect(job('routes'))[0]['status']=='unknown'
 
@@ -52,7 +54,8 @@ def test_worker_unknown(monkeypatch,opts,indexes):
 @pytest.mark.parametrize('mutation',[lambda r:r[0].pop('positive_only'),lambda r:r[0]['evidence'].pop('projection'),lambda r:r[0]['evidence']['rows'].append(r[0]['evidence']['rows'][0]),lambda r:r[0]['evidence'].update(count_before=2,count_after=2),lambda r:r[0].update(detail=q.encode_resources('missing_identity',{'route_rows':'invalid_or_incomplete'},[['route_rows',V4,'missing_identity']],False)),lambda r:r[0]['evidence']['rows'][0].update(next_hop='192.0.2.8')])
 def test_conflicting_wire_rejected(mutation):
     r=positive(proof([V4]));mutation(r)
-    with pytest.raises(ValueError):site_snmp.validate_result(job('routes',positive_route_resources=True),r)
+    with pytest.raises(ValueError):
+        site_snmp.validate_result(job('routes',positive_route_resources=True),r)
 
 
 def configure(setup,monkeypatch):
@@ -118,8 +121,10 @@ def test_scoped_neighbors_and_isolation(setup,monkeypatch):
     ns={j['route_scope']['context_name']:j for j in jobs if j['target']=='route_neighbors'}
     a,b=ns['ctx-red'],ns['ctx-blue']; n1=neighbor('192.0.2.1','02:00:00:00:00:01'); n2=neighbor('192.0.2.2','02:00:00:00:00:02')
     r=neighbor_result(a,[n1,n2]);assert site_snmp.validate_result(a,r)==r
-    with pytest.raises(ValueError):site_snmp.validate_result(b,r)
-    with pytest.raises(ValueError):site_snmp.validate_result(a,neighbor_result(a,[n1,n1]))
+    with pytest.raises(ValueError):
+        site_snmp.validate_result(b,r)
+    with pytest.raises(ValueError):
+        site_snmp.validate_result(a,neighbor_result(a,[n1,n1]))
     t=time.time();send(s,cfg,samples(a,r,t))
     send(s,cfg,samples(b,neighbor_result(b,[n2]),time.time(),2))
     send(s,cfg,samples(a,neighbor_result(a,[n1]),time.time(),3))
@@ -233,7 +238,8 @@ def test_archive_positive_without_admission_is_not_authoritative(setup):
     p=positive(proof([V4]))[0]['evidence']
     archive(m,cfg,1,'unadmitted','routes',t,p)
     assert history.graph(m,'branch',time.time())['routes']==[]
-    with pytest.raises(ValueError):route.validate(p)
+    with pytest.raises(ValueError):
+        route.validate(p)
 
 
 from test_site_collectors import console

@@ -430,13 +430,16 @@ def _partition(spans,start,end):
         if reason not in EXCLUSIONS:
             continue
         left,right=max(a,start),min(b,end)
-        if left>=right:continue
+        if left>=right:
+            continue
         events.setdefault(left,[]).append((reason,1));events.setdefault(right,[]).append((reason,-1))
     active=dict.fromkeys(EXCLUSIONS,0); out=[];last=start
     for t,changes in sorted(events.items()):
         reason=next((r for r in EXCLUSIONS if active[r]),None)
-        if last<t and reason:out.append((last,t,reason))
-        for r,n in changes:active[r]+=n
+        if last<t and reason:
+            out.append((last,t,reason))
+        for r,n in changes:
+            active[r]+=n
         last=t
     return out
 
@@ -446,7 +449,8 @@ def adjusted(conn,ident,daily,totals):
     seconds=dict(totals); excluded=dict.fromkeys(EXCLUSIONS,0.); unresolved=0; observed=dict.fromkeys(EXCLUSIONS,0.); wait_observed=dict.fromkeys(WAIT_REASONS,0.); per_day=[]
     for day in daily:
         value=_saved(conn,ident,day['day'])
-        if not value:continue
+        if not value:
+            continue
         left,right=day['day'],day['end']
         spans=_partition(value['spans'],left,right)
         day_wait=dict.fromkeys(WAIT_REASONS,0.)
@@ -455,7 +459,8 @@ def adjusted(conn,ident,daily,totals):
                 amount=max(0,min(b,right)-max(a,left))
                 day_wait[reason]+=amount
                 wait_observed[reason]+=amount
-        for a,b,reason in spans:observed[reason]+=b-a
+        for a,b,reason in spans:
+            observed[reason]+=b-a
         if not spans:
             if any(day_wait.values()):
                 per_day.append({'day':left,'excluded':dict.fromkeys(EXCLUSIONS,0.),'recovery_wait_observed':day_wait})
@@ -472,7 +477,8 @@ def adjusted(conn,ident,daily,totals):
                 continue
         index=0;day_excluded=dict.fromkeys(EXCLUSIONS,0.)
         for a,b,reason in spans:
-            while index<len(states) and states[index][1]<=a:index+=1
+            while index<len(states) and states[index][1]<=a:
+                index+=1
             j=index
             while j<len(states) and states[j][0]<b:
                 x,y,state=states[j]; amount=max(0,min(y,b)-max(x,a))
@@ -486,8 +492,10 @@ def adjusted(conn,ident,daily,totals):
         if not row['recovery_wait_observed']['STOP_RECOVERY_WAIT']:
             row['recovery_wait_observed'].pop('STOP_RECOVERY_WAIT')
     for state,value in seconds.items():
-        if value<-1e-5:raise ValueError('Observed policy time disagrees with base intervals.')
-        if value<0:seconds[state]=0.
+        if value<-1e-5:
+            raise ValueError('Observed policy time disagrees with base intervals.')
+        if value<0:
+            seconds[state]=0.
     known=seconds['UP']+seconds['DOWN']; eligible=known+seconds['UNKNOWN']
     return {'seconds':seconds,'observed':observed,'excluded':excluded,'recovery_wait_observed':wait_observed,'missing_base_interval_days':unresolved,'daily':per_day,
             'known_seconds':known,'eligible_seconds':eligible,

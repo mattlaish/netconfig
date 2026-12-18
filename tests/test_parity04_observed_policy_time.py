@@ -94,16 +94,19 @@ def test_overlap_and_missing_base_intervals_are_not_double_subtracted(console):
     assert r['eligible_seconds']==20
     missing=policy.adjusted(m.db.conn,ident,[dict(data,state_intervals=None)],totals)
     assert missing['excluded']=={'STOP_CHECK':0,'DEPENDENCY':0} and missing['missing_base_interval_days']==1
-    with m.db.conn.transaction():expire_daily(m.db.conn,day+31*DAY)
+    with m.db.conn.transaction():
+        expire_daily(m.db.conn,day+31*DAY)
     assert policy._saved(m.db.conn,ident,day) is None
 
 
 def test_overlap_write_and_corrupt_evidence_preserve_base_report(console):
     m=setup(console.m);base=time.time();ident=check(m,base-1)['id'];day=day_start(base)
-    with m.db.conn.transaction():policy._append(m.db.conn,ident,'a',day+10,day+20,'STOP_CHECK','a'*32,'b'*64)
+    with m.db.conn.transaction():
+        policy._append(m.db.conn,ident,'a',day+10,day+20,'STOP_CHECK','a'*32,'b'*64)
     old=policy._saved(m.db.conn,ident,day)
     with pytest.raises(ValueError,match='overlaps'):
-        with m.db.conn.transaction():policy._append(m.db.conn,ident,'a',day+15,day+25,'STOP_CHECK','c'*32,'d'*64)
+        with m.db.conn.transaction():
+            policy._append(m.db.conn,ident,'a',day+15,day+25,'STOP_CHECK','c'*32,'d'*64)
     assert policy._saved(m.db.conn,ident,day)==old
     m.db.conn.execute('UPDATE history_daily SET stats_json=? WHERE kind=? AND series_key=?',('invalid',policy.KIND,ident));m.db.conn.commit()
     r=daily.report(m,ident,1,now=base)

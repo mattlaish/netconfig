@@ -17,7 +17,8 @@ from test_site_snmp_controller import setup, assignment
 def test_components_require_exact_v9_and_flags(monkeypatch,category,version):
     monkeypatch.setenv(dc.FLAG,'1')
     flags=(dc.entity.ENV,'NETCONFIG_SITE04_POSITIVE_VENDOR_IDENTITY') if category=='identity' else (dc.adjacency.ENV,'NETCONFIG_SITE04_POSITIVE_NETWORK_RESOURCES')
-    for k in flags: monkeypatch.setenv(k,'1')
+    for k in flags:
+        monkeypatch.setenv(k,'1')
     tables=contract.GUARDED_TABLES if version==contract.CONTRACT else contract.INVENTORY_GUARDED_TABLES if version in (contract.COMPONENT_INVENTORY_CONTRACT,contract.ROUTE_INVENTORY_CONTRACT) else contract.PREVIOUS_GUARDED_TABLES
     monkeypatch.setattr(contract,'_guards',lambda c:catalog(version,tables))
     conn=SimpleNamespace(dialect='postgres')
@@ -37,11 +38,14 @@ def test_v8_upgrade_preserves_inventory_table_and_existing_triggers(monkeypatch,
             return SimpleNamespace(fetchall=lambda:[dict(node_id='old',state='ACTIVE' if case=='active_peer' else 'DRAINED')])
         if sql.startswith('SELECT pg_try'):
             return SimpleNamespace(fetchone=lambda:dict(locked=case!='live_peer'))
-        if sql.startswith('LOCK TABLE'): locked[0]=True
-        if sql.startswith('CREATE OR REPLACE FUNCTION'): upgraded[0]=True
+        if sql.startswith('LOCK TABLE'):
+            locked[0]=True
+        if sql.startswith('CREATE OR REPLACE FUNCTION'):
+            upgraded[0]=True
     def guards(c):
         rows=catalog(contract.CONTRACT if upgraded[0] else contract.ROUTE_INVENTORY_CONTRACT,contract.GUARDED_TABLES if upgraded[0] else contract.INVENTORY_GUARDED_TABLES)
-        if case=='tampered' or (case=='changed_after_lock' and locked[0]) or (case=='post_verify_failure' and upgraded[0]): rows[-1]['enabled']='D'
+        if case=='tampered' or (case=='changed_after_lock' and locked[0]) or (case=='post_verify_failure' and upgraded[0]):
+            rows[-1]['enabled']='D'
         return rows
     conn=SimpleNamespace(dialect='postgres',_transaction_depth=1,execute=execute)
     manager=SimpleNamespace(db=SimpleNamespace(conn=conn,_lock_key=lambda x:42),cluster_node_id='new')
@@ -53,14 +57,16 @@ def test_v8_upgrade_preserves_inventory_table_and_existing_triggers(monkeypatch,
         assert inv.TABLE in next(s for s in calls if s.startswith('LOCK TABLE'))
         assert calls.index(next(s for s in calls if s.startswith('LOCK TABLE')))<calls.index(next(s for s in calls if s.startswith('CREATE OR REPLACE FUNCTION')))
     else:
-        with pytest.raises(RuntimeError): contract.upgrade_previous_fence(manager)
+        with pytest.raises(RuntimeError):
+            contract.upgrade_previous_fence(manager)
         assert upgraded[0]==(case=='post_verify_failure')
     assert not any(s.startswith(('CREATE TABLE','CREATE TRIGGER','DROP','DELETE','TRUNCATE','ALTER TABLE')) and contract.LEDGER_TABLE not in s for s in calls)
 
 
 class ComponentAdapter(PgAdapter):
     def execute(self,sql,params=()):
-        if sql.endswith(' FOR UPDATE'): sql=sql[:-11]
+        if sql.endswith(' FOR UPDATE'):
+            sql=sql[:-11]
         return super().execute(sql,params)
 
 
@@ -97,17 +103,20 @@ def test_pg_component_archive_capture_view_and_database_ttl(setup,monkeypatch,ca
     m,s,cfg,jobs=configure(setup,monkeypatch); t=time.time()
     emit(s,cfg,jobs[cat],ent_report() if cat=='identity' else adj_report(cat),ts=t)
     conn=m.db.conn; raw=dict(conn.execute('SELECT * FROM site_snmp_history').fetchone())
-    with conn.transaction(): conn.execute(f'DELETE FROM {inv.TABLE}')
+    with conn.transaction():
+        conn.execute(f'DELETE FROM {inv.TABLE}')
     proxy=ComponentAdapter(conn,t+1)
     monkeypatch.setattr(contract,'fence_ready',lambda c:True)
-    with conn.transaction(): inv.record(proxy,raw,'identity_resource_only' if cat=='identity' else 'live')
+    with conn.transaction():
+        inv.record(proxy,raw,'identity_resource_only' if cat=='identity' else 'live')
     sql=[x[0] for x in proxy.calls]
     assert sql[0]=='SELECT pg_advisory_xact_lock(?)'
     assert proxy.calls[1][1]==(contract.SETTING,contract.CONTRACT)
     assert sql.index('SHOW transaction_isolation')<next(i for i,x in enumerate(sql) if f'FROM {inv.TABLE}' in x)
     before=dict(conn.execute(f'SELECT * FROM {inv.TABLE}').fetchone())
     assert inv._load(conn,'branch')[1][0]['category']==cat
-    with conn.transaction(): inv.prune(proxy,t+90*86400)
+    with conn.transaction():
+        inv.prune(proxy,t+90*86400)
     assert dict(conn.execute(f'SELECT * FROM {inv.TABLE}').fetchone())==before
     monkeypatch.setattr(contract,'compatible',lambda m:True)
     monkeypatch.setattr(ctrl,'is_authority',lambda m:True)
@@ -120,9 +129,11 @@ def test_pg_component_archive_capture_view_and_database_ttl(setup,monkeypatch,ca
         assert view(m)['state']=='outside_controller_authority'
     proxy.now=t+31*86400
     with pytest.raises(RuntimeError,match='rollback'):
-        with conn.transaction(): inv.prune(proxy,t); raise RuntimeError('rollback')
+        with conn.transaction():
+            inv.prune(proxy,t); raise RuntimeError('rollback')
     assert dict(conn.execute(f'SELECT * FROM {inv.TABLE}').fetchone())==before
-    with conn.transaction(): inv.prune(proxy,t)
+    with conn.transaction():
+        inv.prune(proxy,t)
     assert conn.execute(f'SELECT * FROM {inv.TABLE}').fetchone() is None
 
 
@@ -132,7 +143,8 @@ def test_component_admission_refuses_stale_snapshot(setup,monkeypatch,iso):
     proxy=ComponentAdapter(conn,time.time()+1,iso)
     monkeypatch.setattr(contract,'fence_ready',lambda c:True)
     with pytest.raises(RuntimeError,match='read committed'):
-        with conn.transaction(): roster.record_route_admission(proxy,'branch',[],update_routes=False)
+        with conn.transaction():
+            roster.record_route_admission(proxy,'branch',[],update_routes=False)
     assert not any('FROM site_roster_checkpoints' in sql for sql,_ in proxy.calls)
 
 
@@ -143,7 +155,8 @@ def test_old_v8_guard_refuses_component_record_even_with_flags(setup,monkeypatch
     proxy=ComponentAdapter(conn,time.time())
     monkeypatch.setattr(contract,'_guards',lambda c:catalog(contract.ROUTE_INVENTORY_CONTRACT,contract.INVENTORY_GUARDED_TABLES))
     with pytest.raises(RuntimeError,match='exact V10 guard'):
-        with conn.transaction(): inv.record(proxy,raw,'live')
+        with conn.transaction():
+            inv.record(proxy,raw,'live')
     assert dict(conn.execute(f'SELECT * FROM {inv.TABLE}').fetchone())==before
 
 
@@ -158,10 +171,12 @@ def test_pg_shared_checkpoint_capacity_and_atomic_rollback(setup,monkeypatch):
     emit(s,cfg,jobs['lldp'],adj_report('lldp'),2)
     conn=m.db.conn
     raws={r['category']:dict(r) for r in conn.execute('SELECT * FROM site_snmp_history').fetchall()}
-    with conn.transaction(): conn.execute(f'DELETE FROM {inv.TABLE}')
+    with conn.transaction():
+        conn.execute(f'DELETE FROM {inv.TABLE}')
     proxy=ComponentAdapter(conn,time.time()+1)
     monkeypatch.setattr(contract,'fence_ready',lambda c:True)
-    with conn.transaction(): inv.record(proxy,raws['routes'],'history')
+    with conn.transaction():
+        inv.record(proxy,raws['routes'],'history')
     before=dict(conn.execute(f'SELECT * FROM {inv.TABLE}').fetchone())
     with pytest.raises(RuntimeError,match='injected'):
         with conn.transaction():
@@ -170,7 +185,8 @@ def test_pg_shared_checkpoint_capacity_and_atomic_rollback(setup,monkeypatch):
             raise RuntimeError('injected')
     assert dict(conn.execute(f'SELECT * FROM {inv.TABLE}').fetchone())==before
     monkeypatch.setattr(inv,'MAX_RESOURCES',1)
-    with conn.transaction(): inv.record(proxy,raws['lldp'],'live')
+    with conn.transaction():
+        inv.record(proxy,raws['lldp'],'live')
     after=dict(conn.execute(f'SELECT * FROM {inv.TABLE}').fetchone())
     assert after['state']=='capacity_exceeded' and after['body']==before['body'] and after['digest']==before['digest']
 
@@ -181,7 +197,8 @@ def test_pg_disabled_component_receipt_retires_old_scope_without_refresh(setup,m
     proxy=ComponentAdapter(conn,time.time()+1)
     monkeypatch.setattr(contract,'fence_ready',lambda c:True)
     monkeypatch.delenv(dc.FLAG)
-    with conn.transaction(): inv.record(proxy,raw,'live')
+    with conn.transaction():
+        inv.record(proxy,raw,'live')
     scopes=inv._load(conn,'branch')[1]
     assert scopes[0]['boundary']=='retired_or_disabled' and scopes[0]['resources']==[]
     assert not dc.enabled(proxy,'lldp')

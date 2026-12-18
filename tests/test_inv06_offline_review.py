@@ -65,33 +65,43 @@ def test_cancelled_history_expired_not_available(local,monkeypatch):
 ])
 def test_reject_invalid_input_no_partial_result(local,body):
     db,svc=local;sid,rev=sub(svc);before=db.conn.total_changes
-    with pytest.raises(ValueError):review(svc,sid,rev,body)
+    with pytest.raises(ValueError):
+        review(svc,sid,rev,body)
     assert db.conn.total_changes==before
 
 
 @pytest.mark.parametrize('captured',['2026-01-01','2026-02-30T00:00:00Z','2099-01-01T00:00:00Z','1999-01-01T00:00:00Z'])
 def test_bad_capture_time(local,captured):
     _,svc=local;sid,rev=sub(svc)
-    with pytest.raises(ValueError):review(svc,sid,rev,'A,192.0.2.1,a.example',captured=captured)
+    with pytest.raises(ValueError):
+        review(svc,sid,rev,'A,192.0.2.1,a.example',captured=captured)
 
 
 def test_input_bounds_and_header():
-    with pytest.raises(ValueError,match='size'):parse_review('x'*(MAX_BYTES+1),STAMP,SOURCE,1800000000)
-    with pytest.raises(ValueError,match='100'):parse_review(HEADER+'\n'.join(f'A,192.0.2.1,h{i}.example' for i in range(101)),STAMP,SOURCE,1800000000)
-    with pytest.raises(ValueError,match='header'):parse_review('ip,name\n192.0.2.1,a.example',STAMP,SOURCE,1800000000)
-    with pytest.raises(ValueError,match='source'):parse_review(HEADER+'A,192.0.2.1,a.example',STAMP,'<script>',1800000000)
+    with pytest.raises(ValueError,match='size'):
+        parse_review('x'*(MAX_BYTES+1),STAMP,SOURCE,1800000000)
+    with pytest.raises(ValueError,match='100'):
+        parse_review(HEADER+'\n'.join(f'A,192.0.2.1,h{i}.example' for i in range(101)),STAMP,SOURCE,1800000000)
+    with pytest.raises(ValueError,match='header'):
+        parse_review('ip,name\n192.0.2.1,a.example',STAMP,SOURCE,1800000000)
+    with pytest.raises(ValueError,match='source'):
+        parse_review(HEADER+'A,192.0.2.1,a.example',STAMP,'<script>',1800000000)
 
 
 def test_stale_archived_unauthorized_and_integrity(local):
     db,svc=local;sid,rev=sub(svc);data='A,192.0.2.1,a.example'
     Users(db.conn).create('viewer','fixture',role='viewer')
-    with pytest.raises(PermissionError):review(svc,sid,rev,data,actor='viewer')
-    with pytest.raises(ValueError):review(svc,sid,'0'*32,data)
+    with pytest.raises(PermissionError):
+        review(svc,sid,rev,data,actor='viewer')
+    with pytest.raises(ValueError):
+        review(svc,sid,'0'*32,data)
     svc.subnet_lifecycle('admin',sid,rev,True);archived=svc.snapshot('admin',sid)['selected']
-    with pytest.raises(ValueError,match='Archived'):review(svc,sid,archived['revision'],data)
+    with pytest.raises(ValueError,match='Archived'):
+        review(svc,sid,archived['revision'],data)
     svc.subnet_lifecycle('admin',sid,archived['revision'],False);rev=svc.snapshot('admin',sid)['selected']['revision']
     db.conn.execute('DROP INDEX ipam_local_one_current');db.conn.commit()
-    with pytest.raises(ValueError):review(svc,sid,rev,data)
+    with pytest.raises(ValueError):
+        review(svc,sid,rev,data)
 
 
 def test_web_review_admin_csrf_and_no_side_effect(console,monkeypatch):
@@ -108,7 +118,8 @@ def test_web_review_admin_csrf_and_no_side_effect(console,monkeypatch):
     assert code==200 and headers['Cache-Control']=='no-store' and 'a.example' in body and 'not saved' in body and 'Actual use' in body
     assert console.m.db.conn.total_changes==before
     console.m.settings['core_db_backend']='postgres'
-    try:assert console.request('POST','/ipam',form,token=token)[0]==403
+    try:
+        assert console.request('POST','/ipam',form,token=token)[0]==403
     finally:console.m.settings['core_db_backend']='sqlite'
     console.m.users.set_role('tester','viewer')
     assert console.request('POST','/ipam',form,token=token)[0] in (303,403)

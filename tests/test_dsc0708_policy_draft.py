@@ -43,7 +43,8 @@ def test_numeric_diff_and_explicit_zero():
 @pytest.mark.parametrize('bad', ['NaN','Infinity','-1','1e3',' 5','101','1.1234567','<script>','１２'])
 def test_percent_values_rejected(bad):
     p = pack('linux',['memory']); data = blank(p); data['memory.value.warning_above'] = bad
-    with pytest.raises(ValueError): review(p,data)
+    with pytest.raises(ValueError):
+        review(p,data)
 
 
 @pytest.mark.parametrize('values', [
@@ -53,7 +54,8 @@ def test_percent_values_rejected(bad):
 ])
 def test_invalid_policy_values_and_cross_family(values):
     p = pack('linux',['cpu']); data = blank(p); data.update(values)
-    with pytest.raises(ValueError): review(p,data)
+    with pytest.raises(ValueError):
+        review(p,data)
 
 
 def test_tls_lower_bound_order_and_dependencies():
@@ -61,20 +63,24 @@ def test_tls_lower_bound_order_and_dependencies():
     data.update({'tls.expiry_days.warning_below':'30','tls.expiry_days.critical_below':'7'})
     assert review(p,data)[1]['fields']
     data['tls.expiry_days.critical_below']='40'
-    with pytest.raises(ValueError): review(p,data)
-    with pytest.raises(ValueError): pack('application',['tls'])
+    with pytest.raises(ValueError):
+        review(p,data)
+    with pytest.raises(ValueError):
+        pack('application',['tls'])
 
 
 def test_interface_alerts_use_lookup_only():
     p=pack('switch',['interfaces','interface_alerts']); data=blank(p)
     assert {f['rule'] for f in fields(p) if f['capability']=='interface_alerts'} == {'trigger_seconds','recovery_seconds'}
     data['interface_alerts.oper.warning_above']='2'
-    with pytest.raises(ValueError): review(p,data)
+    with pytest.raises(ValueError):
+        review(p,data)
 
 
 def test_missing_fields_rejected():
     p=pack('linux',['cpu']); data=blank(p); data.pop(next(iter(data)))
-    with pytest.raises(ValueError): review(p,data)
+    with pytest.raises(ValueError):
+        review(p,data)
 
 
 def setup(console, family='linux', selected=None):
@@ -90,7 +96,8 @@ def test_web_open_review_without_write_or_authority(console, monkeypatch):
     s,p,form=setup(console,'firewall')
     admin=console.session()
     before=s.all(); changes=console.m.db.conn.total_changes
-    def forbidden(*a,**kw): pytest.fail('draft must not access runtime authority')
+    def forbidden(*a,**kw):
+        pytest.fail('draft must not access runtime authority')
     monkeypatch.setattr(console.m.inv,'upsert',forbidden)
     monkeypatch.setattr(console.m.vault,'get_secret',forbidden)
     monkeypatch.setattr(console.m.vault,'list_secrets',forbidden)

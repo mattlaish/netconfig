@@ -61,59 +61,77 @@ AWS_PROVIDERS = {'aws','aws-cpu'}
 AWS_STATES = {'ok','impaired','initializing','insufficient-data','not-applicable'}
 
 def identity(profile):
-    if not isinstance(profile,str): return None
+    if not isinstance(profile,str):
+        return None
     parts=profile.split('@')
-    if len(parts)!=4 or not ALIAS.fullmatch(parts[0]) or not REV.fullmatch(parts[3]): return None
+    if len(parts)!=4 or not ALIAS.fullmatch(parts[0]) or not REV.fullmatch(parts[3]):
+        return None
     alias,provider,resource,revision=parts
-    if provider in AZURE_PROVIDERS and RESOURCE.fullmatch(resource): return tuple(parts)
-    if provider=='m365' and (UUID.fullmatch(resource) or (resource.endswith('/Exchange') and UUID.fullmatch(resource.removesuffix('/Exchange')))): return tuple(parts)
+    if provider in AZURE_PROVIDERS and RESOURCE.fullmatch(resource):
+        return tuple(parts)
+    if provider=='m365' and (UUID.fullmatch(resource) or (resource.endswith('/Exchange') and UUID.fullmatch(resource.removesuffix('/Exchange')))):
+        return tuple(parts)
     if provider in AWS_PROVIDERS:
         r=resource.split('/')
-        if len(r)==3 and AWS_REGION.fullmatch(r[0]) and re.fullmatch(r'[0-9]{12}',r[1],re.ASCII) and re.fullmatch(r'i-(?:[0-9a-f]{8}|[0-9a-f]{17})',r[2],re.ASCII): return tuple(parts)
+        if len(r)==3 and AWS_REGION.fullmatch(r[0]) and re.fullmatch(r'[0-9]{12}',r[1],re.ASCII) and re.fullmatch(r'i-(?:[0-9a-f]{8}|[0-9a-f]{17})',r[2],re.ASCII):
+            return tuple(parts)
     return None
 
 def host_for(ident):
-    if ident[1] in AZURE_PROVIDERS: return 'management.azure.com'
+    if ident[1] in AZURE_PROVIDERS:
+        return 'management.azure.com'
     return {'m365':'graph.microsoft.com','aws':'ec2.'+ident[2].split('/')[0]+'.amazonaws.com','aws-cpu':'monitoring.'+ident[2].split('/')[0]+'.amazonaws.com'}[ident[1]]
 
-def target_for(ident): return ident[1]+'/'+ident[0]
+def target_for(ident):
+    return ident[1]+'/'+ident[0]
 
 def configured(dev, *, strict=False):
     values=[t[len(PREFIX):] for t in re.split(r'[,\s]+',str(dev.get('monitor_ports') or '')) if t.lower().startswith(PREFIX)]
-    if not values: return {}
+    if not values:
+        return {}
     ident=identity(values[0])
     if len(values)!=1 or not ident or dev.get('host')!=host_for(ident):
-        if strict: raise ValueError('Cloud read requires one cloud-read=ALIAS@PROVIDER@RESOURCE@REVISION and its fixed provider hostname.')
+        if strict:
+            raise ValueError('Cloud read requires one cloud-read=ALIAS@PROVIDER@RESOURCE@REVISION and its fixed provider hostname.')
         return {}
     return {(KIND,target_for(ident)):values[0]}
 
 def binding(host,expected):
     ident=identity(expected)
     raw=os.environ.get('NETCONFIG_CLOUD_READ_BINDINGS','')
-    if not ident or host!=host_for(ident) or len(raw)>32768: return None
+    if not ident or host!=host_for(ident) or len(raw)>32768:
+        return None
     try:
         bindings=json.loads(raw,object_pairs_hook=_unique)
-        if not isinstance(bindings,dict) or len(bindings)>64 or any(not identity(v) or identity(v)[0]!=k for k,v in bindings.items()): return None
+        if not isinstance(bindings,dict) or len(bindings)>64 or any(not identity(v) or identity(v)[0]!=k for k,v in bindings.items()):
+            return None
         return ident if bindings.get(ident[0])==expected else None
-    except (ValueError,TypeError,RecursionError): return None
+    except (ValueError,TypeError,RecursionError):
+        return None
 
 def _credential_value(ident, value):
-    if not isinstance(value,str) or len(value)>12000: raise ValueError('Invalid cloud credential')
+    if not isinstance(value,str) or len(value)>12000:
+        raise ValueError('Invalid cloud credential')
     data=json.loads(value,object_pairs_hook=_unique)
     if ident[1] not in AWS_PROVIDERS:
         keys={'client_id','client_secret'} | ({'tenant'} if ident[1] in AZURE_PROVIDERS else set())
-        if not isinstance(data,dict) or set(data)!=keys or not isinstance(data['client_id'],str) or not UUID.fullmatch(data['client_id']) or not isinstance(data['client_secret'],str) or not 1<=len(data['client_secret'])<=4096 or any(ord(c)<33 or ord(c)>126 for c in data['client_secret']): raise ValueError('Invalid Microsoft application credential')
-        if ident[1] in AZURE_PROVIDERS and (not isinstance(data['tenant'],str) or not UUID.fullmatch(data['tenant'])): raise ValueError('Invalid Azure tenant')
+        if not isinstance(data,dict) or set(data)!=keys or not isinstance(data['client_id'],str) or not UUID.fullmatch(data['client_id']) or not isinstance(data['client_secret'],str) or not 1<=len(data['client_secret'])<=4096 or any(ord(c)<33 or ord(c)>126 for c in data['client_secret']):
+            raise ValueError('Invalid Microsoft application credential')
+        if ident[1] in AZURE_PROVIDERS and (not isinstance(data['tenant'],str) or not UUID.fullmatch(data['tenant'])):
+            raise ValueError('Invalid Azure tenant')
         return data
-    if not isinstance(data,dict) or set(data) not in ({'access_key','secret_key','session_token'},{'access_key','secret_key','session_token','expires_at'}) or any(not isinstance(data[k],str) for k in ('access_key','secret_key','session_token')): raise ValueError('AWS temporary credential required')
-    if not re.fullmatch(r'ASIA[A-Z0-9]{16}',data['access_key'],re.ASCII) or not re.fullmatch(r'[A-Za-z0-9/+]{40}',data['secret_key'],re.ASCII) or not re.fullmatch(r'[A-Za-z0-9/+=._-]{1,10000}',data['session_token'],re.ASCII): raise ValueError('Invalid AWS temporary credential')
+    if not isinstance(data,dict) or set(data) not in ({'access_key','secret_key','session_token'},{'access_key','secret_key','session_token','expires_at'}) or any(not isinstance(data[k],str) for k in ('access_key','secret_key','session_token')):
+        raise ValueError('AWS temporary credential required')
+    if not re.fullmatch(r'ASIA[A-Z0-9]{16}',data['access_key'],re.ASCII) or not re.fullmatch(r'[A-Za-z0-9/+]{40}',data['secret_key'],re.ASCII) or not re.fullmatch(r'[A-Za-z0-9/+=._-]{1,10000}',data['session_token'],re.ASCII):
+        raise ValueError('Invalid AWS temporary credential')
     if 'expires_at' in data and (type(data['expires_at']) not in (int,float) or not math.isfinite(data['expires_at']) or data['expires_at']<=time.time()+15):
         raise ValueError('AWS temporary credential expired or too close to expiry')
     return data
 
 def credential(manager,host,expected):
     ident=binding(host,expected)
-    if ident is None or not manager.vault.exists() or not manager.vault_ready(): raise ValueError('Cloud binding or unlocked Vault unavailable')
+    if ident is None or not manager.vault.exists() or not manager.vault_ready():
+        raise ValueError('Cloud binding or unlocked Vault unavailable')
     material,epoch=manager.vault.cloud_monitor_credential('cloud-monitor-'+ident[0],expected)
     _credential_value(ident,material)
     return material,epoch
@@ -121,8 +139,10 @@ def credential(manager,host,expected):
 def context(manager,dev,target,*,epoch=None):
     expected=configured(dev).get((KIND,target))
     if epoch is None:
-        try: _,epoch=credential(manager,dev['host'],expected)
-        except (ValueError,RuntimeError,OSError,KeyError,TypeError,RecursionError): epoch='unavailable'
+        try:
+            _,epoch=credential(manager,dev['host'],expected)
+        except (ValueError,RuntimeError,OSError,KeyError,TypeError,RecursionError):
+            epoch='unavailable'
     return hashlib.sha256(json.dumps([dev['host'],KIND,target,expected,dev.get('created'),dev.get('updated'),dev.get('availability_epoch'),epoch],sort_keys=True).encode()).hexdigest()
 
 def reserve_budget(conn,keys,now):
@@ -357,7 +377,8 @@ def _reserve_ordered_locked(conn, keys, now, job, dev, *, scheduled, enqueue_man
         deadlines=[now+1]
         for key in keys:
             row=conn.execute('SELECT next_ts FROM cloud_read_budget WHERE provider=?',(key,)).fetchone()
-            if row and math.isfinite(row['next_ts']): deadlines.append(row['next_ts'])
+            if row and math.isfinite(row['next_ts']):
+                deadlines.append(row['next_ts'])
         blocked=BudgetExhausted('Cloud budget waiting for an earlier check',max(deadlines),keys)
     else:
         try:
@@ -404,9 +425,11 @@ def reserve(manager,job,*,scheduled=False,enqueue_manual=False):
     from .stop_checks import active
     from .monitor_schedule import jobs_for
     conn=manager.db.conn
-    if getattr(manager.db,'dialect','sqlite')!='sqlite': raise ValueError('Cloud monitoring requires local SQLite')
+    if getattr(manager.db,'dialect','sqlite')!='sqlite':
+        raise ValueError('Cloud monitoring requires local SQLite')
     ident=binding(job.get('host'),job.get('expected'))
-    if not ident or job.get('kind')!=KIND or job.get('target')!=target_for(ident): raise ValueError('Cloud job not admitted')
+    if not ident or job.get('kind')!=KIND or job.get('target')!=target_for(ident):
+        raise ValueError('Cloud job not admitted')
     from contextlib import ExitStack
     with conn.lock, ExitStack() as stack:
         if not manager.vault.exists():
@@ -457,7 +480,8 @@ def reserve(manager,job,*,scheduled=False,enqueue_manual=False):
 
 def budget_keys(ident):
     keys=['azure' if ident[1] in AZURE_PROVIDERS else 'aws' if ident[1] in AWS_PROVIDERS else ident[1]]
-    if ident[1] in AZURE_PROVIDERS or ident[1]=='m365': keys.append('microsoft_identity')
+    if ident[1] in AZURE_PROVIDERS or ident[1]=='m365':
+        keys.append('microsoft_identity')
     return keys
 
 
@@ -467,9 +491,11 @@ class ProviderThrottle(DiagnosticError):
         self.delay=delay
 
 
-def unknown(target, code=''): return {'kind':KIND,'target':target,'status':'unknown','value':None,'detail':code if code in REASONS and code not in DEFERRED_CODES else ''}
+def unknown(target, code=''):
+    return {'kind':KIND,'target':target,'status':'unknown','value':None,'detail':code if code in REASONS and code not in DEFERRED_CODES else ''}
 
-def _json(data): return json.loads(data,object_pairs_hook=_unique)
+def _json(data):
+    return json.loads(data,object_pairs_hook=_unique)
 
 def _request(host,path,headers,content_types,*,body=None):
     conn=http.client.HTTPSConnection(host,443,timeout=3,context=ssl.create_default_context())
@@ -480,16 +506,20 @@ def _request(host,path,headers,content_types,*,body=None):
             raise DiagnosticError('AUTH_FAILED')
         if response.status==429:
             raise ProviderThrottle(retry_after_seconds(response.getheader('Retry-After',''),time.time()))
-        if response.status!=200 or response.getheader('Content-Type','').split(';')[0].strip().lower() not in content_types: raise DiagnosticError('RESPONSE_INVALID')
+        if response.status!=200 or response.getheader('Content-Type','').split(';')[0].strip().lower() not in content_types:
+            raise DiagnosticError('RESPONSE_INVALID')
         data=response.read(MAX_BODY+1)
-        if len(data)>MAX_BODY: raise ValueError('Cloud response exceeds budget')
+        if len(data)>MAX_BODY:
+            raise ValueError('Cloud response exceeds budget')
         return data
     finally:
         conn.close()
 
-def _get(host,path,headers,content_types): return _request(host,path,headers,content_types)
+def _get(host,path,headers,content_types):
+    return _request(host,path,headers,content_types)
 
-def _bearer(host,path,token): return _json(_get(host,path,{'Accept':'application/json','Authorization':'Bearer '+token},{'application/json'}))
+def _bearer(host,path,token):
+    return _json(_get(host,path,{'Accept':'application/json','Authorization':'Bearer '+token},{'application/json'}))
 
 def _microsoft_token(ident,creds):
     tenant=ident[2].split('/')[0] if ident[1]=='m365' else creds['tenant']
@@ -497,35 +527,45 @@ def _microsoft_token(ident,creds):
     body=urlencode({'grant_type':'client_credentials','client_id':creds['client_id'],'client_secret':creds['client_secret'],'scope':scope}).encode('ascii')
     data=_json(_request('login.microsoftonline.com','/'+tenant+'/oauth2/v2.0/token',{'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json'},{'application/json'},body=body))
     token=data['access_token']; expires=data['expires_in']
-    if data['token_type'].lower()!='bearer' or type(expires) is not int or not 60<=expires<=86400 or not isinstance(token,str) or not re.fullmatch(r'[A-Za-z0-9._~-]{1,8192}',token,re.ASCII): raise ValueError('Invalid access token response')
+    if data['token_type'].lower()!='bearer' or type(expires) is not int or not 60<=expires<=86400 or not isinstance(token,str) or not re.fullmatch(r'[A-Za-z0-9._~-]{1,8192}',token,re.ASCII):
+        raise ValueError('Invalid access token response')
     return token
 
 def _azure(ident,token):
     now=time.time()
     name,unit,aggregation,field,state,channel,maximum=AZURE_METRICS[ident[1]]
-    def stamp(t): return datetime.fromtimestamp(t,timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    def stamp(t):
+        return datetime.fromtimestamp(t,timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     path=ident[2]+'/providers/Microsoft.Insights/metrics'
     query=urlencode({'api-version':'2023-10-01','metricnames':name,'metricnamespace':'Microsoft.Compute/virtualMachines','aggregation':aggregation,'interval':'PT1M','timespan':stamp(now-600)+'/'+stamp(now)})
     data=_bearer(host_for(ident),path+'?'+query,token)
     metrics=data['value']
-    if not isinstance(metrics,list) or len(metrics)!=1: raise ValueError('Metric identity ambiguous')
+    if not isinstance(metrics,list) or len(metrics)!=1:
+        raise ValueError('Metric identity ambiguous')
     metric=metrics[0]
-    if metric['id'].lower()!=(path+'/'+name).lower() or metric['name']['value']!=name or metric['unit']!=unit or metric.get('errorCode','Success')!='Success': raise DiagnosticError('IDENTITY_MISMATCH')
+    if metric['id'].lower()!=(path+'/'+name).lower() or metric['name']['value']!=name or metric['unit']!=unit or metric.get('errorCode','Success')!='Success':
+        raise DiagnosticError('IDENTITY_MISMATCH')
     series=metric['timeseries']
-    if not isinstance(series,list) or len(series)!=1 or series[0].get('metadatavalues') or series[0].get('metadataValues'): raise ValueError('Unexpected metric dimensions')
+    if not isinstance(series,list) or len(series)!=1 or series[0].get('metadatavalues') or series[0].get('metadataValues'):
+        raise ValueError('Unexpected metric dimensions')
     points=series[0]['data']
-    if not isinstance(points,list) or not 1<=len(points)<=20: raise ValueError('Unexpected metric points')
+    if not isinstance(points,list) or not 1<=len(points)<=20:
+        raise ValueError('Unexpected metric points')
     seen=set(); valid=[]
     for point in points:
         t=_provider_time(point['timeStamp']); v=point.get(field)
-        if t in seen or not -5<=now-t<=660: raise ValueError('Metric time invalid')
+        if t in seen or not -5<=now-t<=660:
+            raise ValueError('Metric time invalid')
         seen.add(t)
         if v is not None:
-            if type(v) not in (int,float) or not math.isfinite(v) or not 0<=v<=maximum: raise ValueError('Metric value invalid')
+            if type(v) not in (int,float) or not math.isfinite(v) or not 0<=v<=maximum:
+                raise ValueError('Metric value invalid')
             valid.append((t,v))
-    if not valid: raise ValueError('No observed metric measurement')
+    if not valid:
+        raise ValueError('No observed metric measurement')
     t,v=max(valid)
-    if now-t>600: raise DiagnosticError('SAMPLE_STALE')
+    if now-t>600:
+        raise DiagnosticError('SAMPLE_STALE')
     return 'normal',v,state,t
 
 def _azure_health(ident,token):
@@ -546,7 +586,8 @@ def _m365(ident,token):
     name,service_id=('Exchange Online','Exchange') if ident[2].endswith('/Exchange') else ('Microsoft 365 suite','OSDPPlatform')
     path='/v1.0/admin/serviceAnnouncement/healthOverviews/'+quote(name,safe='')
     data=_bearer(host_for(ident),path,token)
-    if data['id']!=service_id or data['service']!=name: raise DiagnosticError('IDENTITY_MISMATCH')
+    if data['id']!=service_id or data['service']!=name:
+        raise DiagnosticError('IDENTITY_MISMATCH')
     state=data['status'].lower()
     return GRAPH_STATES[state],None,state,time.time()
 
@@ -560,52 +601,64 @@ def _aws_xml(host,region,service,params,creds):
     req=AWSRequest(method='GET',url='https://'+host+path,headers={'Host':host,'Accept':'text/xml'})
     SigV4Auth(Credentials(creds['access_key'],creds['secret_key'],creds['session_token']),service,region).add_auth(req)
     body=_get(host,path,dict(req.headers.items()),{'text/xml','application/xml'})
-    if b'<!' in body.upper(): raise ValueError('Unsafe XML')
+    if b'<!' in body.upper():
+        raise ValueError('Unsafe XML')
     return ET.fromstring(body)
 
 def _one_text(node,path):
     matches=node.findall(path)
-    if len(matches)!=1 or list(matches[0]) or matches[0].text is None: raise ValueError('Ambiguous AWS response')
+    if len(matches)!=1 or list(matches[0]) or matches[0].text is None:
+        raise ValueError('Ambiguous AWS response')
     return matches[0].text
 
 def _aws_account(ident,creds):
     region,account,instance=ident[2].split('/')
     sts=_aws_xml('sts.'+region+'.amazonaws.com',region,'sts',{'Action':'GetCallerIdentity','Version':'2011-06-15'},creds)
     n='{https://sts.amazonaws.com/doc/2011-06-15/}'
-    if sts.tag!=n+'GetCallerIdentityResponse' or _one_text(sts,n+'GetCallerIdentityResult/'+n+'Account')!=account: raise DiagnosticError('IDENTITY_MISMATCH')
+    if sts.tag!=n+'GetCallerIdentityResponse' or _one_text(sts,n+'GetCallerIdentityResult/'+n+'Account')!=account:
+        raise DiagnosticError('IDENTITY_MISMATCH')
     return region,instance
 
 def _aws(ident,creds):
     region,instance=_aws_account(ident,creds)
     ec2=_aws_xml(host_for(ident),region,'ec2',{'Action':'DescribeInstanceStatus','Version':'2016-11-15','InstanceId.1':instance,'IncludeAllInstances':'true'},creds)
     n='{http://ec2.amazonaws.com/doc/2016-11-15/}'
-    if ec2.tag!=n+'DescribeInstanceStatusResponse' or ec2.findall(n+'nextToken'): raise ValueError('Unexpected EC2 response')
+    if ec2.tag!=n+'DescribeInstanceStatusResponse' or ec2.findall(n+'nextToken'):
+        raise ValueError('Unexpected EC2 response')
     rows=ec2.findall(n+'instanceStatusSet/'+n+'item')
-    if len(rows)!=1 or _one_text(rows[0],n+'instanceId')!=instance: raise DiagnosticError('IDENTITY_MISMATCH')
+    if len(rows)!=1 or _one_text(rows[0],n+'instanceId')!=instance:
+        raise DiagnosticError('IDENTITY_MISMATCH')
     row=rows[0]; state=_one_text(row,n+'instanceState/'+n+'name')
     a=_one_text(row,n+'instanceStatus/'+n+'status'); b=_one_text(row,n+'systemStatus/'+n+'status')
-    if state in {'stopped','stopping','shutting-down','terminated'}: return 'abnormal',None,'not_running',time.time()
-    if state!='running' or a not in AWS_STATES or b not in AWS_STATES: raise ValueError('Instance state unknown')
-    if 'impaired' in (a,b): return 'abnormal',None,'impaired',time.time()
-    if a==b=='ok': return 'normal',None,'ok',time.time()
+    if state in {'stopped','stopping','shutting-down','terminated'}:
+        return 'abnormal',None,'not_running',time.time()
+    if state!='running' or a not in AWS_STATES or b not in AWS_STATES:
+        raise ValueError('Instance state unknown')
+    if 'impaired' in (a,b):
+        return 'abnormal',None,'impaired',time.time()
+    if a==b=='ok':
+        return 'normal',None,'ok',time.time()
     raise ValueError('Status checks inconclusive')
 
 def _aws_cpu(ident,creds):
     """One fixed instance metric, five-minute completed average; no discovery."""
     region,instance=_aws_account(ident,creds)
     now=time.time(); end=int(now//300)*300; start=end-900
-    def stamp(value): return datetime.fromtimestamp(value,timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    def stamp(value):
+        return datetime.fromtimestamp(value,timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     root=_aws_xml(host_for(ident),region,'monitoring',{
         'Action':'GetMetricStatistics','Version':'2010-08-01','Namespace':'AWS/EC2','MetricName':'CPUUtilization',
         'Dimensions.member.1.Name':'InstanceId','Dimensions.member.1.Value':instance,
         'StartTime':stamp(start),'EndTime':stamp(end),'Period':'300','Statistics.member.1':'Average','Unit':'Percent'},creds)
     n='{http://monitoring.amazonaws.com/doc/2010-08-01/}'
-    if root.tag!=n+'GetMetricStatisticsResponse': raise ValueError('Unexpected CloudWatch response')
+    if root.tag!=n+'GetMetricStatisticsResponse':
+        raise ValueError('Unexpected CloudWatch response')
     result=root.findall(n+'GetMetricStatisticsResult')
     if len(result)!=1 or _one_text(result[0],n+'Label')!='CPUUtilization' or result[0].findall(n+'NextToken'):
         raise ValueError('Unexpected metric identity')
     points=result[0].findall(n+'Datapoints/'+n+'member')
-    if not 1<=len(points)<=3: raise ValueError('Metric sample unavailable')
+    if not 1<=len(points)<=3:
+        raise ValueError('Metric sample unavailable')
     samples={}
     for point in points:
         ts=_provider_time(_one_text(point,n+'Timestamp')); value=float(_one_text(point,n+'Average'))
@@ -613,30 +666,36 @@ def _aws_cpu(ident,creds):
             raise ValueError('Invalid CloudWatch sample')
         samples[ts]=value
     ts=max(samples)
-    if not 300<=now-ts<=600: raise DiagnosticError('SAMPLE_STALE')
+    if not 300<=now-ts<=600:
+        raise DiagnosticError('SAMPLE_STALE')
     return 'normal',samples[ts],'aws_cpu_sample',ts
 
 
 def collect(job):
     ident=binding(job.get('host'),job.get('expected')); target=job.get('target')
-    if not ident or target!=target_for(ident): return unknown(target,'BINDING_UNAVAILABLE')
+    if not ident or target!=target_for(ident):
+        return unknown(target,'BINDING_UNAVAILABLE')
     try:
         raw=os.environ.pop(ENV,'')
-        if len(raw)>16384: raise ValueError('Worker credential too large')
+        if len(raw)>16384:
+            raise ValueError('Worker credential too large')
         try:
             data=_json(raw)
-            if not isinstance(data,dict) or set(data)!={'profile','credential','epoch'} or data['profile']!=job['expected'] or not isinstance(data['epoch'],str) or not re.fullmatch(r'[0-9a-f]{64}',data['epoch'],re.ASCII): raise ValueError('Worker credential mismatch')
+            if not isinstance(data,dict) or set(data)!={'profile','credential','epoch'} or data['profile']!=job['expected'] or not isinstance(data['epoch'],str) or not re.fullmatch(r'[0-9a-f]{64}',data['epoch'],re.ASCII):
+                raise ValueError('Worker credential mismatch')
             material=_credential_value(ident,data['credential'])
         except (ValueError,TypeError,KeyError,RecursionError):
             return unknown(target,'AUTH_FAILED')
-        if ident[1] not in AWS_PROVIDERS: material=_microsoft_token(ident,material)
+        if ident[1] not in AWS_PROVIDERS:
+            material=_microsoft_token(ident,material)
         status,value,state,stamp=(_azure if ident[1] in AZURE_METRICS else {'azure-health':_azure_health,'m365':_m365,'aws':_aws,'aws-cpu':_aws_cpu}[ident[1]])(ident,material)
         detail=json.dumps({'provider':ident[1],'state':state,'sample_ts':stamp,'epoch':data['epoch']},sort_keys=True,separators=(',',':'),allow_nan=False)
         row={'kind':KIND,'target':target,'status':status,'value':value,'detail':detail}
         validate(row,job['expected']);return row
     except ProviderThrottle as exc:
         row=unknown(target,exc.code)
-        if exc.delay is not None: row['retry_after_seconds']=exc.delay
+        if exc.delay is not None:
+            row['retry_after_seconds']=exc.delay
         return row
     except DiagnosticError as exc:
         return unknown(target,exc.code)
@@ -653,31 +712,42 @@ def collect(job):
 
 def validate(row,expected,now=None):
     ident=identity(expected)
-    if not ident or row.get('kind')!=KIND or row.get('target')!=target_for(ident): raise ValueError('Cloud result identity mismatch')
+    if not ident or row.get('kind')!=KIND or row.get('target')!=target_for(ident):
+        raise ValueError('Cloud result identity mismatch')
     status,value,detail=(row.get(k) for k in ('status','value','detail'))
     channel=AZURE_METRICS.get(ident[1],AZURE_METRICS['azure'])[5]
-    if status=='unknown' and value is None and isinstance(detail,str) and (detail=='' or (detail in REASONS and detail not in DEFERRED_CODES)): return {'availability':'unknown',channel:None,'sample_age_seconds':None,'sample_timestamp':None}
+    if status=='unknown' and value is None and isinstance(detail,str) and (detail=='' or (detail in REASONS and detail not in DEFERRED_CODES)):
+        return {'availability':'unknown',channel:None,'sample_age_seconds':None,'sample_timestamp':None}
     try:
         data=_json(detail)
-        if set(data)!={'provider','state','sample_ts','epoch'} or data['provider']!=ident[1] or not re.fullmatch(r'[0-9a-f]{64}',data['epoch'],re.ASCII): raise ValueError
-        if detail!=json.dumps(data,sort_keys=True,separators=(',',':'),allow_nan=False): raise ValueError
+        if set(data)!={'provider','state','sample_ts','epoch'} or data['provider']!=ident[1] or not re.fullmatch(r'[0-9a-f]{64}',data['epoch'],re.ASCII):
+            raise ValueError
+        if detail!=json.dumps(data,sort_keys=True,separators=(',',':'),allow_nan=False):
+            raise ValueError
         stamp=data['sample_ts']; observed=row.get('observed_at',time.time() if now is None else now)
-        if type(stamp) not in (int,float) or not math.isfinite(stamp) or not -5<=observed-stamp<=600: raise ValueError
+        if type(stamp) not in (int,float) or not math.isfinite(stamp) or not -5<=observed-stamp<=600:
+            raise ValueError
         if ident[1] in AZURE_METRICS:
             spec=AZURE_METRICS[ident[1]]
-            if data['state']!=spec[4] or status!='normal' or type(value) not in (int,float) or not math.isfinite(value) or not 0<=value<=spec[6]: raise ValueError
+            if data['state']!=spec[4] or status!='normal' or type(value) not in (int,float) or not math.isfinite(value) or not 0<=value<=spec[6]:
+                raise ValueError
         elif ident[1]=='aws-cpu':
-            if data['state']!='aws_cpu_sample' or status!='normal' or type(value) not in (int,float) or not math.isfinite(value) or not 0<=value<=100 or stamp%300 or observed-stamp<300: raise ValueError
+            if data['state']!='aws_cpu_sample' or status!='normal' or type(value) not in (int,float) or not math.isfinite(value) or not 0<=value<=100 or stamp%300 or observed-stamp<300:
+                raise ValueError
         elif ident[1]=='azure-health':
-            if value is not None or HEALTH_STATES.get(data['state'])!=status or status not in {'normal','abnormal'}: raise ValueError
+            if value is not None or HEALTH_STATES.get(data['state'])!=status or status not in {'normal','abnormal'}:
+                raise ValueError
         else:
             states=GRAPH_STATES if ident[1]=='m365' else {'ok':'normal','impaired':'abnormal','not_running':'abnormal'}
-            if value is not None or states.get(data['state'])!=status or status not in {'normal','abnormal'} or observed-stamp>120: raise ValueError
-    except (ValueError,TypeError,KeyError,AttributeError,RecursionError,OverflowError): raise ValueError('Invalid cloud observation') from None
+            if value is not None or states.get(data['state'])!=status or status not in {'normal','abnormal'} or observed-stamp>120:
+                raise ValueError
+    except (ValueError,TypeError,KeyError,AttributeError,RecursionError,OverflowError):
+        raise ValueError('Invalid cloud observation') from None
     return {'availability':'up' if status=='normal' else 'down',channel:value,'sample_age_seconds':max(0,math.ceil(observed-stamp)),'sample_timestamp':stamp}
 
 def require_current_scope(manager,dev,row,*,now=None):
-    if row['status']=='unknown': return
+    if row['status']=='unknown':
+        return
     from .stop_checks import presentation,sensor_job
     data=_json(row['detail']); expected=configured(dev).get((KIND,row['target']))
     _,epoch=credential(manager,dev['host'],expected)
@@ -700,16 +770,20 @@ def manual(manager,dev):
     from .monitor_schedule import CheckProcess,jobs_for,worker_job
     rows=[]
     for job in jobs_for(dev):
-        if job['kind']!=KIND: continue
+        if job['kind']!=KIND:
+            continue
         process=None
         try:
             material=reserve(manager,job,enqueue_manual=True)
             process=CheckProcess(worker_job(manager,dict(job,hard_deadline=15),"*"),cloud_material=material)
             deadline=time.monotonic()+16
-            while not process.done() and time.monotonic()<deadline: time.sleep(.02)
-            if not process.done() or process.expired: raise TimeoutError('Cloud deadline')
+            while not process.done() and time.monotonic()<deadline:
+                time.sleep(.02)
+            if not process.done() or process.expired:
+                raise TimeoutError('Cloud deadline')
             result=process.result()
-            if len(result)!=1: raise ValueError('Cloud result count')
+            if len(result)!=1:
+                raise ValueError('Cloud result count')
             validate(result[0],job['expected']);rows.extend(result)
         except BudgetExhausted as exc:
             from .monitor_diagnostics import deferred_quota
@@ -721,5 +795,6 @@ def manual(manager,dev):
             from .monitor_diagnostics import exception_code
             rows.append(unknown(job['target'],exception_code(exc)))
         finally:
-            if process is not None and not process.done(): process.stop()
+            if process is not None and not process.done():
+                process.stop()
     return rows

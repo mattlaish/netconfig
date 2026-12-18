@@ -172,13 +172,19 @@ def collect(job):
     finally:
         failed=False
         if cursor is not None:
-            try: cursor.close()
-            except Exception: failed=True
+            try:
+                cursor.close()
+            except Exception:
+                failed=True
         if conn is not None:
-            try: conn.rollback()
-            except Exception: failed=True
-            try: conn.close()
-            except Exception: failed=True
+            try:
+                conn.rollback()
+            except Exception:
+                failed=True
+            try:
+                conn.close()
+            except Exception:
+                failed=True
         if failed:
             result=unknown("WORKER_FAILED")
     return result

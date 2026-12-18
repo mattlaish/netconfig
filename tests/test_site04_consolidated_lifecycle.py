@@ -70,16 +70,21 @@ def test_mapping_return_refuses_unqualified_gap(setup,monkeypatch,fault):
     seq=3
     if fault=='unknown':
         send(s,cfg,samples(j,site.unknown('vlan_fdb',reason='timeout'),t+3,3)); seq=4
-    if fault=='nonadjacent': seq=4
+    if fault=='nonadjacent':
+        seq=4
     if fault in {'missing_anchor','digest'}:
         conn=m.db.conn
         raw=records(m)[0]
-        if fault=='missing_anchor':raw['events'][0].pop('positive_receipt',None)
+        if fault=='missing_anchor':
+            raw['events'][0].pop('positive_receipt',None)
         body=ledger._dump(raw)
-        with conn.transaction():conn.execute(f'UPDATE {ledger.TABLE} SET body=?,digest=?',(body,ledger._digest(body) if fault=='missing_anchor' else '0'*64))
-    if fault=='disabled':monkeypatch.delenv(ledger.FLAG)
+        with conn.transaction():
+            conn.execute(f'UPDATE {ledger.TABLE} SET body=?,digest=?',(body,ledger._digest(body) if fault=='missing_anchor' else '0'*64))
+    if fault=='disabled':
+        monkeypatch.delenv(ledger.FLAG)
     send(s,cfg,samples(j,mapping_positive(monkeypatch,j,'vlan_fdb',changed=fault=='changed',boots=4 if fault=='epoch' else 3),t+4,seq))
-    if fault=='digest':assert ledger.view(m,'branch')['state']=='invalid_receipt'
+    if fault=='digest':
+        assert ledger.view(m,'branch')['state']=='invalid_receipt'
     else:assert not events(m,MAPPING_RETURN)
 
 
@@ -109,11 +114,13 @@ def test_entity_return_requires_exact_reported_slot_identity(setup,monkeypatch,f
     if fault=='unknown':
         emit(s,cfg,j,site.unknown('identity',reason='timeout')[0],3,t+2);seq=4
     rows=fixture_rows()
-    if fault=='other_identity':rows[2]['serial']=b'OTHER'
+    if fault=='other_identity':
+        rows[2]['serial']=b'OTHER'
     if fault=='duplicate':
         copy=dict(rows[2]);copy['position']=8;rows[7]=copy
     report=ent_report(rows,140,110 if fault=='last_change' else 130)
-    if fault=='epoch':report[inv.components.entity.FIELD]['identity']['boots']=99
+    if fault=='epoch':
+        report[inv.components.entity.FIELD]['identity']['boots']=99
     emit(s,cfg,j,report,seq,t+3)
     assert not events(m,ENTITY_RETURN)
 

@@ -107,29 +107,35 @@ def status(raw,p,o,fences):
     # Reuse the existing two-member fenced status parser. Normalize ONLY the
     # independently validated active storage prefix for its stopped-group check.
     root=stop.xml(raw); tree=root.find('crm_mon')
-    if tree is None: raise ValueError('Missing cluster report')
+    if tree is None:
+        raise ValueError('Missing cluster report')
     groups=[g for g in tree.findall('resources/group') if g.get('id')==stop.GROUP]
-    if len(groups)!=1: raise ValueError('Missing storage group')
+    if len(groups)!=1:
+        raise ValueError('Missing storage group')
     rows=groups[0].findall('resource')
     if len(rows)!=len(groups[0]) or [r.get('id') for r in rows]!=list(stop.IDS):
         raise ValueError('Unexpected resource membership')
     active=[]
     for r in rows:
-        if r.get('role')=='Stopped': continue  # fence parser validates stopped row
+        if r.get('role')=='Stopped':
+            continue  # fence parser validates stopped row
         if (r.get('id') not in prefix(p) or r.get('role')!='Started' or r.get('active')!='true'
                 or r.get('nodes_running_on')!='1' or len(r)!=1 or r[0].tag!='node' or r[0].get('name')!=o['node']):
             raise ValueError('Writer resource running or invalid storage placement')
         active.append(r.get('id')); r.remove(r[0]); r.attrib.update(role='Stopped',active='false',nodes_running_on='0')
-    if active!=list(prefix(p)[:len(active)]): raise ValueError('Unexpected group ordering')
+    if active!=list(prefix(p)[:len(active)]):
+        raise ValueError('Unexpected group ordering')
     nodes=[n for n in tree.findall('nodes/node') if n.get('name')==o['node']]
-    if len(nodes)!=1: raise ValueError('Missing owner')
+    if len(nodes)!=1:
+        raise ValueError('Missing owner')
     n=nodes[0]; n.set('resources_running',str(custody.integer(n.get('resources_running'),len(active))-len(active)))
     fence.cluster_status(ET.tostring(root),{'retired_owner':p['retired_owner'],'target':{'owner':o['node']}},offline=True,fence_ids=fences)
     return active
 
 
 def review(fd,p,o,high,*,fresh=True,details=False):
-    if pre.required_profile(fd)!=2: raise ValueError('Strict execution-bound profile v2 required')
+    if pre.required_profile(fd)!=2:
+        raise ValueError('Strict execution-bound profile v2 required')
     raw=pub.read_file(fd,f'transfer-receipt-{high["epoch"]}.json',transfer.LIMIT*2)
     tr=strict_json(raw)
     if (not isinstance(tr,dict) or set(tr)!={'schema','transfer_sha256','bundle'} or type(tr['schema']) is not int or tr['schema']!=1
@@ -140,7 +146,8 @@ def review(fd,p,o,high,*,fresh=True,details=False):
     if committed!=high or successor['owner']!=o['node'] or successor['boot_id']!=o['boot_id']:
         raise ValueError('Review targets a different successor')
     eraw=pub.read_file(fd,'fencing-evidence.bin',16384)
-    if stop.digest(eraw)!=successor['fencing_evidence_sha256']: raise ValueError('Fence evidence digest differs')
+    if stop.digest(eraw)!=successor['fencing_evidence_sha256']:
+        raise ValueError('Fence evidence digest differs')
     e=strict_json(eraw)
     if (not isinstance(e,dict) or set(e)!={'kind','plan','plan_sha256','observations','elapsed_ns','state','cluster_execution',*bmc.FLAGS}
             or pub.canonical(e)!=eraw or any(e[k] is not False for k in bmc.FLAGS)):
@@ -251,7 +258,8 @@ def renew(state,confirm,renewal_pin):
     with operation(state):
         with pub.locked_state(state) as fd:
             p,l,c,o,craw=load(fd,confirm)
-            if Path(state)!=Path(c['state_dir']): raise ValueError('Different enrolled state')
+            if Path(state)!=Path(c['state_dir']):
+                raise ValueError('Different enrolled state')
             high,role,active=inspect(fd,p,l,c,o,craw,confirm)
             start,started,stopping,stopped=names(high)
             expected=base(p,high,confirm)
@@ -271,18 +279,21 @@ def renew(state,confirm,renewal_pin):
             if stop.digest(raw)!=renewal_pin or pub.canonical(proposal)!=raw:
                 raise ValueError('Exact independently approved renewal digest required')
             storage=q.read_owner_storage(o)
-            if receipt.get('storage')!=storage: raise ValueError('Startup storage identity differs')
+            if receipt.get('storage')!=storage:
+                raise ValueError('Startup storage identity differs')
             if inspect(fd,p,l,c,o,craw,confirm)!=(high,role,active) or q.read_owner_storage(o)!=storage:
                 raise ValueError('Held resources changed during renewal')
             _,pin,previous,count,precommit_pin,execution,expected_rows,deadline,mono_deadline=review(fd,p,o,high,details=True)
-            if count>=MAX_RENEWALS: raise ValueError('Renewal journal capacity reached')
+            if count>=MAX_RENEWALS:
+                raise ValueError('Renewal journal capacity reached')
             if q.verify_authority(fd,o,owner=True)!=high:
                 raise ValueError('Custody changed during renewal')
             accepted=time.time_ns(); monotonic=time.monotonic_ns()
             if accepted>deadline or (mono_deadline is not None and monotonic>mono_deadline):
                 raise ValueError('Cannot revive expired held startup')
             new=renewal_samples(proposal,p,high,count+1,pin,previous,precommit_pin,execution,expected_rows,accepted)
-            if min(new[0])<=intent['intent_ns']: raise ValueError('Renewal observations must follow startup intent')
+            if min(new[0])<=intent['intent_ns']:
+                raise ValueError('Renewal observations must follow startup intent')
             name=f'storage-renewal-{high["epoch"]}-{count+1:04d}.json'
             item={'proposal':proposal,'accepted_ns':accepted,'accepted_monotonic_ns':monotonic}
             pub.create(fd,f'storage-renewal-intent-{high["epoch"]}-{count+1:04d}.json',renewal_intent(item))
@@ -298,7 +309,8 @@ def renew(state,confirm,renewal_pin):
 def load(fd,confirm):
     craw=pub.read_file(fd,cluster.PLAN)
     p,l,c,o=parse(pub.read_file(fd,PLAN),confirm,craw,pub.read_file(fd,layout.PLAN),pub.read_file(fd,q.OWNER_PLAN))
-    if p['schema']==2: database_plan(fd,p,l,c,o,craw)
+    if p['schema']==2:
+        database_plan(fd,p,l,c,o,craw)
     return p,l,c,o,craw
 
 
@@ -326,7 +338,8 @@ def intent_value(fd,name,expected):
 def database_plan(fd,p,l,c,o,craw):
     raw=pub.read_file(fd,db.PLAN)
     plan,dl,dc,do=db.parse(raw,p['database_plan_sha256'],pub.read_file(fd,layout.PLAN),craw,pub.read_file(fd,q.OWNER_PLAN))
-    if (dl,dc,do)!=(l,c,o): raise ValueError('Database maintenance identity differs')
+    if (dl,dc,do)!=(l,c,o):
+        raise ValueError('Database maintenance identity differs')
     return plan
 
 
@@ -354,11 +367,13 @@ def offline_lineage(l,c,plan):
                            f'/usr/pgsql-{l["postgres_major"]}/bin/pg_controldata',str(pg)],
                           stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
                           env={'PATH':'/usr/sbin:/usr/bin','LANG':'C','LC_ALL':'C'},timeout=10,check=True)
-    if len(result.stdout)>65536 or result.stderr: raise ValueError('Control data outside budget')
+    if len(result.stdout)>65536 or result.stderr:
+        raise ValueError('Control data outside budget')
     fields={}
     for line in result.stdout.decode('ascii','strict').splitlines():
         k,sep,v=line.partition(':')
-        if not sep or k in fields: raise ValueError('Malformed PostgreSQL control data')
+        if not sep or k in fields:
+            raise ValueError('Malformed PostgreSQL control data')
         fields[k]=v.strip()
     if (fields.get('Database cluster state')!='shut down'
             or fields.get('Database system identifier')!=plan['system_identifier']
@@ -398,13 +413,16 @@ def inspect(fd,p,l,c,o,craw,confirm,*,fresh=True):
     q.local_node(o); high=q.verify_authority(fd,o,owner=True)
     review(fd,p,o,high,fresh=fresh)
     maintenance=p['schema']==2
-    if maintenance: layout.verify_service_files(l,c,p['layout_plan_sha256'],maintenance=True)
+    if maintenance:
+        layout.verify_service_files(l,c,p['layout_plan_sha256'],maintenance=True)
     else: layout.verify_service_files(l,c,p['layout_plan_sha256'])
     stop.stopped_units(q.UNITS if maintenance else (*q.UNITS,c['postgres_unit']))
     role,fences=configuration(stop.run('cibadmin','--query','--scope','configuration'),craw,p,o)
     active=status(q.run('crm_mon','--one-shot','--inactive','--output-as=xml'),p,o,fences)
-    if maintenance and stop.IDS[3] in active: maintenance_database(fd,p,l,c,o,craw,high,confirm)
-    if q.verify_authority(fd,o,owner=True)!=high: raise ValueError('Custody changed during startup')
+    if maintenance and stop.IDS[3] in active:
+        maintenance_database(fd,p,l,c,o,craw,high,confirm)
+    if q.verify_authority(fd,o,owner=True)!=high:
+        raise ValueError('Custody changed during startup')
     return high,role,active
 
 
@@ -423,7 +441,8 @@ def postgres_prestart(state):
     with pub.locked_state(state) as fd:
         pre.protected_publication_state(fd,state)
         confirm=stop.digest(pub.read_file(fd,PLAN)); p,l,c,o,craw=load(fd,confirm)
-        if p['schema']!=2 or Path(state)!=Path(c['state_dir']): raise ValueError('No held PostgreSQL profile')
+        if p['schema']!=2 or Path(state)!=Path(c['state_dir']):
+            raise ValueError('No held PostgreSQL profile')
         high,role,active=inspect(fd,p,l,c,o,craw,confirm)
         start,_,stopping,_=names(high)
         intent_value(fd,start,base(p,high,confirm)|{'state':'storage_start_intent'})
@@ -446,13 +465,16 @@ def postgres_prestart(state):
 def guard(fd,state,marker,*,required=False):
     """Optional OCF interlock on each start/monitor. No BMC secret on owner."""
     if not pub.exists(fd,PLAN):
-        if required: raise ValueError('Required held startup plan missing')
+        if required:
+            raise ValueError('Required held startup plan missing')
         return
     pre.protected_publication_state(fd,state)
     confirm=stop.digest(pub.read_file(fd,PLAN)); p,l,c,o,craw=load(fd,confirm)
-    if Path(state)!=Path(c['state_dir']): raise ValueError('Different enrolled state')
+    if Path(state)!=Path(c['state_dir']):
+        raise ValueError('Different enrolled state')
     high,role,_=inspect(fd,p,l,c,o,craw,confirm)
-    if marker['checkpoint']!=high: raise ValueError('Different OCF custody')
+    if marker['checkpoint']!=high:
+        raise ValueError('Different OCF custody')
     start,_,stopping,_=names(high)
     intent_value(fd,start,base(p,high,confirm)|{'state':'storage_start_intent'})
     if role!='Started' or pub.exists(fd,stopping) or conflicts(fd,high):
@@ -473,7 +495,8 @@ def operation(state):
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BaseException:
             os.close(lock); raise
-    try: yield
+    try:
+        yield
     finally: os.close(lock)
 
 
@@ -486,26 +509,33 @@ def execute(state,confirm,*,reconcile=False,shutdown=False):
     with operation(state):
         with pub.locked_state(state) as fd:
             p,l,c,o,craw=load(fd,confirm)
-            if Path(state)!=Path(c['state_dir']): raise ValueError('Different enrolled state')
-            if shutdown: high,role,active=shutdown_context(fd,p,o,craw)
+            if Path(state)!=Path(c['state_dir']):
+                raise ValueError('Different enrolled state')
+            if shutdown:
+                high,role,active=shutdown_context(fd,p,o,craw)
             else: high,role,active=inspect(fd,p,l,c,o,craw,confirm)
             start,started,stopping,stopped=names(high); b=base(p,high,confirm)
             action='stop' if shutdown else 'start'; journal=stopping if shutdown else start; receipt=stopped if shutdown else started
             expected=b|{'state':f'storage_{action}_intent'}
-            if pub.exists(fd,receipt): raise ValueError('Completed operation; no repeated mutation')
-            if shutdown: intent_value(fd,start,b|{'state':'storage_start_intent'})
+            if pub.exists(fd,receipt):
+                raise ValueError('Completed operation; no repeated mutation')
+            if shutdown:
+                intent_value(fd,start,b|{'state':'storage_start_intent'})
             elif pub.exists(fd,stopping) or conflicts(fd,high):
                 raise ValueError('Conflicting local maintenance journal; no startup')
-            if reconcile: intent=intent_value(fd,journal,expected)
+            if reconcile:
+                intent=intent_value(fd,journal,expected)
             else:
                 if pub.exists(fd,journal) or (not shutdown and (role!='Stopped' or active)):
                     raise ValueError('Unexpected role or unresolved journal')
-                if not shutdown: stop.stopped_local(o,retired_owner=p['retired_owner'])
+                if not shutdown:
+                    stop.stopped_local(o,retired_owner=p['retired_owner'])
                 intent=expected|{'intent_ns':time.time_ns()}; pub.create(fd,journal,intent)
                 current=shutdown_context(fd,p,o,craw) if shutdown else inspect(fd,p,l,c,o,craw,confirm)
                 if current!=(high,role,active):
                     raise ValueError('State changed before cluster request')
-                if not shutdown: stop.stopped_local(o,retired_owner=p['retired_owner'])
+                if not shutdown:
+                    stop.stopped_local(o,retired_owner=p['retired_owner'])
         # No custody lock across scheduler request/settling. Independent CIB
         # administrators must exclude races; OCF checks current intent and epoch.
         if not reconcile and (not shutdown or role=='Started'):
@@ -513,30 +543,38 @@ def execute(state,confirm,*,reconcile=False,shutdown=False):
         target='Stopped' if shutdown else 'Started'; target_rows=[] if shutdown else list(prefix(p))
         for _ in range(12):
             preliminary,fences=configuration(stop.run('cibadmin','--query','--scope','configuration'),craw,p,o)
-            if preliminary!=target: raise ValueError('Unexpected group role after request')
+            if preliminary!=target:
+                raise ValueError('Unexpected group role after request')
             if status(q.run('crm_mon','--one-shot','--inactive','--output-as=xml'),p,o,fences)!=target_rows:
                 time.sleep(2); continue
             with pub.locked_state(state) as fd:
                 if load(fd,confirm)!=(p,l,c,o,craw) or intent_value(fd,journal,expected)!=intent:
                     raise ValueError('Startup plan or journal changed')
                 def observe():
-                    if not shutdown: return inspect(fd,p,l,c,o,craw,confirm)
+                    if not shutdown:
+                        return inspect(fd,p,l,c,o,craw,confirm)
                     h,role,ids=shutdown_context(fd,p,o,craw)
                     return h,role,status(q.run('crm_mon','--one-shot','--inactive','--output-as=xml'),p,o,ids)
                 now,actual,rows=observe()
-                if now!=high or actual!=target: raise ValueError('Unexpected configuration after cluster request')
+                if now!=high or actual!=target:
+                    raise ValueError('Unexpected configuration after cluster request')
                 if rows==target_rows:
-                    if shutdown: stop.stopped_local(o,retired_owner=p['retired_owner']); storage={'stopped':True}
+                    if shutdown:
+                        stop.stopped_local(o,retired_owner=p['retired_owner']); storage={'stopped':True}
                     else: storage=q.read_owner_storage(o)
                     if observe()!=(high,target,target_rows):
                         raise ValueError('Changed cluster state before receipt')
-                    if shutdown: stop.stopped_local(o,retired_owner=p['retired_owner'])
-                    elif q.read_owner_storage(o)!=storage: raise ValueError('Changed storage observation')
-                    if observe()!=(high,target,target_rows): raise ValueError('Changed cluster state after storage observation')
+                    if shutdown:
+                        stop.stopped_local(o,retired_owner=p['retired_owner'])
+                    elif q.read_owner_storage(o)!=storage:
+                        raise ValueError('Changed storage observation')
+                    if observe()!=(high,target,target_rows):
+                        raise ValueError('Changed cluster state after storage observation')
                     result=b|{'state':f'storage_{action}_observed','resources':target_rows,'storage':storage,**FLAGS}
                     if not shutdown:
                         result['writer_hold_sha256']=layout.prepared_hold_sha(p['layout_plan_sha256'])
-                        if p['schema']==2: result['maintenance_application_nologin_observed']=True
+                        if p['schema']==2:
+                            result['maintenance_application_nologin_observed']=True
                     pub.create(fd,receipt,result); return result
             time.sleep(2)
         raise ValueError('Cluster operation incomplete; preserve intent')
@@ -546,23 +584,30 @@ def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--state',required=True); parser.add_argument('--confirm-plan-sha256'); parser.add_argument('--confirm-renewal-sha256')
     a=parser.add_mutually_exclusive_group(required=True)
-    for flag in ('start','reconcile-start','stop','reconcile-stop','verify-postgres-start','renew'): a.add_argument('--'+flag,action='store_true')
+    for flag in ('start','reconcile-start','stop','reconcile-stop','verify-postgres-start','renew'):
+        a.add_argument('--'+flag,action='store_true')
     args=parser.parse_args(argv)
-    def deadline(*_): raise TimeoutError('Storage operation deadline')
+    def deadline(*_):
+        raise TimeoutError('Storage operation deadline')
     signal.signal(signal.SIGALRM,deadline); signal.alarm(180)
     try:
         if args.renew:
-            if args.confirm_plan_sha256 is None or args.confirm_renewal_sha256 is None: raise ValueError('Exact plan and renewal approvals required')
+            if args.confirm_plan_sha256 is None or args.confirm_renewal_sha256 is None:
+                raise ValueError('Exact plan and renewal approvals required')
             print(pub.canonical(renew(args.state,args.confirm_plan_sha256,args.confirm_renewal_sha256)).decode('ascii')); return 0
-        if args.confirm_renewal_sha256 is not None: raise ValueError('Renewal approval only valid for renewal')
+        if args.confirm_renewal_sha256 is not None:
+            raise ValueError('Renewal approval only valid for renewal')
         if args.verify_postgres_start:
-            if args.confirm_plan_sha256 is not None: raise ValueError('Prestart uses exact durable intent')
+            if args.confirm_plan_sha256 is not None:
+                raise ValueError('Prestart uses exact durable intent')
             postgres_prestart(args.state); return 0
-        if args.confirm_plan_sha256 is None: raise ValueError('Exact approval required')
+        if args.confirm_plan_sha256 is None:
+            raise ValueError('Exact approval required')
         print(pub.canonical(execute(args.state,args.confirm_plan_sha256,reconcile=args.reconcile_start or args.reconcile_stop,shutdown=args.stop or args.reconcile_stop)).decode('ascii')); return 0
     except Exception:
         print(pub.canonical({'state':'HOLD','reason':'Storage operation refused or incomplete; preserve journal; no writer admission',**FLAGS}).decode('ascii')); return 2
     finally: signal.alarm(0)
 
 
-if __name__=='__main__': sys.exit(main())
+if __name__=='__main__':
+    sys.exit(main())

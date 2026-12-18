@@ -39,7 +39,8 @@ def paged_wire(monkeypatch, *, n=130, reported=None, mode='ok', inactive=(), eng
         if route.COUNT in oids:
             counts+=1
             value=reported if reported is not None else n
-            if mode=='count' and counts==3:value+=1
+            if mode=='count' and counts==3:
+                value+=1
             return list(zip(oids,[value,ticks if mode!='uptime' or counts!=3 else 10]))
         if identity.ENGINE_ID in oids:
             epochs+=1
@@ -53,10 +54,14 @@ def paged_wire(monkeypatch, *, n=130, reported=None, mode='ok', inactive=(), eng
         nonlocal successors,cursor
         assert oids==['.'+cursor]
         successors+=1
-        if mode=='replay' and successors==33:return [(cursor,1)]
-        if mode=='timeout' and successors==33:raise TimeoutError('fixture')
-        if mode=='null' and successors==33:return [(ROOT+'.'+indexes[32],None)]
-        if successors>len(indexes):return [(f'{route.BASE}.18.0',1)]
+        if mode=='replay' and successors==33:
+            return [(cursor,1)]
+        if mode=='timeout' and successors==33:
+            raise TimeoutError('fixture')
+        if mode=='null' and successors==33:
+            return [(ROOT+'.'+indexes[32],None)]
+        if successors>len(indexes):
+            return [(f'{route.BASE}.18.0',1)]
         cursor=ROOT+'.'+indexes[successors-1]
         return [(cursor,2 if successors in inactive else 1)]
     monkeypatch.setattr(snmp,'get_oids',get)
@@ -82,9 +87,12 @@ def test_r3_paged_exact_count_still_partial(monkeypatch):
     assert r['status']=='observed' and len(r['evidence']['rows'])==129
     assert r['detail'] and quality.decode(r['detail'])['tables']['route_rows']=='partial_columns'
     r['detail']=''
-    with pytest.raises(ValueError):site.validate_result(j,[r])
-    with pytest.raises(ValueError):projection.validate_archived(r)
-    with pytest.raises(ValueError):route.archived_scope([r])
+    with pytest.raises(ValueError):
+        site.validate_result(j,[r])
+    with pytest.raises(ValueError):
+        projection.validate_archived(r)
+    with pytest.raises(ValueError):
+        route.archived_scope([r])
 
 
 def test_r3_paged_hard_cap(monkeypatch):
@@ -103,23 +111,36 @@ def test_r3_paged_second_page_failure_discards_whole_receipt(monkeypatch,mode):
 def test_r3_paged_receipt_tamper_refused(monkeypatch,change):
     paged_wire(monkeypatch);j=paged_job();r=site.collect(j)[0];assert r['status']=='observed'
     e=r['evidence'];p=e[route.LARGE_PAGES_FIELD];pages=p['pages']
-    if change=='unassigned':j.pop(route.LARGE_PAGES_FLAG)
-    elif change=='missing':e.pop(route.LARGE_PAGES_FIELD)
-    elif change=='reorder':pages[0],pages[1]=pages[1],pages[0]
-    elif change=='skip':pages[1]['scanned'].pop()
-    elif change=='count':e.update(count_before=129,count_after=129)
-    elif change=='identity':p['identity']['boots']=0
-    elif change=='boundary':pages[-1]['boundary']=ROOT+'.'+V4
-    elif change=='uptime':pages[1]['uptime_before']=0
-    elif change=='status':pages[1]['scanned'][0][1]=2
-    elif change=='short':pages.pop()
-    elif change=='extra':pages.append(copy.deepcopy(pages[-1]))
-    with pytest.raises(ValueError):site.validate_result(j,[r])
+    if change=='unassigned':
+        j.pop(route.LARGE_PAGES_FLAG)
+    elif change=='missing':
+        e.pop(route.LARGE_PAGES_FIELD)
+    elif change=='reorder':
+        pages[0],pages[1]=pages[1],pages[0]
+    elif change=='skip':
+        pages[1]['scanned'].pop()
+    elif change=='count':
+        e.update(count_before=129,count_after=129)
+    elif change=='identity':
+        p['identity']['boots']=0
+    elif change=='boundary':
+        pages[-1]['boundary']=ROOT+'.'+V4
+    elif change=='uptime':
+        pages[1]['uptime_before']=0
+    elif change=='status':
+        pages[1]['scanned'][0][1]=2
+    elif change=='short':
+        pages.pop()
+    elif change=='extra':
+        pages.append(copy.deepcopy(pages[-1]))
+    with pytest.raises(ValueError):
+        site.validate_result(j,[r])
 
 
 def test_r3_paged_negotiation_and_controller_projection(setup,monkeypatch):
     m,s,cfg=setup
-    for flag in (route.LARGE_SAMPLE_ENV,route.LARGE_PAGES_ENV,'NETCONFIG_SITE04_POSITIVE_ROUTE_RESOURCES',inventory.FLAG):monkeypatch.setenv(flag,'1')
+    for flag in (route.LARGE_SAMPLE_ENV,route.LARGE_PAGES_ENV,'NETCONFIG_SITE04_POSITIVE_ROUTE_RESOURCES',inventory.FLAG):
+        monkeypatch.setenv(flag,'1')
     m.vault.set_secret('branch-snmp',snmp_user='u',snmp_auth_proto='sha256',snmp_auth_pass='fixture-auth',snmp_route_contexts=scopes());m.inv.upsert(name='sw',snmp_version='v3')
     args=dict(allow_routes=True,allow_positive_routes=True,allow_route_large_sample=True)
     assert not any(j['target']=='routes' for j in s.assignment(cfg['site'],cfg['token'],cfg['instance'],**args)['jobs'])
@@ -147,7 +168,8 @@ def test_r3_paged_small_tables_unchanged(monkeypatch):
 def test_r4_ap_index(suffix,valid):
     p=load_profile_file(PROFILE);rows=normalize(p,[dict(oid=f'{AP}.7.{suffix}',value='17',ts=20)])
     assert bool(rows)==valid
-    if rows:assert rows[0]['resource']==f'ap-{suffix}' and rows[0]['status']=='UNKNOWN'
+    if rows:
+        assert rows[0]['resource']==f'ap-{suffix}' and rows[0]['status']=='UNKNOWN'
 
 
 def test_r4_ap_profile_family_and_measurements():
@@ -202,10 +224,14 @@ def test_r5_unscoped_neighbor_hints_cannot_authorize_invalid_scope(monkeypatch,c
     from test_site04_disappearance import spec,invalid
     j=spec('ip_neighbors'); r=invalid(monkeypatch,j); assert r[0][identity.FIELD]['scopes']
     d=quality.decode(r[0]['detail']); index=r[0][identity.FIELD]['scopes'][0]
-    if change=='truncated': d['resources_truncated']=True
-    if change=='contradictory': d['resources']=sorted(d['resources']+[['ip_net_to_physical',index,'missing_join']])
-    if change=='missing_table': d['tables'].pop('ip_net_to_media')
+    if change=='truncated':
+        d['resources_truncated']=True
+    if change=='contradictory':
+        d['resources']=sorted(d['resources']+[['ip_net_to_physical',index,'missing_join']])
+    if change=='missing_table':
+        d['tables'].pop('ip_net_to_media')
     r[0]['detail']=quality.encode_resources(d['reason'],d['tables'],d['resources'],d['resources_truncated'])
     assert identity.scopes(j,{},r[0])==[]  # no wire I/O from unqualified hints
     assert identity.archived('ip_neighbors',r[0]) is None
-    with pytest.raises(ValueError):site.validate_result(j,r)
+    with pytest.raises(ValueError):
+        site.validate_result(j,r)

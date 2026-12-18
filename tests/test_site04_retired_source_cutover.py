@@ -190,10 +190,14 @@ def test_pending_cutover_epoch_refuses_db_bootstrap_before_connection(tmp_path,m
 def test_custody_epoch_and_backend_required_before_bootstrap(tmp_path,monkeypatch,mutation):
     home=home_fixture(tmp_path); install_probe(monkeypatch,Driver(Raw())); switch(home)
     saved=json.loads((home/'settings.json').read_text()); driver=Driver()
-    if mutation=='missing': fence.marker_path(home).unlink()
-    elif mutation=='different': fence.marker_path(home).write_text('ready:'+'f'*64+'\n')
-    elif mutation=='sqlite': saved['core_db_backend']='sqlite'
-    elif mutation=='malformed': saved[pg.RETIRED_SOURCE_FENCE]=None
+    if mutation=='missing':
+        fence.marker_path(home).unlink()
+    elif mutation=='different':
+        fence.marker_path(home).write_text('ready:'+'f'*64+'\n')
+    elif mutation=='sqlite':
+        saved['core_db_backend']='sqlite'
+    elif mutation=='malformed':
+        saved[pg.RETIRED_SOURCE_FENCE]=None
     if mutation=='no_home':
         report=pg.preflight_core_postgres(saved,password='fixture-password',driver=driver)
         assert not report['ok'] and 'ready local recovery epoch' in report['error']
@@ -321,7 +325,8 @@ def test_dedicated_transaction_refuses_before_callback_if_fence_changed():
     raw=Raw(dict(ROW,source_open=True)); db=bare_db(Driver(raw),observed())
     db._transaction_retry_attempts=3; db._transaction_budget=threading.BoundedSemaphore(1)
     db._transaction_acquire_timeout=.1
-    def callback(conn): pytest.fail('application transaction entered without custody')
+    def callback(conn):
+        pytest.fail('application transaction entered without custody')
     with pytest.raises(RuntimeError,match='source not closed'):
         db.run_retryable_transaction(callback)
     assert raw.closed and db._transaction_budget.acquire(blocking=False)

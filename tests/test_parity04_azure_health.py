@@ -31,7 +31,8 @@ def payload(state="Available",stamp=None):
 def http(monkeypatch,body,status=200,ct="application/json"):
     calls=[]
     class Response:
-        def getheader(self,k,default):return ct
+        def getheader(self,k,default):
+            return ct
         def read(self,n):
             calls.append(("read",n))
             return body if isinstance(body,bytes) else json.dumps(body).encode()
@@ -40,9 +41,12 @@ def http(monkeypatch,body,status=200,ct="application/json"):
         def __init__(self,host,port,timeout,context):
             assert context.check_hostname and context.verify_mode==2
             calls.append((host,port,timeout))
-        def request(self,method,path,headers):calls.append((method,path,headers))
-        def getresponse(self):return Response()
-        def close(self):calls.append("close")
+        def request(self,method,path,headers):
+            calls.append((method,path,headers))
+        def getresponse(self):
+            return Response()
+        def close(self):
+            calls.append("close")
     monkeypatch.setattr(az.http.client,"HTTPSConnection",Conn)
     return calls
 
@@ -59,17 +63,28 @@ def test_real_contract_fields(monkeypatch,state,status):
 @pytest.mark.parametrize("case",["unknown","stale","future","wrong-id","duplicate","oversize","redirect","unauthorized","throttle","content-type","missing-time"])
 def test_fail_closed(monkeypatch,case):
     bind(monkeypatch);body=payload();status=200;ct="application/json"
-    if case=="unknown":body=payload("Unknown")
-    if case=="stale":body=payload(stamp=time.time()-601)
-    if case=="future":body=payload(stamp=time.time()+60)
-    if case=="wrong-id":body["id"]="/other"
-    if case=="duplicate":body=b'{"id":"one","id":"two"}'
-    if case=="oversize":body=b"x"*(az.MAX_BODY+1)
-    if case=="redirect":status=302
-    if case=="unauthorized":status=401
-    if case=="throttle":status=429
-    if case=="content-type":ct="text/html"
-    if case=="missing-time":del body["properties"]["reportedTime"]
+    if case=="unknown":
+        body=payload("Unknown")
+    if case=="stale":
+        body=payload(stamp=time.time()-601)
+    if case=="future":
+        body=payload(stamp=time.time()+60)
+    if case=="wrong-id":
+        body["id"]="/other"
+    if case=="duplicate":
+        body=b'{"id":"one","id":"two"}'
+    if case=="oversize":
+        body=b"x"*(az.MAX_BODY+1)
+    if case=="redirect":
+        status=302
+    if case=="unauthorized":
+        status=401
+    if case=="throttle":
+        status=429
+    if case=="content-type":
+        ct="text/html"
+    if case=="missing-time":
+        del body["properties"]["reportedTime"]
     http(monkeypatch,body,status,ct)
     assert _classified_unknown(az.collect(job()),az.unknown(TARGET))
 
@@ -79,7 +94,8 @@ def test_exact_binding_and_worker_isolation(monkeypatch):
     assert monitor.saved_check_targets(dev)=={(az.KIND,TARGET):PROFILE}
     jobs=monitor_schedule.jobs_for(dev)
     assert len(jobs)==1 and not monitor_schedule.jobs_for(dev,central=False)
-    with pytest.raises(ValueError):monitor_worker.collect(dict(job(),_r8_collector_site="lab"))
+    with pytest.raises(ValueError):
+        monitor_worker.collect(dict(job(),_r8_collector_site="lab"))
     calls=http(monkeypatch,payload())
     assert _classified_unknown(az.collect(dict(job(),host="other.example.test")),az.unknown(TARGET))
     assert not calls
@@ -89,7 +105,8 @@ def test_exact_binding_and_worker_isolation(monkeypatch):
     env=dict(os.environ);az.isolate_worker_env(env,{"kind":"ping"})
     assert not any(k.startswith("NETCONFIG_AZURE_HEALTH_TOKEN_") for k in env)
     for bad in [PROFILE.replace("lab-vm","../lab-vm"),PROFILE+"@extra",PROFILE+" azure-health="+PROFILE]:
-        with pytest.raises(ValueError):az.configured(dict(dev,monitor_ports="azure-health="+bad),strict=True)
+        with pytest.raises(ValueError):
+            az.configured(dict(dev,monitor_ports="azure-health="+bad),strict=True)
 
 def setup(m,monkeypatch):
     bind(monkeypatch)
@@ -136,7 +153,8 @@ def test_recovery_provider_boundary_and_time(console,monkeypatch):
     a=policy.capture(m,jobs,set(),b,now=t+14,monotonic=112)
     b=policy.capture(m,jobs,set(),a,now=t+24,monotonic=122)
     assert (item["id"],"STOP_RECOVERY_WAIT") in b[2]
-    with pytest.raises(ValueError):record(m,t=t+25,stamp=t+12)
+    with pytest.raises(ValueError):
+        record(m,t=t+25,stamp=t+12)
     record(m,t=t+26,stamp=t+25)
     assert svc.current(m,DEVICE,KIND,TARGET)["state"]=="up"
 

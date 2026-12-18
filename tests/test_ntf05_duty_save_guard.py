@@ -27,7 +27,8 @@ def submit(console,sid,form):
 
 
 def forbid_transport(monkeypatch):
-    def forbidden(*a,**kw):pytest.fail('Transport or secret access not allowed')
+    def forbidden(*a,**kw):
+        pytest.fail('Transport or secret access not allowed')
     monkeypatch.setattr(mailer,'send_mail',forbidden)
     monkeypatch.setattr(mailer,'resolve_auth',forbidden)
 
@@ -50,17 +51,24 @@ def test_exact_manual_save(console,monkeypatch):
 @pytest.mark.parametrize('kind',['planning','restore','seed','allowlist','delegation','backend','stored_policy','tampered_body','pending_exchange','expired','workspace'])
 def test_after_handoff_drift_refused(console,monkeypatch,kind):
     m,sid,p,form=handoff(console,monkeypatch); forbid_transport(monkeypatch)
-    def change(action,**kw):return p.change('tester',p.snapshot('tester')['revision'],action,**kw)
-    if kind=='planning':change('holiday-set',day=D,label='Changed')
+    def change(action,**kw):
+        return p.change('tester',p.snapshot('tester')['revision'],action,**kw)
+    if kind=='planning':
+        change('holiday-set',day=D,label='Changed')
     elif kind=='restore':
         prev=p.snapshot('tester')['revision'];change('holiday-set',day=D,label='Changed');change('restore',from_revision=prev)
-    elif kind=='seed':configure(m,monkeypatch,max_repeats=2)
-    elif kind=='allowlist':m.settings['smtp_to']+=',c@example.test'
-    elif kind=='delegation':monkeypatch.delenv(policy.WEB_ENV)
-    elif kind=='backend':m.settings['core_db_backend']='postgres'
+    elif kind=='seed':
+        configure(m,monkeypatch,max_repeats=2)
+    elif kind=='allowlist':
+        m.settings['smtp_to']+=',c@example.test'
+    elif kind=='delegation':
+        monkeypatch.delenv(policy.WEB_ENV)
+    elif kind=='backend':
+        m.settings['core_db_backend']='postgres'
     elif kind=='stored_policy':
         raw=policy.canonical(dict(json.loads(form['policy']),max_repeats=2));body,stamp,_=policy.review(m,raw);policy.save(m,body,stamp,'tester')
-    elif kind=='tampered_body':form['policy']=policy.canonical(dict(json.loads(form['policy']),max_repeats=2))
+    elif kind=='tampered_body':
+        form['policy']=policy.canonical(dict(json.loads(form['policy']),max_repeats=2))
     elif kind=='pending_exchange':
         s=p.snapshot('tester')['state'];team=next(iter(s['teams']));person=next(iter(s['people']))
         change('person-add',team=team,label='Second');other=next(k for k in p.snapshot('tester')['state']['people'] if k!=person)
@@ -104,7 +112,8 @@ def test_writer_lock_covers_validation_and_existing_save(console,monkeypatch):
 def test_audit_failure_rolls_back_and_consumes_review(console,monkeypatch):
     m,sid,p,form=handoff(console,monkeypatch);forbid_transport(monkeypatch)
     old=p.snapshot('tester');queue=m.db.list_notifications();audit=m.db.recent_audit()
-    def fail(*args):raise RuntimeError('synthetic audit failure')
+    def fail(*args):
+        raise RuntimeError('synthetic audit failure')
     monkeypatch.setattr(m.db,'audit',fail)
     assert submit(console,sid,form)[0]==400
     assert not rows(m) and p.snapshot('tester')==old and m.db.recent_audit()==audit and m.db.list_notifications()==queue

@@ -41,7 +41,8 @@ def wire(monkeypatch, n=600, *, start_ticks=100, engine=b'engine-fixture', boots
         return [(oid,{7:1,8:4,9:2,17:1}[int(oid.lstrip('.').split('.')[len(route.BASE.split('.'))])]) for oid in ids]
     def nxt(host,params,ids,e,*a):
         calls.append(ids[0].lstrip('.'))
-        if fail:raise TimeoutError('fixture')
+        if fail:
+            raise TimeoutError('fixture')
         i=bisect.bisect_right(oids,tuple(map(int,calls[-1].split('.'))))
         return [(ROOT+'.'+indexes[i],1)] if i<len(indexes) else [(route.BASE+'.18.0',1)]
     monkeypatch.setattr(snmp,'get_oids',get)
@@ -67,7 +68,8 @@ def drain(spool, service, cfg):
         refs=spool.route_confirmation_requests()
         reply=service.ingest(cfg['site'],cfg['token'],cfg['instance'],dict(generation=cfg['generation'],samples=samples,route_confirmations=refs))
         ack=reply['ack']
-        if samples:assert ack==samples[-1]['seq']
+        if samples:
+            assert ack==samples[-1]['seq']
         spool.acknowledge(ack,requested=refs,confirmed=reply.get('route_confirmations',[]))
 
 
@@ -82,7 +84,8 @@ def assigned(setup,monkeypatch,spool):
     m,s,cfg=setup;cfg['instance']=spool.instance
     m.vault.set_secret('branch-snmp',snmp_user='u',snmp_auth_proto='sha256',snmp_auth_pass='fixture-auth',snmp_route_contexts=scopes())
     m.inv.upsert(name='sw',snmp_version='v3')
-    for flag in (route.LARGE_SAMPLE_ENV,route.LARGE_PAGES_ENV,route.RESUME_ENV,'NETCONFIG_SITE04_POSITIVE_ROUTE_RESOURCES',inv.FLAG):monkeypatch.setenv(flag,'1')
+    for flag in (route.LARGE_SAMPLE_ENV,route.LARGE_PAGES_ENV,route.RESUME_ENV,'NETCONFIG_SITE04_POSITIVE_ROUTE_RESOURCES',inv.FLAG):
+        monkeypatch.setenv(flag,'1')
     args=dict(allow_routes=True,allow_positive_routes=True,allow_route_large_sample=True,allow_route_large_pages=True)
     assert not any(j['target']=='routes' for j in s.assignment(cfg['site'],cfg['token'],cfg['instance'],**args)['jobs'])
     jobs=s.assignment(cfg['site'],cfg['token'],cfg['instance'],allow_route_resume_pages=True,**args)['jobs']
@@ -128,7 +131,8 @@ def test_three_windows_restart_spool_controller_and_durable_read(setup,monkeypat
         while True:
             assert result['scopes'][0]['traversal_evidence']==traversal
             rows.extend(r['index'] for scope in result['scopes'] for r in scope['resources'])
-            if not result['next_cursor']:break
+            if not result['next_cursor']:
+                break
             result=inv.view(m,'branch',cursor=result['next_cursor'])
         assert sorted(rows)==sorted(all_indexes)
         assert not history.graph(m,'branch',time.time())['routes']
@@ -141,10 +145,14 @@ def test_three_windows_restart_spool_controller_and_durable_read(setup,monkeypat
 def test_resume_fences_and_reset(monkeypatch,change):
     all_indexes,_=wire(monkeypatch,n=300);first=collect(job());cursor=route.next_resume_cursor(first)
     settings=dict(n=300,start_ticks=10000)
-    if change=='count':settings['n']=301
-    if change=='engine':settings['engine']=b'other-engine'
-    if change=='boot':settings['boots']=2
-    if change=='uptime':settings['start_ticks']=1
+    if change=='count':
+        settings['n']=301
+    if change=='engine':
+        settings['engine']=b'other-engine'
+    if change=='boot':
+        settings['boots']=2
+    if change=='uptime':
+        settings['start_ticks']=1
     _,calls=wire(monkeypatch,**settings);second=collect(job(route_resume_cursor=cursor))
     report=second[0]['evidence'][route.LARGE_PAGES_FIELD]
     if change=='same':
@@ -158,28 +166,43 @@ def test_resume_fences_and_reset(monkeypatch,change):
 def test_resumed_receipt_refusals(monkeypatch,change):
     wire(monkeypatch,n=300);j=job();first=collect(j);cursor=route.next_resume_cursor(first)
     wire(monkeypatch,n=300,start_ticks=10000);rows=collect(dict(j,route_resume_cursor=cursor));e=rows[0]['evidence'];p=e[route.LARGE_PAGES_FIELD]
-    if change=='unassigned':j.pop(route.RESUME_FLAG)
-    if change=='malformed':p['start_index']='1.2.3'
-    if change=='nonadvancing':p['start_index']=p['pages'][0]['scanned'][0][0]
-    if change=='small':e.update(count_before=256,count_after=256)
-    if change=='extra':p['cursor']='unexpected'
-    with pytest.raises(ValueError):site.validate_result(j,rows)
+    if change=='unassigned':
+        j.pop(route.RESUME_FLAG)
+    if change=='malformed':
+        p['start_index']='1.2.3'
+    if change=='nonadvancing':
+        p['start_index']=p['pages'][0]['scanned'][0][0]
+    if change=='small':
+        e.update(count_before=256,count_after=256)
+    if change=='extra':
+        p['cursor']='unexpected'
+    with pytest.raises(ValueError):
+        site.validate_result(j,rows)
 
 
 @pytest.mark.parametrize('change',['unnegotiated','no_pages','bad_index','bad_count','bad_identity','bad_uptime','extra','server_cursor'])
 def test_local_cursor_validation(monkeypatch,change):
     wire(monkeypatch,n=300);j=job();cursor=route.next_resume_cursor(collect(j));j[route.RESUME_CURSOR]=cursor
-    if change=='unnegotiated':j.pop(route.RESUME_FLAG)
-    if change=='no_pages':j.pop(route.LARGE_PAGES_FLAG)
-    if change=='bad_index':cursor['index']='not-an-index'
-    if change=='bad_count':cursor['count']=256
-    if change=='bad_identity':cursor['identity']['boots']=False
-    if change=='bad_uptime':cursor['uptime_after']=-1
-    if change=='extra':cursor['credential']='no'
+    if change=='unnegotiated':
+        j.pop(route.RESUME_FLAG)
+    if change=='no_pages':
+        j.pop(route.LARGE_PAGES_FLAG)
+    if change=='bad_index':
+        cursor['index']='not-an-index'
+    if change=='bad_count':
+        cursor['count']=256
+    if change=='bad_identity':
+        cursor['identity']['boots']=False
+    if change=='bad_uptime':
+        cursor['uptime_after']=-1
+    if change=='extra':
+        cursor['credential']='no'
     if change=='server_cursor':
-        with pytest.raises(ValueError):agent._validate_assignment_jobs([j])
+        with pytest.raises(ValueError):
+            agent._validate_assignment_jobs([j])
     else:
-        with pytest.raises(ValueError):site.validate_job(j)
+        with pytest.raises(ValueError):
+            site.validate_job(j)
 
 
 def test_spool_capacity_and_atomic_failure_do_not_advance(monkeypatch,tmp_path):
@@ -194,7 +217,8 @@ def test_spool_capacity_and_atomic_failure_do_not_advance(monkeypatch,tmp_path):
         monkeypatch.setattr(agent,'MAX_ROWS',10000)
         spool.conn.execute("CREATE TRIGGER reject_progress BEFORE INSERT ON state WHEN NEW.key LIKE 'route-pending:%' BEGIN SELECT RAISE(ABORT,'fixture'); END")
         spool.conn.commit()
-        with pytest.raises(sqlite3.IntegrityError):spool.append_snapshot(j['key'],second,time.time(),resume=True)
+        with pytest.raises(sqlite3.IntegrityError):
+            spool.append_snapshot(j['key'],second,time.time(),resume=True)
         assert spool.pending()==n and spool.route_cursor(j['key'])==cursor
         spool.conn.execute('DROP TRIGGER reject_progress');spool.conn.commit()
         wire(monkeypatch,n=600,start_ticks=10000,fail=True)
@@ -222,12 +246,17 @@ def test_agent_loads_local_progress_after_restart(monkeypatch,tmp_path):
     spool=agent.Spool(p,'g');spool.append_snapshot(j['key'],rows,time.time(),resume=True);confirm_fixture(spool);cursor=spool.route_cursor(j['key']);spool.close()
     spool=agent.Spool(p,'g');works=[];now=[0.0]
     class Worker:
-        def __init__(self,assigned):works.append(assigned);self.assigned=assigned
-        def done(self):return True
-        def result(self):return site.collect(self.assigned)
-        def stop(self):pass
+        def __init__(self,assigned):
+            works.append(assigned);self.assigned=assigned
+        def done(self):
+            return True
+        def result(self):
+            return site.collect(self.assigned)
+        def stop(self):
+            pass
     def transport(cfg,method,payload=None):
-        if method=='GET':return dict(generation='g',jobs=[j],last_seq=0,lease_seconds=120,interval=60,route_resume_confirmation=1)
+        if method=='GET':
+            return dict(generation='g',jobs=[j],last_seq=0,lease_seconds=120,interval=60,route_resume_confirmation=1)
         return {'ack':max((p['seq'] for p in payload['samples']),default=0)}
     wire(monkeypatch,n=300,start_ticks=10000)
     a=agent.Agent(dict(generation='g'),spool,clock=lambda:now[0],transport=transport,process_factory=Worker)

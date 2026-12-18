@@ -79,7 +79,8 @@ def test_get_does_not_write_policy_or_measurements(console, monkeypatch):
     def snapshot():
         return {t:[tuple(r) for r in m.db.conn.execute('SELECT * FROM '+t).fetchall()] for t in tables}
     before = snapshot()
-    def refuse(*a,**kw): pytest.fail('GET must not collect or change policy')
+    def refuse(*a,**kw):
+        pytest.fail('GET must not collect or change policy')
     monkeypatch.setattr(m.channels,'save_policy',refuse)
     monkeypatch.setattr('netconfig.manager._snmp.poll_interfaces',refuse)
     assert 'Selected: 0; Collect only: 2.' in review(console)

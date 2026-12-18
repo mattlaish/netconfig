@@ -15,9 +15,12 @@ def report(s, cfg, **kw):
 def test_dispatch_reason(setup, case, reason):
     m,s,cfg=setup
     kw={}
-    if case=='locked': m._vault_unlocked=False
-    elif case=='missing': m.inv.upsert(name='sw',snmp_ref='missing-reference-fixture')
-    elif case=='disabled': m.settings['optional_site_snmp']=False
+    if case=='locked':
+        m._vault_unlocked=False
+    elif case=='missing':
+        m.inv.upsert(name='sw',snmp_ref='missing-reference-fixture')
+    elif case=='disabled':
+        m.settings['optional_site_snmp']=False
     else: kw['allow_snmp']=False
     response=report(s,cfg,**kw)
     assert not any(j['kind']=='snmp' for j in response['jobs'])
@@ -44,8 +47,10 @@ def test_interface_history_exact_resource_reason(setup,monkeypatch,gap,expected)
     assert send(s,cfg,samples(j,good,t+1,2))=={'ack':2}
     before=saved(m)
     rows={'1':if_values('1',count=300),'2':if_values('2',count=300)}
-    if gap=='orphan': rows['2']={snmp.IF['name']:b'orphan'}
-    elif gap=='missing_counter': del rows['2'][snmp.IF['in_octets']]
+    if gap=='orphan':
+        rows['2']={snmp.IF['name']:b'orphan'}
+    elif gap=='missing_counter':
+        del rows['2'][snmp.IF['in_octets']]
     else: del rows['2']
     partial=poll(monkeypatch,j,rows)
     assert send(s,cfg,samples(j,partial,t+3,3))=={'ack':3}
@@ -95,7 +100,7 @@ def test_route_budget_diagnostic_uses_existing_drop_decision(setup,monkeypatch):
     m,s,cfg=setup
     # Synthetic job list tests the existing combined budget without creating 500 devices.
     n=len(report(s,cfg)['jobs'])
-    monkeypatch.setattr(site_collectors,'jobs_for',lambda d:[{'kind':'port','key':str(i),'target':'tcp/1'} for i in range(500-n)])
+    monkeypatch.setattr(site_collectors,'jobs_for',lambda d,central=True:[{'kind':'port','key':str(i),'target':'tcp/1'} for i in range(500-n)])
     response=report(s,cfg,allow_routes=True)
     assert len(response['jobs'])==500
     assert not any(j['target']=='routes' for j in response['jobs'])

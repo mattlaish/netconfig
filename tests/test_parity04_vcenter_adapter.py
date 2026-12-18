@@ -32,7 +32,8 @@ def vm(state="POWERED_ON"):
 def mock_http(monkeypatch,payload,*,status=200,ct="application/json",error=False):
     calls=[]
     class Response:
-        def getheader(self,k,default):return ct
+        def getheader(self,k,default):
+            return ct
         def read(self,n):
             calls.append(("read",n))
             return payload if isinstance(payload,bytes) else json.dumps(payload).encode()
@@ -43,9 +44,12 @@ def mock_http(monkeypatch,payload,*,status=200,ct="application/json",error=False
             calls.append((host,port,timeout))
         def request(self,method,path,headers):
             calls.append((method,path,headers))
-            if error:raise OSError("fixture-private")
-        def getresponse(self):return Response()
-        def close(self):calls.append("close")
+            if error:
+                raise OSError("fixture-private")
+        def getresponse(self):
+            return Response()
+        def close(self):
+            calls.append("close")
     monkeypatch.setattr(vc.http.client,"HTTPSConnection",Conn)
     return calls
 
@@ -83,9 +87,11 @@ def test_binding_and_configuration(monkeypatch):
     dev={"host":HOST,"name":"vc-test","device_type":"system","monitor_ports":"vcenter-read="+expected}
     assert monitor.saved_check_targets(dev)=={("vcenter",TARGET):expected}
     assert len(monitor_schedule.jobs_for(dev))==1 and not monitor_schedule.jobs_for(dev,central=False)
-    with pytest.raises(ValueError):monitor_worker.collect(dict(job(expected),_r8_collector_site="fixture"))
+    with pytest.raises(ValueError):
+        monitor_worker.collect(dict(job(expected),_r8_collector_site="fixture"))
     for bad in [expected.replace("vm-12","../vm-12"),expected+"@extra",expected+" vcenter-read="+expected]:
-        with pytest.raises(ValueError):vc.configured(dict(dev,monitor_ports="vcenter-read="+bad),strict=True)
+        with pytest.raises(ValueError):
+            vc.configured(dict(dev,monitor_ports="vcenter-read="+bad),strict=True)
     calls=mock_http(monkeypatch,vm())
     assert _classified_unknown(vc.collect(dict(job(expected),host="other.example.test")),vc.unknown(TARGET))
     monkeypatch.setenv("NETCONFIG_VCENTER_BINDINGS",'{"VC1":{},"VC1":{}}')
@@ -105,7 +111,8 @@ def result(state="POWERED_ON",t=None):
     data=vc._measure(vm(state),vc.identity(PROFILES["vm"]))
     row={"kind":"vcenter","target":TARGET,"status":vc._status("vm",state),"value":20.0,
          "detail":json.dumps(data,sort_keys=True,separators=(",",":"))}
-    if t is not None:row["observed_at"]=t
+    if t is not None:
+        row["observed_at"]=t
     return row
 
 def record(m,state="POWERED_ON",t=None):
@@ -162,8 +169,10 @@ def test_binding_and_revision_fence(console,monkeypatch):
     new=PROFILES["vm"].replace("@R1@","@R2@")
     bind(monkeypatch,expected=new)
     assert svc.current(m,"vc-test",KIND,TARGET)["state"]=="unknown"
-    with pytest.raises(ValueError):monitor.persist_results(m,m.inv.get("vc-test"),[result()])
-    with pytest.raises(ValueError):notify.preview(m,"sensor",item["id"])
+    with pytest.raises(ValueError):
+        monitor.persist_results(m,m.inv.get("vc-test"),[result()])
+    with pytest.raises(ValueError):
+        notify.preview(m,"sensor",item["id"])
     m.inv.upsert(name="vc-test",monitor_ports="vcenter-read="+new)
     monitor_schedule.MonitorSchedule(m,60)._save(old,[result("POWERED_OFF")])
     assert svc.current(m,"vc-test",KIND,TARGET)["state"]=="unknown"
@@ -175,10 +184,14 @@ def test_manual_scheduler_admission(console,monkeypatch):
     calls=[]
     class Worker:
         expired=False
-        def __init__(self,job):calls.append(job)
-        def done(self):return True
-        def result(self):return [result()]
-        def stop(self):pass
+        def __init__(self,job):
+            calls.append(job)
+        def done(self):
+            return True
+        def result(self):
+            return [result()]
+        def stop(self):
+            pass
     monkeypatch.setattr(monitor_schedule,"CheckProcess",Worker)
     assert monitor.run_device_checks(m,m.inv.get("vc-test"))[0]["status"]=="normal"
     calls.clear()
@@ -190,7 +203,8 @@ def test_manual_scheduler_admission(console,monkeypatch):
         batch=stop.pause(m,stop.preview(m,"vc-test"),5,"fixture","admin")
         now[0]=70;schedule.tick()
         assert len(calls)==1
-        with pytest.raises(ValueError):monitor.run_device_checks(m,m.inv.get("vc-test"))
+        with pytest.raises(ValueError):
+            monitor.run_device_checks(m,m.inv.get("vc-test"))
         stop.resume(m,"vc-test",batch,"admin")
         schedule.tick()
         assert len(calls)==2
@@ -213,7 +227,8 @@ def test_multiple_resources_and_isolated_worker_env(monkeypatch):
     monkeypatch.setenv("NETCONFIG_VCENTER_BINDINGS",json.dumps({
         f"VC{i}":{"host":HOST,"profile":profile}
         for i,profile in enumerate((vm_profile,host_profile,ds_profile),1)}))
-    for i in range(1,4):monkeypatch.setenv(f"NETCONFIG_VCENTER_SESSION_VC{i}",f"fixture-{i}")
+    for i in range(1,4):
+        monkeypatch.setenv(f"NETCONFIG_VCENTER_SESSION_VC{i}",f"fixture-{i}")
     dev={"host":HOST,"name":"vc-test","device_type":"system","monitor_ports":
          " ".join("vcenter-read="+p for p in (vm_profile,host_profile,ds_profile))}
     jobs=monitor_schedule.jobs_for(dev)
@@ -228,7 +243,8 @@ def test_multiple_resources_and_isolated_worker_env(monkeypatch):
     assert not any(k.startswith("NETCONFIG_VCENTER_SESSION_") for k in e)
     e=dict(os.environ);vc.isolate_worker_env(e,dict(jobs[0],host="other.example.test"))
     assert not any(k.startswith("NETCONFIG_VCENTER_SESSION_") for k in e)
-    with pytest.raises(ValueError):vc.configured(dict(dev,monitor_ports=dev["monitor_ports"]+" vcenter-read="+vm_profile.replace("VC1@","VC4@")),strict=True)
+    with pytest.raises(ValueError):
+        vc.configured(dict(dev,monitor_ports=dev["monitor_ports"]+" vcenter-read="+vm_profile.replace("VC1@","VC4@")),strict=True)
 
 
 def _classified_unknown(row, expected):

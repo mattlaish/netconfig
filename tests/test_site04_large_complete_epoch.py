@@ -63,19 +63,25 @@ def wire(monkeypatch, n=130, mode='ok', start=100, engine=ENGINE, boot=1):
         batch=len(oids)>1; out=[]
         if batch:
             repeats+=1
-            if mode=='timeout' and repeats==2: raise TimeoutError('fixture')
+            if mode=='timeout' and repeats==2:
+                raise TimeoutError('fixture')
         for oid in oids:
             cursor=oid.lstrip('.'); root='.'.join(cursor.split('.')[:len(route.BASE.split('.'))+1]); col=int(root.split('.')[-1]); suffix=cursor[len(root):].lstrip('.')
             i=bisect.bisect_right(keys,tuple(map(int,suffix.split('.')))) if suffix else 0
             if i>=len(indexes):
-                if batch and mode=='extra':out.append((root+'.'+V6,values[col]));continue
+                if batch and mode=='extra':
+                    out.append((root+'.'+V6,values[col]));continue
                 out.append((OUT,None if batch and mode=='null' else 1));continue
             val=values[col]
-            if not batch and mode=='inactive' and i==1:val=2
-            if batch and mode=='changed' and repeats==2 and col==7:val=99
+            if not batch and mode=='inactive' and i==1:
+                val=2
+            if batch and mode=='changed' and repeats==2 and col==7:
+                val=99
             out.append((root+'.'+indexes[i],val))
-        if batch and mode=='reordered' and repeats==1:out.reverse()
-        if batch and mode=='short' and repeats==1:out.pop()
+        if batch and mode=='reordered' and repeats==1:
+            out.reverse()
+        if batch and mode=='short' and repeats==1:
+            out.pop()
         calls.append(len(oids)); return out
     monkeypatch.setattr(snmp,'get_oids',get);monkeypatch.setattr(snmp,'getnext_v3',nxt)
     monkeypatch.setattr(snmp,'_engine_for',lambda *a:(engine,boot,start))
@@ -112,20 +118,30 @@ def test_oversized_table_keeps_bounded_positive_only(monkeypatch):
 @pytest.mark.parametrize('change',['identity','outer_uptime','digest','boundary','count','negative','unassigned','unpaged'])
 def test_large_complete_wire_refusal(monkeypatch,change):
     wire(monkeypatch);j=job();r=site.collect(j);p=r[0][complete.FIELD]
-    if change=='identity':p['identity']['boots']=2
-    elif change=='outer_uptime':p['uptime_after']=r[0]['evidence']['uptime_after']-1
-    elif change=='digest':p['core_sha256']='0'*64
-    elif change=='boundary':p['boundaries'][0]=complete.ROOTS[0]+'.'+r[0]['evidence']['rows'][-1]['index']
-    elif change=='count':p['count']=129
-    elif change=='negative':r[0][withdrawal.FIELD]=dict(identity=p['identity'],uptime_before=p['uptime_before'],uptime_after=p['uptime_after'],count=130,inactive=[])
-    elif change=='unassigned':j.pop(complete.FLAG)
-    elif change=='unpaged':r[0]['evidence'].pop(route.LARGE_PAGES_FIELD)
-    with pytest.raises(ValueError):site.validate_result(j,r)
+    if change=='identity':
+        p['identity']['boots']=2
+    elif change=='outer_uptime':
+        p['uptime_after']=r[0]['evidence']['uptime_after']-1
+    elif change=='digest':
+        p['core_sha256']='0'*64
+    elif change=='boundary':
+        p['boundaries'][0]=complete.ROOTS[0]+'.'+r[0]['evidence']['rows'][-1]['index']
+    elif change=='count':
+        p['count']=129
+    elif change=='negative':
+        r[0][withdrawal.FIELD]=dict(identity=p['identity'],uptime_before=p['uptime_before'],uptime_after=p['uptime_after'],count=130,inactive=[])
+    elif change=='unassigned':
+        j.pop(complete.FLAG)
+    elif change=='unpaged':
+        r[0]['evidence'].pop(route.LARGE_PAGES_FIELD)
+    with pytest.raises(ValueError):
+        site.validate_result(j,r)
 
 
 def configure(setup,monkeypatch):
     m,s,cfg=setup
-    for flag in ('NETCONFIG_SITE04_POSITIVE_ROUTE_RESOURCES',route.LARGE_SAMPLE_ENV,route.LARGE_PAGES_ENV,withdrawal.ENV,complete.ENV,inv.FLAG):monkeypatch.setenv(flag,'1')
+    for flag in ('NETCONFIG_SITE04_POSITIVE_ROUTE_RESOURCES',route.LARGE_SAMPLE_ENV,route.LARGE_PAGES_ENV,withdrawal.ENV,complete.ENV,inv.FLAG):
+        monkeypatch.setenv(flag,'1')
     m.vault.set_secret('branch-snmp',snmp_user='u',snmp_auth_proto='sha256',snmp_auth_pass='fixture-auth',snmp_route_contexts=scopes())
     m.inv.upsert(name='sw',snmp_version='v3')
     jobs=s.assignment(cfg['site'],cfg['token'],cfg['instance'],allow_routes=True,allow_positive_routes=True,allow_route_large_sample=True,allow_route_large_pages=True,allow_route_withdrawal=True,allow_route_complete_scope=True)['jobs']
@@ -136,7 +152,8 @@ def emit(s,cfg,j,r,seq):
     p=samples(j,r,time.time(),seq);assert send(s,cfg,p)=={'ack':seq+len(p)-1};return seq+len(p)
 
 
-def checkpoint(m):return next(x for x in inv.view(m,'branch')['scopes'] if x['category']=='routes')
+def checkpoint(m):
+    return next(x for x in inv.view(m,'branch')['scopes'] if x['category']=='routes')
 
 
 def archive(m):
@@ -164,21 +181,26 @@ def test_cross_contract_epoch_fence(setup,monkeypatch,direction,same):
     wire(monkeypatch,130); large=site.collect(j);large[0].pop(complete.FIELD)
     small=small_complete([V6] if direction!='empty-to-page' else [],up=2000)
     for key in (complete.FIELD,withdrawal.FIELD):
-        if key in small[0]:small[0][key]['identity']=dict(IDENT,boots=1 if same else 2)
-    if direction=='page-to-small':first,second=large,small
+        if key in small[0]:
+            small[0][key]['identity']=dict(IDENT,boots=1 if same else 2)
+    if direction=='page-to-small':
+        first,second=large,small
     else:
         # Earlier small/empty proof precedes the large positive sample.
         small=small_complete([V6] if direction=='small-to-page' else [],up=100)
         for key in (complete.FIELD,withdrawal.FIELD):
-            if key in small[0]:small[0][key]['identity']=IDENT.copy()
+            if key in small[0]:
+                small[0][key]['identity']=IDENT.copy()
         wire(monkeypatch,130,start=2000,boot=1 if same else 2);large=site.collect(j);large[0].pop(complete.FIELD)
         first,second=small,large
     seq=emit(s,cfg,j,first,1);seq=emit(s,cfg,j,site.unknown('routes',job=j,reason='timeout'),seq)
     emit(s,cfg,j,second,seq);cp=checkpoint(m)
     assert cp['boundary']==(None if same else 'authenticated_epoch_discontinuity')
     assert (archive(m).get('replay_boundary') or {}).get('reason')==(None if same else 'authenticated_epoch_discontinuity')
-    if direction=='page-to-small':assert cp['resource_count']==(131 if same else 1)
-    elif direction=='small-to-page':assert cp['resource_count']==(131 if same else 130)
+    if direction=='page-to-small':
+        assert cp['resource_count']==(131 if same else 1)
+    elif direction=='small-to-page':
+        assert cp['resource_count']==(131 if same else 130)
 
 
 @pytest.mark.parametrize('state',['walk_values_returned','empty_unproven','partial_columns','invalid_or_incomplete'])
@@ -186,7 +208,8 @@ def test_contradictory_neighbor_fallback_rejected(state):
     j=neighbor_job();r=neighbor_report(j,[B],[A]);d=quality.decode(r[0]['detail']);d['tables']['ip_net_to_media']=state
     r[0]['detail']=quality.encode_resources(d['reason'],d['tables'],d['resources'],False)
     assert not disappearance.neighbor_candidates(d) and not neighbor_negative._candidates(r[0],d)
-    with pytest.raises(ValueError):site.validate_result(j,r)
+    with pytest.raises(ValueError):
+        site.validate_result(j,r)
 
 
 @pytest.mark.parametrize('idx',['0.1.0.0','1.01.0.0','1.1.0','1.1.0.0.1','1.2147483648.0.0','2147483648.1.0.0','1.0.0.-1'])

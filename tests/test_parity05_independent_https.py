@@ -49,8 +49,10 @@ def test_retry_authority_fence(console,monkeypatch,change):
     monkeypatch.setattr(nh,'send',lambda *a:calls.append(a) or ('RATE_LIMIT',429,60))
     out=m.alert_lifecycle.process_notifications(now=t+1)
     assert out[0]['state']=='FAILED' and rows(m)[0]['state']=='RETRY'
-    if change=='alias':monkeypatch.setenv(nh.INDEPENDENT_ENV,'W')
-    elif change=='credential':m.vault.set_notification_endpoint('S',URLS['S'].replace('secretFixture','changedFixture'))
+    if change=='alias':
+        monkeypatch.setenv(nh.INDEPENDENT_ENV,'W')
+    elif change=='credential':
+        m.vault.set_notification_endpoint('S',URLS['S'].replace('secretFixture','changedFixture'))
     elif change=='policy':
         import os
         data=json.loads(os.environ[np.ENV]);data['repeat_seconds']=120;monkeypatch.setenv(np.ENV,json.dumps(data))
@@ -76,7 +78,8 @@ def test_staging_commit_before_send(console,monkeypatch):
             assert db.execute('SELECT state FROM notification_deliveries').fetchone()[0]=='FAILED'
         raise KeyboardInterrupt
     monkeypatch.setattr(nh,'send',crash)
-    with pytest.raises(KeyboardInterrupt):m.alert_lifecycle.process_notifications(now=t+1)
+    with pytest.raises(KeyboardInterrupt):
+        m.alert_lifecycle.process_notifications(now=t+1)
     assert rows(m)[0]['state']=='UNKNOWN'
     monkeypatch.setattr(nh,'send',lambda *a:pytest.fail('replay'))
     m.alert_lifecycle.process_notifications(now=t+61)
@@ -163,7 +166,8 @@ def test_independent_stage_audit_failure_rolls_back(console,monkeypatch):
     m,t,_=independent(console,monkeypatch)
     audit=m.db.audit
     def fail(actor,action,*args,**kwargs):
-        if action=='notification_https_independent_staged':raise RuntimeError('injected audit failure')
+        if action=='notification_https_independent_staged':
+            raise RuntimeError('injected audit failure')
         return audit(actor,action,*args,**kwargs)
     monkeypatch.setattr(m.db,'audit',fail)
     monkeypatch.setattr(nh,'send',lambda *a:pytest.fail('unstaged route sent'))

@@ -33,14 +33,20 @@ def fixture_walk(monkeypatch, *, issue=None):
         col=int(root.split('.')[-1])
         if root.startswith(fib.BASE+'.'):
             assert kw['raw_values'] is True
-            if issue=='empty': return []
-            if issue=='timeout': raise snmp.SNMPError('private fixture')
-            if issue=='partial' and col==3: return []
+            if issue=='empty':
+                return []
+            if issue=='timeout':
+                raise snmp.SNMPError('private fixture')
+            if issue=='partial' and col==3:
+                return []
             data={2:5,3:2,4:b'\xc0\x00\x02\x01',5:b'\x00'}
             out=[(root+'.'+I4,data[col])]
-            if issue=='duplicate': out*=2
-            if issue=='overflow': out=[(root+'.'+I4.rsplit('.',1)[0]+'.'+str(i+1),data[col]) for i in range(33)]
-            if issue=='bad_type' and col==2: out=[(root+'.'+I4,'5')]
+            if issue=='duplicate':
+                out*=2
+            if issue=='overflow':
+                out=[(root+'.'+I4.rsplit('.',1)[0]+'.'+str(i+1),data[col]) for i in range(33)]
+            if issue=='bad_type' and col==2:
+                out=[(root+'.'+I4,'5')]
             return out
         return [(root+'.'+V4,str({7:1,8:4,9:2,17:1}[col]))]
     monkeypatch.setattr(snmp,'get_oids',get);monkeypatch.setattr(snmp,'walk_subtree',walk)
@@ -92,21 +98,25 @@ def test_index(index):
 
 @pytest.mark.parametrize('index',['7.1.4.192.0.2.1.24.1','0.1.4.192.0.2.0.24.1','7.1.4.192.0.2.0.24.0','7.2.4.192.0.2.0.24.1','7.1.4.192.0.2.0.33.1','7.1.4.256.0.2.0.24.1'])
 def test_malformed_index(index):
-    with pytest.raises(ValueError):fib.parse_index(index)
+    with pytest.raises(ValueError):
+        fib.parse_index(index)
 
 
 @pytest.mark.parametrize('mutate',[lambda p:p['rows'][0].update(path_type=True),lambda p:p['rows'][0].update(module_index=8),lambda p:p['rows'][0].update(next_hop_hex='abcd'),lambda p:p['rows'].append(copy.deepcopy(p['rows'][0])),lambda p:p.update(sysobjectid='.1.3.6.1.4.1.12356.1'),lambda p:p.update(state='unavailable')])
 def test_invalid_proof(monkeypatch,mutate):
     fixture_walk(monkeypatch);j=job('routes',version='v3',credential=dict(username='u',auth_proto='sha256',auth_pass='fixture-auth'),route_scope=scopes()[0],route_fib=True)
     p=site_snmp.collect(j)[0]['evidence'];mutate(p['vendor_fib'])
-    with pytest.raises(ValueError):site_snmp.validate_result(j,result('routes',p))
+    with pytest.raises(ValueError):
+        site_snmp.validate_result(j,result('routes',p))
 
 
 def test_unassigned_proof_refused(monkeypatch):
     fixture_walk(monkeypatch);j=job('routes',version='v3',credential=dict(username='u',auth_proto='sha256',auth_pass='fixture-auth'),route_scope=scopes()[0],route_fib=True)
     r=site_snmp.collect(j);j.pop('route_fib')
-    with pytest.raises(ValueError):site_snmp.validate_result(j,r)
-    with pytest.raises(ValueError):site_snmp.validate_job(job('routes',route_fib=True))
+    with pytest.raises(ValueError):
+        site_snmp.validate_result(j,r)
+    with pytest.raises(ValueError):
+        site_snmp.validate_job(job('routes',route_fib=True))
     assert site_contract.LEGACY_CONTRACT=='site04-vault-epoch-v6'
     assert site_contract.PREVIOUS_CONTRACT=='site04-offline-restore-v7'
     assert site_contract.ROUTE_INVENTORY_CONTRACT=='site04-durable-route-inventory-v8'
@@ -149,4 +159,5 @@ def test_v4_rejects_v2_guard(monkeypatch):
     rows=[dict(table_name=t,enabled='A',kind=62,function_name=site_contract.FUNCTION,body=site_contract.function_body('site04-route-context-v2'),function_schema='nc',table_schema='nc') for t in site_contract.GUARDED_TABLES]
     monkeypatch.setattr(site_contract,'_guards',lambda c:rows)
     monkeypatch.setenv('NETCONFIG_SITE04_DB_FENCE_UPGRADE','1')
-    with pytest.raises(RuntimeError,match='unknown or incomplete'):site_contract.upgrade_previous_fence(SimpleNamespace(db=SimpleNamespace(conn=conn)))
+    with pytest.raises(RuntimeError,match='unknown or incomplete'):
+        site_contract.upgrade_previous_fence(SimpleNamespace(db=SimpleNamespace(conn=conn)))

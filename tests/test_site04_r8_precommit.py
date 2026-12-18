@@ -17,7 +17,8 @@ from test_site04_approved_nxapi import tls_fixture
 
 @pytest.fixture
 def lab(monkeypatch):
-    if os.geteuid()!=0: pytest.skip('Root-owned protected scratch required')
+    if os.geteuid()!=0:
+        pytest.skip('Root-owned protected scratch required')
     with tempfile.TemporaryDirectory(prefix='nc-precommit-',dir='/var/lib') as tmp:
         root=Path(tmp); root.chmod(0o755)
         state=root/'custody'; state.mkdir(); state.chmod(0o700)
@@ -28,7 +29,8 @@ def lab(monkeypatch):
             evidence=raw if name==d.SOURCE else ('fixture '+name).encode()
             put(state/name,evidence); successor[field]=d.sha(evidence)
         put(state/d.INCOMING,raw); put(state/pub.CHECKPOINT,HIGH); put(state/'successor.json',successor)
-        for k in ('ca','cert','key'): put(root/k,b'fixture')
+        for k in ('ca','cert','key'):
+            put(root/k,b'fixture')
         args=arguments((state,successor,None))
         cfg={k:args[k] for k in ('host','port','pin')}|{k:str(root/k) for k in ('ca','cert','key')}|{k:REC[k] for k in ('owner','database_identity','storage_identity','recovery_plan_sha256')}
         put(state/ocf.CONFIG,cfg)
@@ -46,7 +48,8 @@ def lab(monkeypatch):
         yield dict(root=root,state=state,policy=policy,raw=raw,pin=pin,successor=successor,args=args,cfg=cfg,model=model)
 
 
-def endpoint(lab): return pre.endpoint(lab['state'],lab['args']['confirm'])
+def endpoint(lab):
+    return pre.endpoint(lab['state'],lab['args']['confirm'])
 
 
 def gateway(lab, monkeypatch):
@@ -83,7 +86,8 @@ def bundle(lab,rows):
 
 
 def test_precommit_end_to_end(lab,monkeypatch):
-    with pytest.raises((ValueError,OSError)): pub.publish(**lab['args'])
+    with pytest.raises((ValueError,OSError)):
+        pub.publish(**lab['args'])
     assert not (lab['state']/pub.PENDING).exists() and lab['model'].commits==0
     rows,current,mutations=all_receipts(lab,monkeypatch)
     assert len(mutations)==1 and current==g.objects(lab['pin'],INVENTORY['gateways'][0]['interfaces'])
@@ -98,50 +102,73 @@ def test_precommit_end_to_end(lab,monkeypatch):
     assert len(mutations)==1  # postcommit observes, never issues a second mutation
     monkeypatch.setattr(l,'POLICY',lab['policy']); monkeypatch.setattr(l,'machine_id',lambda:'1'*32)
     d.install(lab['state'],lab['pin'])
-    with pytest.raises(PermissionError): admit('branch')
+    with pytest.raises(PermissionError):
+        admit('branch')
     assert admit('unrelated')
 
 
 @pytest.mark.parametrize('change',['missing','duplicate','stale','future','scope','boot','digest','prior','bool','authority','order','unapproved'])
 def test_bundle_refuses_before_publication(lab,monkeypatch,change):
     rows,_,_=all_receipts(lab,monkeypatch)
-    if change=='missing': rows.pop()
-    elif change=='duplicate': rows[1]=rows[0]
-    elif change=='stale': rows[0]['observed_ns']-=pre.MAX_AGE_NS+1
-    elif change=='future': rows[0]['observed_ns']+=pre.MAX_AGE_NS
-    elif change=='scope': rows[0]['scope']=['wrong']
-    elif change=='boot': rows[0]['boot_id']='bad'
-    elif change=='digest': rows[0]['successor_sha256']='0'*64
-    elif change=='prior': rows[0]['predecessor']['epoch']=7
-    elif change=='bool': rows[0]['schema']=True
-    elif change=='authority': rows[0]['writer_admission']=True
-    elif change=='order': rows.reverse()
+    if change=='missing':
+        rows.pop()
+    elif change=='duplicate':
+        rows[1]=rows[0]
+    elif change=='stale':
+        rows[0]['observed_ns']-=pre.MAX_AGE_NS+1
+    elif change=='future':
+        rows[0]['observed_ns']+=pre.MAX_AGE_NS
+    elif change=='scope':
+        rows[0]['scope']=['wrong']
+    elif change=='boot':
+        rows[0]['boot_id']='bad'
+    elif change=='digest':
+        rows[0]['successor_sha256']='0'*64
+    elif change=='prior':
+        rows[0]['predecessor']['epoch']=7
+    elif change=='bool':
+        rows[0]['schema']=True
+    elif change=='authority':
+        rows[0]['writer_admission']=True
+    elif change=='order':
+        rows.reverse()
     approved=bundle(lab,rows)
-    if change=='unapproved': approved='0'*64
-    with pytest.raises((ValueError,OSError)): pub.publish(**lab['args'],confirm_precommit=approved)
+    if change=='unapproved':
+        approved='0'*64
+    with pytest.raises((ValueError,OSError)):
+        pub.publish(**lab['args'],confirm_precommit=approved)
     assert lab['model'].commits==0 and not (lab['state']/pub.PENDING).exists()
 
 
 def test_endpoint_is_held_and_lock_drains(lab):
     with l.policy():
-        with pytest.raises(PermissionError): endpoint(lab)
+        with pytest.raises(PermissionError):
+            endpoint(lab)
     assert not (lab['policy']/l.marker('branch')).exists()
     endpoint(lab)
     assert (lab['policy']/l.marker('branch')).exists()
     for site in ('branch','unrelated'):
-        with pytest.raises(PermissionError): admit(site)
+        with pytest.raises(PermissionError):
+            admit(site)
     assert not (lab['policy']/d.INSTALLED).exists()
 
 
 @pytest.mark.parametrize('change',['wrong-pin','wrong-machine','wrong-confirm','stale','wrong-owner','unsafe'])
 def test_endpoint_refuses_before_mutation(lab,monkeypatch,change):
-    if change=='wrong-pin': put(lab['policy']/'enrolled',l.DISTRIBUTED_PREFIX+b'0'*64+b'\n',0o644)
-    elif change=='wrong-machine': monkeypatch.setattr(l,'machine_id',lambda:'4'*32)
-    elif change=='wrong-confirm': lab['args']['confirm']='0'*64
-    elif change=='stale': lab['model'].reply['kvs'][0]['mod_revision']='51'
-    elif change=='wrong-owner': put(lab['state']/ocf.CONFIG,lab['cfg']|{'owner':'wrong'})
-    elif change=='unsafe': (lab['state']/d.INCOMING).chmod(0o644)
-    with pytest.raises((ValueError,OSError)): endpoint(lab)
+    if change=='wrong-pin':
+        put(lab['policy']/'enrolled',l.DISTRIBUTED_PREFIX+b'0'*64+b'\n',0o644)
+    elif change=='wrong-machine':
+        monkeypatch.setattr(l,'machine_id',lambda:'4'*32)
+    elif change=='wrong-confirm':
+        lab['args']['confirm']='0'*64
+    elif change=='stale':
+        lab['model'].reply['kvs'][0]['mod_revision']='51'
+    elif change=='wrong-owner':
+        put(lab['state']/ocf.CONFIG,lab['cfg']|{'owner':'wrong'})
+    elif change=='unsafe':
+        (lab['state']/d.INCOMING).chmod(0o644)
+    with pytest.raises((ValueError,OSError)):
+        endpoint(lab)
     assert not (lab['policy']/l.marker('branch')).exists()
 
 
@@ -149,11 +176,14 @@ def test_gateway_uncertain_result_never_repeats(lab,monkeypatch):
     current,mutations=gateway(lab,monkeypatch); original=g.nft
     def lost(*args,**kw):
         result=original(*args,**kw)
-        if args==('-f','-'): raise OSError('lost reply')
+        if args==('-f','-'):
+            raise OSError('lost reply')
         return result
     monkeypatch.setattr(g,'nft',lost)
-    with pytest.raises(OSError): pre.gateway(lab['state'],lab['args']['confirm'])
-    with pytest.raises(ValueError): pre.gateway(lab['state'],lab['args']['confirm'])
+    with pytest.raises(OSError):
+        pre.gateway(lab['state'],lab['args']['confirm'])
+    with pytest.raises(ValueError):
+        pre.gateway(lab['state'],lab['args']['confirm'])
     assert pre.gateway(lab['state'],lab['args']['confirm'],reconcile=True)['state']=='precommit_deny_observed'
     assert len(mutations)==1
 
@@ -164,7 +194,8 @@ def test_new_boot_restores_deny_without_network_and_same_boot_never_retries(lab,
     monkeypatch.setattr(pub,'post',lambda *_a,**_kw: pytest.fail('boot replay must not contact custody'))
     assert pre.boot_restore(lab['state'])['boot_id']==BOOT
     current.clear()
-    with pytest.raises(ValueError): pre.boot_restore(lab['state'])
+    with pytest.raises(ValueError):
+        pre.boot_restore(lab['state'])
     assert len(mutations)==1
     monkeypatch.setattr(pre,'boot_id',lambda:'12345678-1234-1234-1234-123456789abd')
     pre.boot_restore(lab['state']); pre.boot_restore(lab['state'])
@@ -176,21 +207,28 @@ def test_new_boot_restores_deny_without_network_and_same_boot_never_retries(lab,
 def test_boot_refuses_conflicting_state(lab,monkeypatch,change):
     current,mutations=gateway(lab,monkeypatch); pre.gateway(lab['state'],lab['args']['confirm'])
     monkeypatch.setattr(pre,'boot_id',lambda:'12345678-1234-1234-1234-123456789abd')
-    if change=='tamper': put(lab['state']/d.INCOMING,b'wrong')
-    elif change=='flowtable': current.append({'flowtable':{'name':'unexpected'}})
-    elif change=='namespace': monkeypatch.setattr(os.path,'samefile',lambda *_: False)
-    elif change=='wrong-machine': monkeypatch.setattr(l,'machine_id',lambda:'4'*32)
-    with pytest.raises(ValueError): pre.boot_restore(lab['state'])
+    if change=='tamper':
+        put(lab['state']/d.INCOMING,b'wrong')
+    elif change=='flowtable':
+        current.append({'flowtable':{'name':'unexpected'}})
+    elif change=='namespace':
+        monkeypatch.setattr(os.path,'samefile',lambda *_: False)
+    elif change=='wrong-machine':
+        monkeypatch.setattr(l,'machine_id',lambda:'4'*32)
+    with pytest.raises(ValueError):
+        pre.boot_restore(lab['state'])
     assert len(mutations)==1
 
 
 def test_uncertain_commit_keeps_exact_bundle_and_reconciles_read_only(lab,monkeypatch):
     rows,_,_=all_receipts(lab,monkeypatch); approved=bundle(lab,rows)
     lab['model'].mode='lost_reply'
-    with pytest.raises(OSError): pub.publish(**lab['args'],confirm_precommit=approved)
+    with pytest.raises(OSError):
+        pub.publish(**lab['args'],confirm_precommit=approved)
     assert json.loads((lab['state']/pub.PENDING).read_text())['precommit_sha256']==approved
     raw=(lab['state']/pre.BUNDLE).read_bytes(); put(lab['state']/pre.BUNDLE,b'changed')
-    with pytest.raises(ValueError): pub.reconcile_committed(**lab['args'])
+    with pytest.raises(ValueError):
+        pub.reconcile_committed(**lab['args'])
     put(lab['state']/pre.BUNDLE,raw)
     result=pub.reconcile_committed(**lab['args'])
     assert result['precommit_sha256']==approved and lab['model'].commits==1
@@ -211,10 +249,12 @@ def test_publisher_checks_prior_audit_after_collecting_receipts(lab,monkeypatch)
     original=lab['model'].request
     def wrong(payload):
         status,value=original(payload)
-        if payload.get('key')==pub.b64(pub.audit_key(8).encode()): value['kvs'][0]['version']='2'
+        if payload.get('key')==pub.b64(pub.audit_key(8).encode()):
+            value['kvs'][0]['version']='2'
         return status,value
     lab['model'].request=wrong
-    with pytest.raises(ValueError): pub.publish(**lab['args'],confirm_precommit=approved)
+    with pytest.raises(ValueError):
+        pub.publish(**lab['args'],confirm_precommit=approved)
     assert not (lab['state']/pub.PENDING).exists()
     assert lab['model'].commits==0
 
@@ -252,14 +292,21 @@ def test_postcommit_review_never_grants_authority(lab,monkeypatch):
 @pytest.mark.parametrize('change',['old-receipt','missing','stale','wrong-commit','wrong-bundle','changed-precommit'])
 def test_postcommit_review_refuses_bad_evidence(lab,monkeypatch,change):
     rows,_,_=complete(lab,monkeypatch)
-    if change=='old-receipt': rows[0]=json.loads((lab['state']/pre.BUNDLE).read_bytes())['receipts'][0]
-    elif change=='missing': rows.pop()
-    elif change=='stale': rows[0]['observed_ns']-=pre.MAX_AGE_NS+1
-    elif change=='wrong-commit': rows[0]['committed_checkpoint']['epoch']=8
-    elif change=='changed-precommit': put(lab['state']/pre.BUNDLE,b'changed')
+    if change=='old-receipt':
+        rows[0]=json.loads((lab['state']/pre.BUNDLE).read_bytes())['receipts'][0]
+    elif change=='missing':
+        rows.pop()
+    elif change=='stale':
+        rows[0]['observed_ns']-=pre.MAX_AGE_NS+1
+    elif change=='wrong-commit':
+        rows[0]['committed_checkpoint']['epoch']=8
+    elif change=='changed-precommit':
+        put(lab['state']/pre.BUNDLE,b'changed')
     approved=post_bundle(lab,rows)
-    if change=='wrong-bundle': approved='0'*64
-    with pytest.raises((ValueError,OSError)): pre.admission_review(lab['state'],approved)
+    if change=='wrong-bundle':
+        approved='0'*64
+    with pytest.raises((ValueError,OSError)):
+        pre.admission_review(lab['state'],approved)
     assert lab['model'].commits==1
 
 
@@ -267,17 +314,20 @@ def test_postcommit_readback_requires_current_deny_not_receipt(lab,monkeypatch):
     _,current,mutations=complete(lab,monkeypatch)
     monkeypatch.setattr(l,'machine_id',lambda:'3'*32)
     current.clear()
-    with pytest.raises(ValueError): pre.post_observe(lab['state'],lab['pin'],'gateways')
+    with pytest.raises(ValueError):
+        pre.post_observe(lab['state'],lab['pin'],'gateways')
     assert len(mutations)==1
     monkeypatch.setattr(l,'machine_id',lambda:'2'*32)
     (lab['root']/'policy2'/l.marker(None)).unlink()
-    with pytest.raises(OSError): pre.post_observe(lab['state'],lab['pin'],'endpoints')
+    with pytest.raises(OSError):
+        pre.post_observe(lab['state'],lab['pin'],'endpoints')
 
 
 def test_required_profile_requires_bmc_before_commit(lab,monkeypatch):
     put(lab['state']/pre.REQUIRED,dict(schema=1,required=True))
     rows,_,_=all_receipts(lab,monkeypatch); approved=bundle(lab,rows)
-    with pytest.raises(ValueError): pub.publish(**lab['args'],confirm_precommit=approved)
+    with pytest.raises(ValueError):
+        pub.publish(**lab['args'],confirm_precommit=approved)
     assert not (lab['state']/pub.PENDING).exists() and lab['model'].commits==0
 
 
@@ -360,8 +410,10 @@ def test_power_execution_profile_end_to_end(lab,monkeypatch):
     assert samples==['off']*4 and result['retired_owner_power']['state']=='bmc_reported_off_twice'
     assert all(result[k] is False for k in pre.FLAGS)
     monkeypatch.setattr(fence,'sample_power',lambda *a:'on')
-    with pytest.raises(ValueError):pre.admission_review(state,approved)
+    with pytest.raises(ValueError):
+        pre.admission_review(state,approved)
     monkeypatch.setattr(fence,'sample_power',off)
     (state/cf.IMPORTED).unlink()
-    with pytest.raises((OSError,ValueError)):pre.admission_review(state,approved)
+    with pytest.raises((OSError,ValueError)):
+        pre.admission_review(state,approved)
     assert lab['model'].commits==1

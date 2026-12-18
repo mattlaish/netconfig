@@ -115,7 +115,8 @@ def test_stale_and_reverse_cutoff(setup):
     archive(m,cfg,2,'a','routes',t+1,proof([V4]))
     _,c=authority.compare_at(m,'branch',t+2,t+80,60)
     assert c['events'][0]['state']=='comparison_unknown'
-    with pytest.raises(ValueError):authority.compare_at(m,'branch',t+2,t+2,60)
+    with pytest.raises(ValueError):
+        authority.compare_at(m,'branch',t+2,t+2,60)
 
 
 def test_rt_evidence_receipt_binding(setup):

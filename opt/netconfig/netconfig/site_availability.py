@@ -288,13 +288,16 @@ def report(manager,site,start,end,*,now=None,opening=None,closing=None,calendar=
             if item['id'] in requested:
                 selected[item['id']]=spans
             seconds=dict.fromkeys(totals,0.)
-            for a,b,state in spans:seconds[state]+=b-a
+            for a,b,state in spans:
+                seconds[state]+=b-a
             result=_metrics(seconds)
             policy=saved_target(manager,item['id']) if item['id'] else None
             target=target_result(result['availability'],result['coverage'],policy['target'],policy['minimum_coverage']) if policy else None
             downtime=[{'start':a,'end':b,'seconds':b-a,'incomplete':True,'start_clipped':a==start,'end_clipped':b==end} for a,b,state in spans if state=='DOWN']
-            for k,v in seconds.items():totals[k]+=v
-            for k,v in sources.items():source_counts[k]+=v
+            for k,v in seconds.items():
+                totals[k]+=v
+            for k,v in sources.items():
+                source_counts[k]+=v
             entry={**item,**result,'target':target,'downtime':downtime,'outage_evidence':evidence,**sources}
             if business:
                 if calendar_windows is None:
@@ -308,7 +311,8 @@ def report(manager,site,start,end,*,now=None,opening=None,closing=None,calendar=
                         if state=='DOWN':
                             business_outages.append({**item,'start':a,'end':b,'seconds':b-a,'incomplete':True})
                 entry['business']=_metrics(bt)
-                for k,v in bt.items():business_total[k]+=v
+                for k,v in bt.items():
+                    business_total[k]+=v
             sensors.append(entry)
             configured.add(item['device'])
             if item['id']:

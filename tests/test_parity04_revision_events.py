@@ -35,8 +35,10 @@ def test_revision_boundaries_do_not_infer_recovery(mode):
     scope='d'*64 if mode=='scope' else SCOPE
     first=_build(rows,0,DAY)
     second=_build(rows,0,DAY)
-    if mode=='missing': second['runs']=None
-    if mode=='conflict': second['runs']=[]
+    if mode=='missing':
+        second['runs']=None
+    if mode=='conflict':
+        second['runs']=[]
     r=_group([('a',a,b,SCOPE,[first]),('b',c,100,scope,[second])])
     assert sum(x['outage_evidence']['completed_count'] for x in r)==0
 

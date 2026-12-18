@@ -335,7 +335,8 @@ def complete(lifecycle,admitted,pending,outcomes,now,max_attempts,base,cap,*,ale
             # transient recipients again without independent reconciliation.
             cancel(conn,ident)
             for r in expected_projection.values():
-                if r['state']=='RETRY': r['state']='SUPPRESSED'
+                if r['state']=='RETRY':
+                    r['state']='SUPPRESSED'
             terminal,deadline,error='FAILED',now,'SMTP submission outcome uncertain; retry suppressed'
         elif 'RETRY' in states:
             delay=min(cap,base*(2**(attempt-1)))

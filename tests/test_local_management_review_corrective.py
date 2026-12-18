@@ -38,23 +38,28 @@ def test_template_portability_missing_empty_valid_and_unrecognized(local_db,tmp_
     db.conn.execute('INSERT INTO device_setup_templates VALUES(?,?,?,?)',('fixture','revision','{}',1));db.conn.commit()
     assert templates.file_contains_local_data(db.path)
     db.conn.execute('ALTER TABLE device_setup_templates ADD COLUMN extra TEXT');db.conn.commit()
-    with pytest.raises(RuntimeError,match='storage contract'):templates.file_contains_local_data(db.path)
+    with pytest.raises(RuntimeError,match='storage contract'):
+        templates.file_contains_local_data(db.path)
 
 
 def test_template_guard_missing_audited_table(console):
     s=packs(console)
     s.conn.execute('DROP TABLE device_setup_templates');s.conn.commit()
-    with pytest.raises(RuntimeError,match='missing despite'):templates.file_contains_local_data(console.m.db.path)
+    with pytest.raises(RuntimeError,match='missing despite'):
+        templates.file_contains_local_data(console.m.db.path)
 
 
 def test_template_only_pg_guard_before_target_access(console,monkeypatch):
     s=packs(console); before=s.get('pack')
-    def forbidden(*a,**k):pytest.fail('No PostgreSQL or external preflight allowed')
+    def forbidden(*a,**k):
+        pytest.fail('No PostgreSQL or external preflight allowed')
     monkeypatch.setattr('netconfig.postgres_core.PostgresDatabase',forbidden)
     monkeypatch.setattr('netconfig.postgres_core.preflight_core_postgres',forbidden)
     path=console.m.db.path
-    with pytest.raises(RuntimeError,match='Saved setup templates'):build_core_database({'core_db_backend':'postgres'},path)
-    with pytest.raises(RuntimeError,match='saved setup templates'):migrate_sqlite_to_postgres(path,object())
+    with pytest.raises(RuntimeError,match='Saved setup templates'):
+        build_core_database({'core_db_backend':'postgres'},path)
+    with pytest.raises(RuntimeError,match='saved setup templates'):
+        migrate_sqlite_to_postgres(path,object())
     form={'csrf':'ux-csrf','section':'db','db_scope':'core','core_db_backend':'postgres','core_db_application_name':'fixture','pg_host':'db.example.test','pg_port':'5432','pg_dbname':'fixture','pg_user':'fixture','pg_sslmode':'require','cluster_node_id':'','cluster_failure_domain':'','cluster_stale_seconds':'90','distributed_task_lease_seconds':'60'}
     status,_,body=console.request('POST','/settings-save',form,token=console.session())
     assert status==400 and 'Saved setup templates cannot be moved' in body
@@ -65,17 +70,21 @@ def test_review_pack_implicit_overwrite_refused(console):
     s=packs(console); before=s.get('pack');audit=console.m.db.recent_audit()
     _device(console.m,'fixture','192.0.2.4')
     audit=console.m.db.recent_audit()
-    with pytest.raises(ValueError,match='cannot be overwritten'):s.save_from_device('pack','fixture','tester')
+    with pytest.raises(ValueError,match='cannot be overwritten'):
+        s.save_from_device('pack','fixture','tester')
     assert s.get('pack')==before and console.m.db.recent_audit()==audit
 
 
 def test_template_explicit_delete_revision_and_audit_atomicity(console,monkeypatch):
     s=packs(console); before=s.get('pack'); audit=console.m.db.recent_audit()
-    with pytest.raises(ValueError,match='changed'):s.delete('pack','stale','tester')
+    with pytest.raises(ValueError,match='changed'):
+        s.delete('pack','stale','tester')
     with monkeypatch.context() as m:
-        def fail(*a,**k):raise RuntimeError('fixture audit failure')
+        def fail(*a,**k):
+            raise RuntimeError('fixture audit failure')
         m.setattr(console.m.db,'audit',fail)
-        with pytest.raises(RuntimeError,match='fixture audit'):s.delete('pack',before['revision'],'tester')
+        with pytest.raises(RuntimeError,match='fixture audit'):
+            s.delete('pack',before['revision'],'tester')
     assert s.get('pack')==before and console.m.db.recent_audit()==audit
     s.delete('pack',before['revision'],'tester')
     assert not s.all()
@@ -86,9 +95,11 @@ def test_template_explicit_delete_revision_and_audit_atomicity(console,monkeypat
 def test_legacy_snapshot_overwrite_atomicity(console,monkeypatch):
     s=packs(console);_device(console.m,'fixture','192.0.2.4')
     s.save_from_device('legacy','fixture','tester');before=s.get('legacy')
-    def fail(*a,**k):raise RuntimeError('fixture audit failure')
+    def fail(*a,**k):
+        raise RuntimeError('fixture audit failure')
     monkeypatch.setattr(console.m.db,'audit',fail)
-    with pytest.raises(RuntimeError):s.save_from_device('legacy','fixture','tester')
+    with pytest.raises(RuntimeError):
+        s.save_from_device('legacy','fixture','tester')
     assert s.get('legacy')==before
 
 
@@ -99,30 +110,39 @@ def test_invalid_template_isolated_and_retained(console,bad):
     code,_,body=console.request('GET','/device-templates',token=console.session())
     assert code==200 and 'Invalid saved template; preview refused' in body and 'Record retained for recovery' in body
     assert 'private-fixture' not in body and '<option value="pack">' not in body and '<option value="good">' in body
-    with pytest.raises(ValueError):s.preview('pack','name,host\nfixture,192.0.2.5')
-    with pytest.raises(ValueError):s.delete('pack',before['revision'],'tester')
+    with pytest.raises(ValueError):
+        s.preview('pack','name,host\nfixture,192.0.2.5')
+    with pytest.raises(ValueError):
+        s.delete('pack',before['revision'],'tester')
     assert s.get('pack')['data']==bad and not s.preview('good','name,host\nfixture,192.0.2.5')['rows'][0]['errors']
 
 
 @pytest.mark.parametrize('damage', ['address','same-subnet-address','missing-audit','index','orphan-audit','lineage','archive-audit'])
 def test_ipam_integrity_refuses_read_and_mutation(local_db,damage):
     db=local_db;s=ipam.LocalIPAM(db);sid,rev=sub(s);rid=record(s,sid,rev)
-    if damage=='address':db.conn.execute('UPDATE ipam_local_records SET address=? WHERE id=?',('198.51.100.1',rid))
-    elif damage=='same-subnet-address':db.conn.execute('UPDATE ipam_local_records SET address=? WHERE id=?',('192.0.2.9',rid))
+    if damage=='address':
+        db.conn.execute('UPDATE ipam_local_records SET address=? WHERE id=?',('198.51.100.1',rid))
+    elif damage=='same-subnet-address':
+        db.conn.execute('UPDATE ipam_local_records SET address=? WHERE id=?',('192.0.2.9',rid))
     elif damage=='archive-audit':
         s.cancel_record('admin',rid,row(s,sid,rid)['revision']); s.subnet_lifecycle('admin',sid,rev,True)
         db.conn.execute('DELETE FROM audit WHERE action=?',('ipam_local_subnet_archive',))
-    elif damage=='missing-audit':db.conn.execute('DELETE FROM audit WHERE action=?',('ipam_local_record_create',))
-    elif damage=='index':db.conn.execute('DROP INDEX ipam_local_one_current')
-    elif damage=='orphan-audit':db.conn.execute('DELETE FROM ipam_local_records WHERE id=?',(rid,))
+    elif damage=='missing-audit':
+        db.conn.execute('DELETE FROM audit WHERE action=?',('ipam_local_record_create',))
+    elif damage=='index':
+        db.conn.execute('DROP INDEX ipam_local_one_current')
+    elif damage=='orphan-audit':
+        db.conn.execute('DELETE FROM ipam_local_records WHERE id=?',(rid,))
     elif damage=='lineage':
         s.cancel_record('admin',rid,row(s,sid,rid)['revision'])
         s.restore_record('admin',rid,row(s,sid,rid)['revision'],1)
         db.conn.execute('UPDATE ipam_local_records SET label=? WHERE restored_from=?',('altered',rid))
     db.conn.commit()
     before=[tuple(r) for r in db.conn.execute('SELECT * FROM ipam_local_records').fetchall()]
-    with pytest.raises(ValueError,match='integrity unavailable'):s.snapshot('admin',sid)
-    with pytest.raises(ValueError,match='integrity unavailable'):record(s,sid,rev,'192.0.2.2')
+    with pytest.raises(ValueError,match='integrity unavailable'):
+        s.snapshot('admin',sid)
+    with pytest.raises(ValueError,match='integrity unavailable'):
+        record(s,sid,rev,'192.0.2.2')
     assert before==[tuple(r) for r in db.conn.execute('SELECT * FROM ipam_local_records').fetchall()]
 
 
@@ -130,20 +150,28 @@ def test_ipam_integrity_refuses_read_and_mutation(local_db,damage):
 def test_duty_history_integrity_refuses_read_and_mutation(local_db,damage):
     db=local_db;s=duty.LocalDutyPlanning(db);team,a,b=setup(s)
     current=s.snapshot('admin')['revision']
-    if damage=='prior-payload':db.conn.execute('UPDATE duty_local_revisions SET payload=? WHERE revision=1',('{}',))
-    elif damage=='missing-middle':db.conn.execute('DELETE FROM duty_local_revisions WHERE revision=2')
-    elif damage=='missing-tail':db.conn.execute('DELETE FROM duty_local_revisions WHERE revision=?',(current,))
-    elif damage=='missing-audit':db.conn.execute('DELETE FROM audit WHERE action=? AND target=?',('duty_local_team-add','2'))
-    elif damage=='origin':db.conn.execute('UPDATE duty_local_revisions SET restored_from=1 WHERE revision=?',(current,))
+    if damage=='prior-payload':
+        db.conn.execute('UPDATE duty_local_revisions SET payload=? WHERE revision=1',('{}',))
+    elif damage=='missing-middle':
+        db.conn.execute('DELETE FROM duty_local_revisions WHERE revision=2')
+    elif damage=='missing-tail':
+        db.conn.execute('DELETE FROM duty_local_revisions WHERE revision=?',(current,))
+    elif damage=='missing-audit':
+        db.conn.execute('DELETE FROM audit WHERE action=? AND target=?',('duty_local_team-add','2'))
+    elif damage=='origin':
+        db.conn.execute('UPDATE duty_local_revisions SET restored_from=1 WHERE revision=?',(current,))
     db.conn.commit()
     before=[tuple(r) for r in db.conn.execute('SELECT * FROM duty_local_revisions').fetchall()]
-    with pytest.raises(ValueError,match='Saved planning data'):s.snapshot('admin')
-    with pytest.raises(ValueError,match='Saved planning data'):s.change('admin',current,'team-add',label='Refused')
+    with pytest.raises(ValueError,match='Saved planning data'):
+        s.snapshot('admin')
+    with pytest.raises(ValueError,match='Saved planning data'):
+        s.change('admin',current,'team-add',label='Refused')
     assert before==[tuple(r) for r in db.conn.execute('SELECT * FROM duty_local_revisions').fetchall()]
 
 
 def test_incomplete_legacy_snapshot_cannot_preview(console):
     s=packs(console)
     s.conn.execute('UPDATE device_setup_templates SET data=? WHERE name=?',('{}','pack'));s.conn.commit()
-    with pytest.raises(ValueError,match='Incomplete or unsupported'):s.preview('pack','name,host\nfixture,192.0.2.5')
+    with pytest.raises(ValueError,match='Incomplete or unsupported'):
+        s.preview('pack','name,host\nfixture,192.0.2.5')
     assert not console.m.inv.all()

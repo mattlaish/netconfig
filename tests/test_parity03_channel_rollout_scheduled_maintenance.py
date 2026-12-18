@@ -47,7 +47,8 @@ def test_rollout_changes_actual_next_sample_not_old_history(console):
     assert updated['id']==b['id'] and updated['status']=='WARNING'
     assert updated['limits']=={'latency_ms':{'warning_above':20}}
     assert m.channels.presentation(updated)['primary_result']['value']==30
-    with pytest.raises(ValueError):policy.apply_channel_rollout(m,p,'tester')
+    with pytest.raises(ValueError):
+        policy.apply_channel_rollout(m,p,'tester')
 
 
 def test_rollout_refuses_unit_mismatch(console):
@@ -55,7 +56,8 @@ def test_rollout_refuses_unit_mismatch(console):
     defs=b['channels'];defs[1]['unit']='s'
     m.db.conn.execute('UPDATE channel_sensors SET definitions=? WHERE id=?',(json.dumps(defs),b['id']))
     m.db.conn.commit()
-    with pytest.raises(ValueError,match='units differ'):policy.preview_channel_rollout(m,'root',a['id'])
+    with pytest.raises(ValueError,match='units differ'):
+        policy.preview_channel_rollout(m,'root',a['id'])
 
 
 @pytest.mark.parametrize('change',['source-policy','target-policy','host','scope','target-removed','off'])
@@ -65,11 +67,15 @@ def test_rollout_stale_review(console,change):
         current=m.channels.get(a['id']);m.channels.save_policy(a['id'],current['revision'],'state',{},'tester')
     elif change=='target-policy':
         m.channels.save_policy(b['id'],b['revision'],'state',{'latency_ms':{'critical_above':40}},'tester')
-    elif change=='host':m.inv.upsert(name='b',host='192.0.2.9')
-    elif change=='scope':apply(m,'device','b')
-    elif change=='target-removed':m.inv.upsert(name='b',monitor_ports='tcp/26')
+    elif change=='host':
+        m.inv.upsert(name='b',host='192.0.2.9')
+    elif change=='scope':
+        apply(m,'device','b')
+    elif change=='target-removed':
+        m.inv.upsert(name='b',monitor_ports='tcp/26')
     else:m.settings['optional_policy_inheritance']=False
-    with pytest.raises(ValueError):policy.apply_channel_rollout(m,p,'tester')
+    with pytest.raises(ValueError):
+        policy.apply_channel_rollout(m,p,'tester')
     assert m.channels.get(b['id'])['primary_channel']=='state'
 
 
@@ -81,7 +87,8 @@ def test_rollout_remote_excluded_and_no_missing_auto_creation(console):
     assert p['skipped']==[{'device':'c','reason':'No matching existing Sensor'}]
     m.settings['optional_site_collectors']=True
     Sites(m).configure('remote','Remote',['b'],'tester')
-    with pytest.raises(ValueError):policy.apply_channel_rollout(m,p,'tester')
+    with pytest.raises(ValueError):
+        policy.apply_channel_rollout(m,p,'tester')
     assert m.channels.get(b['id'])['revision']==b['revision']
     assert m.channels.for_device('c','service.port_state','tcp/25') is None
 
@@ -91,10 +98,12 @@ def test_rollout_transaction_on_audit_failure(console,monkeypatch):
     p=policy.preview_channel_rollout(m,'root',a['id'])
     original=m.db.audit
     def fail(actor,action,*args):
-        if action=='sensor_channel_policy_rollout':raise RuntimeError('injected audit failure')
+        if action=='sensor_channel_policy_rollout':
+            raise RuntimeError('injected audit failure')
         return original(actor,action,*args)
     monkeypatch.setattr(m.db,'audit',fail)
-    with pytest.raises(RuntimeError,match='injected'):policy.apply_channel_rollout(m,p,'tester')
+    with pytest.raises(RuntimeError,match='injected'):
+        policy.apply_channel_rollout(m,p,'tester')
     assert m.channels.get(b['id'])['revision']==b['revision']
 
 
@@ -128,14 +137,16 @@ def test_future_maintenance_actual_lifecycle(console):
 @pytest.mark.parametrize('value',[True,float('nan'),float('inf'),0,1e15,'tomorrow'])
 def test_scheduled_maintenance_invalid_time(console,value):
     m=hierarchy(console)
-    with pytest.raises(ValueError):policy.preview_maintenance(m,'root','Future',10,'reviewed',start_ts=value)
+    with pytest.raises(ValueError):
+        policy.preview_maintenance(m,'root','Future',10,'reviewed',start_ts=value)
 
 
 def test_schedule_refuses_crossed_start(console,monkeypatch):
     m=hierarchy(console);now=time.time();start=now+1
     p=policy.preview_maintenance(m,'root','Future',10,'reviewed',start_ts=start)
     monkeypatch.setattr(time,'time',lambda:start+1)
-    with pytest.raises(ValueError,match='future'):policy.apply_maintenance(m,p,'tester')
+    with pytest.raises(ValueError,match='future'):
+        policy.apply_maintenance(m,p,'tester')
     assert not m.db.list_maintenance_windows()
 
 
@@ -175,7 +186,8 @@ def test_weekly_local_schedule_materialized_fixed_scope(console):
     for ts in p['starts']:
         assert m.db.active_maintenance_window('a',ts)
         assert not m.db.active_maintenance_window('a',ts+1200)
-    with pytest.raises(ValueError,match='already applied'):policy.apply_maintenance(m,p,'tester')
+    with pytest.raises(ValueError,match='already applied'):
+        policy.apply_maintenance(m,p,'tester')
     m.inv.upsert(name='a',host='192.0.2.9')
     assert all(not m.db.active_maintenance_window('a',ts) for ts in p['starts'])
     assert all(m.db.active_maintenance_window('b',ts) for ts in p['starts'])
@@ -199,18 +211,22 @@ def test_recurring_schedule_stale_review_no_partial_windows(console,monkeypatch)
     p=policy.preview_maintenance(m,'root','Weekly',20,'reviewed',schedule=schedule)
     original=m.db.add_maintenance_window
     def fail(name,device,start,*args):
-        if start==p['starts'][1]:raise RuntimeError('second occurrence failure')
+        if start==p['starts'][1]:
+            raise RuntimeError('second occurrence failure')
         return original(name,device,start,*args)
     monkeypatch.setattr(m.db,'add_maintenance_window',fail)
-    with pytest.raises(RuntimeError,match='second occurrence'):policy.apply_maintenance(m,p,'tester')
+    with pytest.raises(RuntimeError,match='second occurrence'):
+        policy.apply_maintenance(m,p,'tester')
     assert not m.db.list_maintenance_windows()
 
 
 def test_schedule_invalid_zone_and_mixed_start(console):
     m=hierarchy(console)
     p={'local_start':'2026-12-20T09:00','zone':'Invalid/Zone','weeks':1}
-    with pytest.raises(ValueError,match='time zone'):policy.preview_maintenance(m,'root','Weekly',20,'reviewed',schedule=p)
-    with pytest.raises(ValueError,match='either'):policy.preview_maintenance(m,'root','Weekly',20,'reviewed',time.time()+900,schedule=p)
+    with pytest.raises(ValueError,match='time zone'):
+        policy.preview_maintenance(m,'root','Weekly',20,'reviewed',schedule=p)
+    with pytest.raises(ValueError,match='either'):
+        policy.preview_maintenance(m,'root','Weekly',20,'reviewed',time.time()+900,schedule=p)
 
 
 def identity_setup(console,monkeypatch):
@@ -233,7 +249,8 @@ def test_existing_chassis_alias_conflict_blocks_reviewed_creation(console,monkey
     assert hints['conflict'] and hints['managed_identity_matches'][0]['chassis_serial']=='SN1'
     assert len(seen)==1
     d.review(m,ident,'tester');p=s.preview('starter','name,host\nnew,192.0.2.2');p['discovery_run_id']=ident
-    with pytest.raises(ValueError,match='conflicting'):s.apply(p,'tester')
+    with pytest.raises(ValueError,match='conflicting'):
+        s.apply(p,'tester')
     assert not m.inv.get('new')
 
 
@@ -245,7 +262,8 @@ def test_new_chassis_evidence_refuses_stale_enrollment(console,monkeypatch):
     assert not d.runs(m)[0]['results'][0]['hints']['conflict']
     d.review(m,ident,'tester');p=s.preview('starter','name,host\nnew,192.0.2.2');p['discovery_run_id']=ident
     m.db.set_topology_device_identity('router',{'chassis_mac':'00:11:22:33:44:55'})
-    with pytest.raises(ValueError,match='identity changed'):s.apply(p,'tester')
+    with pytest.raises(ValueError,match='identity changed'):
+        s.apply(p,'tester')
     assert not m.inv.get('new') and len(seen)==1
 
 

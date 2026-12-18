@@ -105,25 +105,32 @@ def test_bad_metric_wire_type_is_unknown(monkeypatch):
 @pytest.mark.parametrize('bad',[True,2**31,-2**31-1,'10',[],[1]])
 def test_metric_validation_rejects_invalid_vector(bad):
     p=metric_proof();p['rows'][0]['metrics'][0]=bad
-    with pytest.raises(ValueError):route.validate(p)
+    with pytest.raises(ValueError):
+        route.validate(p)
 
 
 def test_metric_validation_rejects_mixed_columns_and_legacy_rows():
     p=metric_proof();p['rows'][0]['metrics'][0]=None
-    with pytest.raises(ValueError):route.validate(p)
+    with pytest.raises(ValueError):
+        route.validate(p)
     p=metric_proof();p['rows'][0].pop('metrics')
-    with pytest.raises(ValueError):route.validate(p)
+    with pytest.raises(ValueError):
+        route.validate(p)
 
 
 @pytest.mark.parametrize('case,expected',[('equal','equal_reported_metrics_ecmp_candidate'),('different','different_reported_metrics_no_selection'),('unused','metric_evidence_unavailable'),('different_protocol','incomparable_or_duplicate_routes'),('legacy','metric_evidence_unavailable'),('different_policy','incomparable_or_duplicate_routes')])
 def test_historical_metric_assessment_does_not_select_paths(setup,case,expected):
     m,s,cfg=setup;t=time.time()-20;p=metric_proof()
-    if case=='different':p['rows'][1]['metrics'][0]=11
+    if case=='different':
+        p['rows'][1]['metrics'][0]=11
     elif case=='unused':
-        for row in p['rows']:row['metrics'][0]=-1
-    elif case=='different_protocol':p['rows'][1]['protocol']=13
+        for row in p['rows']:
+            row['metrics'][0]=-1
+    elif case=='different_protocol':
+        p['rows'][1]['protocol']=13
     elif case=='legacy':
-        for row in p['rows']:row.pop('metrics')
+        for row in p['rows']:
+            row.pop('metrics')
     elif case=='different_policy':
         r=p['rows'][1];r['index']=r['index'].replace('.24.2.0.0.','.24.2.0.1.');r.update(route.parse_index(r['index']))
     archive(m,cfg,1,'a','routes',t,p)
@@ -160,15 +167,18 @@ def test_named_route_targets_worker_and_ingest_with_scope(setup,monkeypatch):
 
 def test_rt_proof_requires_named_authenticated_view():
     p=proof([V4]);p['route_targets']=rt_proof(rt_row('RED',2))
-    with pytest.raises(ValueError):site_snmp.validate_result(job('routes'),result('routes',p))
+    with pytest.raises(ValueError):
+        site_snmp.validate_result(job('routes'),result('routes',p))
     p.update(route.mapped_scope('ctx','BLUE'))
-    with pytest.raises(ValueError):site_snmp.validate_result(job('routes'),result('routes',p))
+    with pytest.raises(ValueError):
+        site_snmp.validate_result(job('routes'),result('routes',p))
 
 
 @pytest.mark.parametrize('mutator',[lambda r:r.update(direction=2),lambda r:r.update(native_vrf='OTHER'),lambda r:r.update(status=True),lambda r:r.update(target_hex='ff'),lambda r:r.update(index='01.65.1.1')])
 def test_rt_validation_rejects_bad_identity_or_type(mutator):
     row=rt_row('BLUE',1);mutator(row)
-    with pytest.raises(ValueError):policy.validate(rt_proof(row))
+    with pytest.raises(ValueError):
+        policy.validate(rt_proof(row))
 
 
 def test_rt_exact_octets_and_relation_budget(monkeypatch):
@@ -227,13 +237,15 @@ def test_real_udp_worker_retains_signed_metric_and_unsigned_counter():
                     pairs.append(snmp.enc_seq(snmp.enc_oid(out),val))
                 reply=snmp._tlv(snmp.GET_RESPONSE,snmp.enc_int(pdu[0][1])+snmp.enc_int(0)+snmp.enc_int(0)+snmp.enc_seq(*pairs))
                 sock.sendto(snmp.enc_seq(snmp.enc_int(1),snmp.enc_octet(community),reply),addr)
-        except Exception as exc:errors.append(exc)
+        except Exception as exc:
+            errors.append(exc)
         finally:sock.close()
     thread=threading.Thread(target=responder,daemon=True);thread.start()
     proc=monitor_schedule.CheckProcess(job('routes',host='127.0.0.1',port=port,credential={'community':community},route_metrics=True,hard_deadline=90))
     try:
         until=time.monotonic()+6
-        while not proc.done() and time.monotonic()<until:time.sleep(.01)
+        while not proc.done() and time.monotonic()<until:
+            time.sleep(.01)
         assert proc.done();r=proc.result();assert r[0]['status']=='observed' and r[0]['evidence']['rows'][0]['metrics']==[10,-1,-1,-1,-1]
         assert community not in str(r)
     finally:proc.stop();thread.join(timeout=6)
@@ -252,33 +264,44 @@ def test_pg_admission_checkpoint_uses_db_clock_and_guard_with_sqlite_store(setup
     class Proxy:
         dialect='postgres'
         @property
-        def _transaction_depth(self):return conn._transaction_depth
+        def _transaction_depth(self):
+            return conn._transaction_depth
         def execute(self,sql,params=()):
             calls.append(sql)
-            if sql.startswith(('SELECT pg_advisory_xact_lock','SELECT set_config')):return None
-            if sql=='SHOW transaction_isolation':return SimpleNamespace(fetchone=lambda:dict(transaction_isolation='read committed'))
-            if sql.startswith('SELECT EXTRACT(EPOCH FROM clock_timestamp())'):return SimpleNamespace(fetchone=lambda:dict(now=now[0]))
-            if sql.startswith('SELECT to_regclass('):return SimpleNamespace(fetchone=lambda:dict(present=params[0] if site.table_present(conn,params[0]) else None))
+            if sql.startswith(('SELECT pg_advisory_xact_lock','SELECT set_config')):
+                return None
+            if sql=='SHOW transaction_isolation':
+                return SimpleNamespace(fetchone=lambda:dict(transaction_isolation='read committed'))
+            if sql.startswith('SELECT EXTRACT(EPOCH FROM clock_timestamp())'):
+                return SimpleNamespace(fetchone=lambda:dict(now=now[0]))
+            if sql.startswith('SELECT to_regclass('):
+                return SimpleNamespace(fetchone=lambda:dict(present=params[0] if site.table_present(conn,params[0]) else None))
             return conn.execute(sql,params)
     pg=Proxy();monkeypatch.setattr(contract,'fence_ready',lambda c:False)
     with pytest.raises(RuntimeError,match='guard is missing'):
-        with conn.transaction():site_roster.record_route_admission(pg,'branch',jobs)
+        with conn.transaction():
+            site_roster.record_route_admission(pg,'branch',jobs)
     monkeypatch.setattr(contract,'fence_ready',lambda c:True)
-    with pytest.raises(RuntimeError,match='owning transaction'):site_roster.record_route_admission(pg,'branch',jobs)
-    with conn.transaction():site_roster.record_route_admission(pg,'branch',jobs)
+    with pytest.raises(RuntimeError,match='owning transaction'):
+        site_roster.record_route_admission(pg,'branch',jobs)
+    with conn.transaction():
+        site_roster.record_route_admission(pg,'branch',jobs)
     first=site_roster.as_of(pg,'branch',now[0]);assert first['recorded_at']==now[0] and first['route_admission']['sw'][0]['since']==now[0]
     assert any('clock_timestamp()' in sql for sql in calls) and 'fixture-community' not in str(first)
     now[0]+=1
-    with conn.transaction():site_roster.record_route_admission(pg,'branch',jobs)
+    with conn.transaction():
+        site_roster.record_route_admission(pg,'branch',jobs)
     assert site_roster.as_of(pg,'branch',now[0])['revision']==first['revision']
     with pytest.raises(RuntimeError,match='injected'):
         with conn.transaction():
             site_roster.record_route_admission(pg,'branch',[])
             raise RuntimeError('injected')
     assert site_roster.as_of(pg,'branch',now[0])['revision']==first['revision']
-    with conn.transaction():site_roster.record_route_admission(pg,'branch',[])
+    with conn.transaction():
+        site_roster.record_route_admission(pg,'branch',[])
     assert site_roster.as_of(pg,'branch',now[0])['route_admission']=={'sw':[]}
     now[0]+=1
-    with conn.transaction():site_roster.record_route_admission(pg,'branch',jobs)
+    with conn.transaction():
+        site_roster.record_route_admission(pg,'branch',jobs)
     assert site_roster.as_of(pg,'branch',now[0])['route_admission']['sw'][0]['since']==now[0]
     assert site_roster.as_of(pg,'branch',first['recorded_at'])==first

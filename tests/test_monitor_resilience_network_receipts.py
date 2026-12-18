@@ -39,7 +39,8 @@ def test_pair_receipt_and_legacy_views_atomic(m,monkeypatch):
     def fail(*args,**kwargs):
         orig(*args,**kwargs);raise OSError('fixture write failure')
     monkeypatch.setattr(m.db,'set_mac_table',fail)
-    with pytest.raises(OSError):save(m,dev,'network_tables',pair('192.0.2.20'),stamp+1,'two')
+    with pytest.raises(OSError):
+        save(m,dev,'network_tables',pair('192.0.2.20'),stamp+1,'two')
     assert prior==[m.db.get_ip_neighbors('sw'),m.db.get_vlan_fdb('sw'),m.db.get_arp('sw'),m.db.get_mac_table('sw'),current(m,'network_tables')]
     assert count(m,'monitor_skipped_receipts')==1
     monkeypatch.setattr(m.db,'set_mac_table',orig)
@@ -90,7 +91,8 @@ def test_protocol_receipts_and_empty_preserve_other_protocol(m):
 def test_network_capacity_refusal_is_atomic(m,monkeypatch):
     _device(m,'sw','192.0.2.1',snmp_version='v2c');dev=m.inv.get('sw');stamp=time.time()-20
     save(m,dev,'network_tables',pair(),stamp,'one');monkeypatch.setattr(p,'MAX_COMPACT_RECEIPTS',1)
-    with pytest.raises(p.EvidenceCapacityExceeded):save(m,dev,'network_tables',pair('192.0.2.20'),stamp+1,'two')
+    with pytest.raises(p.EvidenceCapacityExceeded):
+        save(m,dev,'network_tables',pair('192.0.2.20'),stamp+1,'two')
     assert count(m,'monitor_skipped_receipts')==1 and m.db.get_arp('sw')[0]['ip']=='192.0.2.10'
     assert current(m,'network_tables')['ts']==stamp
 
@@ -207,13 +209,15 @@ def test_projection_gap_actual_counts_and_recovery(console,monkeypatch):
     for module in (p,sensor,sensor_channels):
         monkeypatch.setattr(module,'history_space_available',lambda _:False)
     before=(count(m,'sensor_observations'),count(m,'sensor_channel_samples'))
-    for v in (1,2): p.central_aggregate_projection(m,lambda:projection(m,v))
+    for v in (1,2):
+        p.central_aggregate_projection(m,lambda:projection(m,v))
     assert before==(count(m,'sensor_observations'),count(m,'sensor_channel_samples'))
     gaps=projection_gaps(m); assert len(gaps)==2 and all(r['end_ts'] is None for r in gaps)
     assert [(r['device'],r['scalar_skipped'],r['channel_skipped']) for r in sorted(gaps,key=lambda r:r['device'])]==[('',2,0),('sw',0,2)]
     code,_,body=console.request('GET','/snmp?device=sw',token=console.session())
     assert code==200 and 'Derived monitoring history gaps' in body and '2 Channel rows skipped' in body
-    for module in (p,sensor,sensor_channels): monkeypatch.setattr(module,'history_space_available',lambda _:True)
+    for module in (p,sensor,sensor_channels):
+        monkeypatch.setattr(module,'history_space_available',lambda _:True)
     p.central_aggregate_projection(m,lambda:projection(m,3))
     assert all(r['end_ts']>=r['start_ts'] for r in projection_gaps(m))
     assert count(m,'sensor_observations')>before[0] and count(m,'sensor_channel_samples')==before[1]+1

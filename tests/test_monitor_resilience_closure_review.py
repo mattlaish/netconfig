@@ -77,7 +77,7 @@ def test_worker_past_absolute_deadline_never_collects(tmp_path):
     env=dict(os.environ,NETCONFIG_LOCAL_WORKER_DEADLINE=str(time.monotonic()-1))
     code='''import sys,pathlib
 from netconfig import monitor_worker as w
-w.collect=lambda job:pathlib.Path(sys.argv[1]).write_text('executed')
+w.collect=lambda job,**kwargs:pathlib.Path(sys.argv[1]).write_text('executed')
 w.main()
 '''
     proc=subprocess.run([sys.executable,'-B','-c',code,str(marker)],input=b'{}',env=env,
@@ -136,7 +136,8 @@ def test_manual_tcp_http_actual_loopback_worker(m,monkeypatch):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             self.send_response(200);self.end_headers();self.wfile.write(b'fixture')
-        def log_message(self,*args):pass
+        def log_message(self,*args):
+            pass
     server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
     thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
     port=server.server_address[1];target=f'http://127.0.0.1:{port}/health'
@@ -158,9 +159,12 @@ def test_manual_service_worker_timeout_and_identity_rejected(m,monkeypatch):
         def __init__(self,job):
             assert job['_local_claim_fds'] and job['hard_deadline']
             self.job=job;self.expired=job['target']=='tcp/25'
-        def done(self):return True
-        def result(self):return [{'kind':'port','target':'tcp/999','status':'closed','value':1}]
-        def stop(self):stopped.append(self.job['target'])
+        def done(self):
+            return True
+        def result(self):
+            return [{'kind':'port','target':'tcp/999','status':'closed','value':1}]
+        def stop(self):
+            stopped.append(self.job['target'])
     monkeypatch.setattr(sched,'CheckProcess',Process)
     rows=monitor.run_device_checks(m,m.inv.get('app'))
     assert [r['status'] for r in rows]==['unknown','unknown']

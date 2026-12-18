@@ -45,7 +45,8 @@ def test_source_label_alone_and_old_replay_not_credited(console):
     rows=m.db.conn.execute('SELECT payload FROM sensor_channel_samples WHERE sensor_key=?',(item['id'],)).fetchall()
     assert all('site_availability_evidence' not in json.loads(r['payload']) for r in rows)
     end=time.time();assert site_sla.report(m,'branch',t,end,now=end)['seconds']['UP']==0
-    with pytest.raises(ValueError,match='central'):stop_checks.scoped_preview(m,'sensor',item['id'])
+    with pytest.raises(ValueError,match='central'):
+        stop_checks.scoped_preview(m,'sensor',item['id'])
 
 
 def test_site_ping_fresh_accepted_evidence(console):
@@ -66,4 +67,5 @@ def test_site_business_hours_clip_partial_days_and_weekend():
     a,b=stamp(11,10),stamp(14,10)
     rows=[{'start':a,'end':stamp(11,12),'state':'UP'}, {'start':stamp(11,12),'end':b,'state':'UNKNOWN'}]
     assert site_sla.business_seconds(rows,a,b,'09:00','17:00')=={'UP':7200,'DOWN':0,'UNKNOWN':21600,'PAUSED':0}
-    with pytest.raises(ValueError):site_sla.business_seconds(rows,a,b,'17:00','09:00')
+    with pytest.raises(ValueError):
+        site_sla.business_seconds(rows,a,b,'17:00','09:00')

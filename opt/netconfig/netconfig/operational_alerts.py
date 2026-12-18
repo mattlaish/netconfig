@@ -550,7 +550,8 @@ class OperationalAlertLifecycle:
                 if pause:
                     held=self.db.defer_notification(row['id'],now,min(pause['end_ts'],now+60),
                         'Notification-only hold '+pause['batch']+': delivery deferred')
-                    if held:out.append(held)
+                    if held:
+                        out.append(held)
                     continue
             # A new reviewed policy may have committed during the prior delivery.
             # Re-read for each alert; a queue-time policy is not delivery authority.
@@ -577,7 +578,8 @@ class OperationalAlertLifecycle:
                             continue
                         if verdict=="wait":
                             held=self.db.defer_notification(row["id"],now,now+60,"Awaiting linked Down observations; delivery deferred")
-                            if held:out.append(held)
+                            if held:
+                                out.append(held)
                             continue
                     if row["kind"]=="ALERT_RESOLVED":
                         verdict=policy.recovery_delay(self,alert,now,effective_policy["recovery_delay_seconds"],since=row["created_ts"])
@@ -586,11 +588,13 @@ class OperationalAlertLifecycle:
                             continue
                         if verdict=="wait":
                             held=self.db.defer_notification(row["id"],now,now+60,"Awaiting linked Up observations; delivery deferred")
-                            if held:out.append(held)
+                            if held:
+                                out.append(held)
                             continue
                 except (ValueError,TypeError,RecursionError,OverflowError):
                     held=self.db.defer_notification(row["id"],now,now+60,"Notification scope or evidence invalid; delivery deferred")
-                    if held:out.append(held)
+                    if held:
+                        out.append(held)
                     continue
             if alert and (not self._sensor_current(alert.get("correlation_key"),alert["device"],now)
                           or (row["kind"] == "ALERT_OPEN" and not self._link_admitted(
@@ -603,7 +607,8 @@ class OperationalAlertLifecycle:
             if row["kind"] in policy.ALERT_KINDS:
                 if invalid:
                     held=self.db.defer_notification(row["id"],now,now+60,"Notification policy invalid or unsupported; delivery deferred")
-                    if held:out.append(held)
+                    if held:
+                        out.append(held)
                     continue
                 if row["kind"] in policy.FOLLOWUPS and (configured is None or not policy.followup_current(self,row,alert,now,effective_policy)
                         or (row["kind"]=="ALERT_REMINDER" and not effective_policy["max_repeats"])):
@@ -624,13 +629,15 @@ class OperationalAlertLifecycle:
                         result=notification_https.stage_independent(self,row,now)
                     except (ValueError,TypeError,RuntimeError,OSError,KeyError,RecursionError,OverflowError):
                         result=self.db.defer_notification(row['id'],now,now+60,'Independent HTTPS authority unavailable; no SMTP fallback')
-                    if result:out.append(result)
+                    if result:
+                        out.append(result)
                     continue
                 if configured is not None:
                     recipients,route_label=policy.route(effective_policy,row["kind"],now)
                     if not recipients:
                         held=self.db.defer_notification(row["id"],now,now+60,"No matching holiday route; delivery deferred" if route_label=="no matching holiday route" else "No matching on-call route; delivery deferred")
-                        if held:out.append(held)
+                        if held:
+                            out.append(held)
                         continue
                     delivery_settings=dict(self.manager.settings,smtp_to=",".join(recipients))
             tracked=bool(receipts.records(self.db.conn,row["id"]))
@@ -647,10 +654,12 @@ class OperationalAlertLifecycle:
                     pending,admitted=receipts.claim(self,row,delivery_settings,now,receipt_enabled,max_attempts)
                 except (ValueError,TypeError,RecursionError,OverflowError):
                     held=self.db.defer_notification(row["id"],now,now+60,"Recipient authority invalid; delivery deferred")
-                    if held:out.append(held)
+                    if held:
+                        out.append(held)
                     continue
                 if not pending:
-                    if admitted:out.append(admitted)
+                    if admitted:
+                        out.append(admitted)
                     continue
                 password,oauth_token=auth
                 from . import notification_email_actions as email_actions
@@ -673,16 +682,20 @@ class OperationalAlertLifecycle:
                     admitted,terminal=receipts.claim_legacy(self,row,now,alert_before=alert)
                 except (ValueError,TypeError,RecursionError,OverflowError):
                     held=self.db.defer_notification(row['id'],now,now+60,'Legacy notification authority unavailable')
-                    if held:out.append(held)
+                    if held:
+                        out.append(held)
                     continue
-                if terminal:out.append(terminal)
-                if not admitted:continue
+                if terminal:
+                    out.append(terminal)
+                if not admitted:
+                    continue
                 try:
                     accepted,_=mailer.send_mail(delivery_settings,subject,body,password=password,oauth_token=oauth_token)
                 except Exception:
                     accepted=False
                 updated=receipts.complete_legacy(self.db,admitted,accepted,time.time())
-                if updated:out.append(updated)
+                if updated:
+                    out.append(updated)
                 continue
             attempts = int(row.get("attempts") or 0) + 1
             try:

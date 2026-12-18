@@ -15,7 +15,8 @@ def evidence(specs):
     rows=[]
     for prefix,hop,index,kind in specs:
         net=ipaddress.ip_network(prefix); address=net.network_address
-        def vec(a): return '.'.join(map(str,a.packed))
+        def vec(a):
+            return '.'.join(map(str,a.packed))
         suffix='0.0' if not hop else f'{1 if ipaddress.ip_address(hop).version==4 else 2}.{len(ipaddress.ip_address(hop).packed)}.{vec(ipaddress.ip_address(hop))}'
         key=f'{1 if net.version==4 else 2}.{len(address.packed)}.{vec(address)}.{net.prefixlen}.2.0.0.{suffix}'
         rows.append(dict(index=key,**route.parse_index(key),ifindex=index,type=kind,protocol=2,status=1))
@@ -51,7 +52,8 @@ def test_dispatch_checkpoint_remove_and_readd(setup):
 def test_recursive_and_interface_identity(setup,mode):
     m,s,cfg=setup;t=time.time()-20;mac='02:00:00:00:00:02'
     archive(m,cfg,1,'b','interfaces',t+4 if mode=='future' else t,[dict(ifindex='7',phys=mac,uptime_ticks=100)])
-    if mode=='conflict':archive(m,cfg,7,'c','identity',t,identity(mac,'c'))
+    if mode=='conflict':
+        archive(m,cfg,7,'c','identity',t,identity(mac,'c'))
     archive(m,cfg,2,'a','ip_neighbors',t+1,[neighbor('192.0.2.1',mac)])
     specs=[('203.0.113.0/24','198.51.100.1',9 if mode=='ifindex_conflict' else 0,4),('198.51.100.0/24','198.51.100.1' if mode=='loop' else '192.0.2.1',2,4),('192.0.2.0/24','',2,3)]
     archive(m,cfg,3,'a','routes',t+2,evidence(specs))
@@ -124,11 +126,14 @@ def test_encrypted_vault_config_lifecycle(tmp_path,monkeypatch):
     assert b'ctx-blue' not in (tmp_path/'vault').read_bytes()
     original=(tmp_path/'vault').read_bytes()
     with monkeypatch.context() as patch:
-        def fail(): raise OSError('injected')
+        def fail():
+            raise OSError('injected')
         patch.setattr(v,'_flush',fail)
-        with pytest.raises(OSError):v.set_secret('route',snmp_route_contexts=scopes())
+        with pytest.raises(OSError):
+            v.set_secret('route',snmp_route_contexts=scopes())
     assert v.route_context_history()['revision']==3 and (tmp_path/'vault').read_bytes()==original
-    with pytest.raises(KeyError):v.get_secret('route')
+    with pytest.raises(KeyError):
+        v.get_secret('route')
     monkeypatch.setattr(vault_module,'_ROUTE_HISTORY_MAX_EVENTS',2)
     v.set_secret('route',snmp_route_contexts=scopes())
     assert v.route_context_history()['evicted']==2 and len(v.route_context_history()['events'])==2
@@ -136,7 +141,8 @@ def test_encrypted_vault_config_lifecycle(tmp_path,monkeypatch):
 
 def test_vault_configuration_history_http(console):
     _,cfg=console_setup(console);m=console.m
-    if not m.vault.exists():m.vault.create('fixture-password',iters=1000)
+    if not m.vault.exists():
+        m.vault.create('fixture-password',iters=1000)
     m.unlock_vault('fixture-password');token=console.session()
     status,_,_=console.request('POST','/vault-secret-save',form=dict(csrf='ux-csrf',name='vrf-history',snmp_route_context='ctx-blue',snmp_route_vrf='BLUE',snmp_auth_pass='NO-OUTPUT-PASSWORD'),token=token)
     assert status in (302,303)

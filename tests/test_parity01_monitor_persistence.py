@@ -63,7 +63,8 @@ def test_conflicting_replay_refused(manager, field, value):
     before=state(m)
     new=copy.deepcopy(batch)
     new[0][field] = new[0]['observed_at'] - 1 if field == 'observed_at' else value
-    with pytest.raises(ValueError): save(m,new)
+    with pytest.raises(ValueError):
+        save(m,new)
     assert state(m)==before
 
 
@@ -76,7 +77,8 @@ def test_mixed_new_and_previous_rolls_back(manager):
     assert save(manager,replay)==[] and state(manager)==before
     assert [r['sample_disposition'] for r in replay]==['replayed','replayed']
     batch[1].pop('sample_token'); batch[1]['status']='valid'
-    with pytest.raises(ValueError,match='Mixed new'): save(manager,batch)
+    with pytest.raises(ValueError,match='Mixed new'):
+        save(manager,batch)
     assert state(manager)==before
 
 
@@ -91,7 +93,8 @@ def test_full_transaction_rolls_back(manager, monkeypatch, phase):
         raise RuntimeError('injected after mutation')
     with monkeypatch.context() as patch:
         patch.setattr(obj,method,fail)
-        with pytest.raises(RuntimeError,match='injected'): save(m,batch)
+        with pytest.raises(RuntimeError,match='injected'):
+            save(m,batch)
     assert state(m)==before
     assert not m.db.conn.strict_site_projection
     save(m,batch)
@@ -116,19 +119,24 @@ def test_reserve_refusal_and_no_partial_write(manager, monkeypatch):
 def test_bad_result_rejected(manager,field,value):
     batch=rows();batch[0][field]=value
     before=state(manager)
-    with pytest.raises(ValueError): save(manager,batch)
+    with pytest.raises(ValueError):
+        save(manager,batch)
     assert state(manager)==before
 
 
 def test_budget_and_duplicate_token(manager, monkeypatch):
     before=state(manager)
-    with pytest.raises(ValueError,match='row budget'):save(manager,rows()*(MAX_ROWS//2+1))
+    with pytest.raises(ValueError,match='row budget'):
+        save(manager,rows()*(MAX_ROWS//2+1))
     batch=rows()
-    for r in batch:r['sample_token']='same'
-    with pytest.raises(ValueError,match='Duplicate'):save(manager,batch)
+    for r in batch:
+        r['sample_token']='same'
+    with pytest.raises(ValueError,match='Duplicate'):
+        save(manager,batch)
     from netconfig import monitor_persistence
     monkeypatch.setattr(monitor_persistence,'MAX_BYTES',10)
-    with pytest.raises(ValueError,match='byte budget'):save(manager,rows())
+    with pytest.raises(ValueError,match='byte budget'):
+        save(manager,rows())
     assert state(manager)==before
 
 
@@ -136,7 +144,8 @@ def test_config_change_refusal(manager):
     original=manager.inv.get('app')
     manager.inv.upsert(name='app',host='192.0.2.2')
     before=state(manager)
-    with pytest.raises(ValueError,match='configuration'):monitor.persist_results(manager,original,rows())
+    with pytest.raises(ValueError,match='configuration'):
+        monitor.persist_results(manager,original,rows())
     assert state(manager)==before
 
 
@@ -209,7 +218,8 @@ def test_duplicate_target_and_expired_raw_receipt(manager):
     with pytest.raises(ValueError,match='Duplicate central monitor target'):
         save(manager,[rows()[0],rows()[0]])
     batch=rows();batch[0]['observed_at']=time.time()-HISTORY_SECONDS-1
-    with pytest.raises(ValueError,match='identity or time'):save(manager,batch)
+    with pytest.raises(ValueError,match='identity or time'):
+        save(manager,batch)
     assert state(manager)==before
 
 
@@ -226,7 +236,8 @@ def test_ping_replay_shared_validator_and_exact_current(manager):
     scheduler._save(job,[copy.deepcopy(result)])
     assert state(m)==before
     changed=copy.deepcopy(result);changed['values']['loss']=1
-    with pytest.raises(ValueError,match='packet loss'):scheduler._save(job,[changed])
+    with pytest.raises(ValueError,match='packet loss'):
+        scheduler._save(job,[changed])
     assert state(m)==before
 
 
@@ -235,10 +246,14 @@ def test_ping_jitter_uses_only_unambiguous_reply_pairs(mutation):
     from netconfig import icmp
     from test_sensor_channels_ping import LINUX, WIN
     text=LINUX
-    if mutation=='duplicate':text=text.replace('icmp_seq=2','icmp_seq=1')
-    if mutation=='quantized':text=WIN.replace('time=2ms','time<1ms')
-    if mutation=='too_many':text='64 bytes: icmp_seq=3 time=2 ms\n'+text
-    if mutation=='non_reply':text='unrelated process time=99 ms\n'+text
+    if mutation=='duplicate':
+        text=text.replace('icmp_seq=2','icmp_seq=1')
+    if mutation=='quantized':
+        text=WIN.replace('time=2ms','time<1ms')
+    if mutation=='too_many':
+        text='64 bytes: icmp_seq=3 time=2 ms\n'+text
+    if mutation=='non_reply':
+        text='unrelated process time=99 ms\n'+text
     row=icmp.parse_output(text,1,4)
     assert row['status']=='up'
     assert row['values']['jitter']==(2 if mutation=='non_reply' else None)
@@ -281,7 +296,10 @@ def test_group_chart_distinct_cpu_resources_gap_and_keyboard_points():
     assert [s['label'] for s in group['series']]==['1','2']
     assert group['series'][0]['segments']==[[(70.,20.)],[(90.,30.)]]
     html=_render_telemetry_chart(group)
-    assert html.count('tabindex="0"')==4 and 'aria-label="1: 20 %' in html
+    # Four keyboard-reachable points (one per plotted sample, gap excluded)
+    # plus the scrollable value table region.
+    assert html.count('telemetry-point" ')==4 and html.count('tabindex="0"')==5
+    assert 'role="region" aria-label="Plotted values"' in html and 'aria-label="1: 20 %' in html
     assert not _chart_groups('app',sensors,{},allow_current=False)
 
 
@@ -290,7 +308,8 @@ def test_scheduler_storage_failure_not_fabricated_as_network_unknown(manager,mon
     from test_monitor_schedule import Process
     s=MonitorSchedule(manager,60,clock=lambda:0.,process_factory=Process)
     calls=[]
-    def refused(job,rows):calls.append(rows);raise RuntimeError('storage refusal')
+    def refused(job,rows):
+        calls.append(rows);raise RuntimeError('storage refusal')
     monkeypatch.setattr(s,'_save',refused)
     try:
         s.tick();next(iter(s.active.values()))[1].finished=True;s.tick()

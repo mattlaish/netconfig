@@ -31,15 +31,23 @@ def fixtures(monkeypatch, vendor='arista', issue=None):
                 calls.append(root)
                 assert snmp._STRICT_WALKS.get() and kw['raw_values'] is True
                 idx=INDEX[adapter];col=int(root.rsplit('.',1)[1]);assert col in cols
-                if issue=='timeout' and adapter!=f.ARISTA_FIB: raise snmp.SNMPError('private fixture')
-                if issue=='empty' or (issue=='partial' and adapter!=f.ARISTA_FIB and col==max(cols)): return []
-                if issue=='invalid_index':idx='999.999'
+                if issue=='timeout' and adapter!=f.ARISTA_FIB:
+                    raise snmp.SNMPError('private fixture')
+                if issue=='empty' or (issue=='partial' and adapter!=f.ARISTA_FIB and col==max(cols)):
+                    return []
+                if issue=='invalid_index':
+                    idx='999.999'
                 row=(root+'.'+idx, 0 if col==2 else 100)
-                if issue=='negative':row=(row[0],-1)
-                if issue=='bool':row=(row[0],True)
-                if issue=='outside':row=('1.3.6.1.2.1.1.1.0',100)
-                if issue=='duplicate':return [row,row]
-                if issue=='overflow':return [(root+'.'+str(i+1)+'.4',100) for i in range(33)]
+                if issue=='negative':
+                    row=(row[0],-1)
+                if issue=='bool':
+                    row=(row[0],True)
+                if issue=='outside':
+                    row=('1.3.6.1.2.1.1.1.0',100)
+                if issue=='duplicate':
+                    return [row,row]
+                if issue=='overflow':
+                    return [(root+'.'+str(i+1)+'.4',100) for i in range(33)]
                 return [row]
         return old_walk(host,root,**kw)
     monkeypatch.setattr(snmp,'get_oids',get);monkeypatch.setattr(snmp,'walk_subtree',walk)
@@ -56,7 +64,8 @@ def test_parent_contract_upgrade_only(monkeypatch):
     conn=SimpleNamespace(dialect='postgres',_transaction_depth=1)
     monkeypatch.setattr(c,'_guards',lambda conn:[dict(table_name=t,enabled='A',kind=62,function_name=c.FUNCTION,body=c.function_body('site04-route-metrics-admission-v3'),function_schema='nc',table_schema='nc') for t in c.GUARDED_TABLES])
     monkeypatch.setenv('NETCONFIG_SITE04_DB_FENCE_UPGRADE','1')
-    with pytest.raises(RuntimeError,match='unknown or incomplete'):c.upgrade_previous_fence(SimpleNamespace(db=SimpleNamespace(conn=conn)))
+    with pytest.raises(RuntimeError,match='unknown or incomplete'):
+        c.upgrade_previous_fence(SimpleNamespace(db=SimpleNamespace(conn=conn)))
 
 @pytest.mark.parametrize('vendor',['cisco','arista'])
 def test_negotiation_and_history(setup,monkeypatch,vendor):
@@ -86,20 +95,26 @@ def test_independent_failure(monkeypatch,issue):
 @pytest.mark.parametrize('mutate',[lambda p:p.update(vendor='cisco'),lambda p:p.update(sysobjectid=OID['cisco']),lambda p:p['tables'].reverse(),lambda p:p['tables'][0]['rows'][0].update(address_family=True),lambda p:p['tables'][0]['rows'][0].update(active_routes=-1),lambda p:p['tables'][0]['rows'].append(copy.deepcopy(p['tables'][0]['rows'][0])),lambda p:p['tables'][0].update(state='unavailable'),lambda p:p['tables'][1]['rows'][0].update(resource_hex='ff'),lambda p:p['tables'][0]['rows'][0].update(hardware_installed=True)])
 def test_invalid_proof(monkeypatch,mutate):
     fixtures(monkeypatch);j=resource_job();r=site_snmp.collect(j);p=r[0]['evidence'];mutate(p['fib_resources'])
-    with pytest.raises(ValueError):site_snmp.validate_result(j,result('routes',p))
+    with pytest.raises(ValueError):
+        site_snmp.validate_result(j,result('routes',p))
 
 
 def test_unassigned_or_wrong_vendor_refused(monkeypatch):
     fixtures(monkeypatch);j=resource_job();r=site_snmp.collect(j)
-    with pytest.raises(ValueError):site_snmp.validate_result(dict(j,route_fib_resources='cisco'),r)
+    with pytest.raises(ValueError):
+        site_snmp.validate_result(dict(j,route_fib_resources='cisco'),r)
     j.pop('route_fib_resources')
-    with pytest.raises(ValueError):site_snmp.validate_result(j,r)
-    with pytest.raises(ValueError):site_snmp.validate_job(job('routes',route_fib_resources='arista'))
-    with pytest.raises(ValueError):site_snmp.validate_job(resource_job('unknown'))
+    with pytest.raises(ValueError):
+        site_snmp.validate_result(j,r)
+    with pytest.raises(ValueError):
+        site_snmp.validate_job(job('routes',route_fib_resources='arista'))
+    with pytest.raises(ValueError):
+        site_snmp.validate_job(resource_job('unknown'))
 
 @pytest.mark.parametrize('index',['4.84.67.65.77.2.76.51','1.256.0.0','0.0.0','36.1.0.0','1.65.0.0.1','01.65.0.0'])
 def test_bad_resource_index(index):
-    with pytest.raises(ValueError):f.parse_index(f.ARISTA_HW,index)
+    with pytest.raises(ValueError):
+        f.parse_index(f.ARISTA_HW,index)
 
 
 def test_history_http(console,monkeypatch):
@@ -130,7 +145,8 @@ def test_long_legal_arista_index(monkeypatch):
     monkeypatch.setattr(snmp,'walk_subtree',walk)
     p=site_snmp.collect(resource_job())[0]['evidence']['fib_resources'];row=p['tables'][1]['rows'][0]
     assert row['resource_hex']=='41'*35 and row['max_entries']==2**32-1
-    with pytest.raises(ValueError):site_snmp._walk('192.0.2.1',f.TABLES[f.ARISTA_HW][0]+'.4',32,{},raw_values=True)
+    with pytest.raises(ValueError):
+        site_snmp._walk('192.0.2.1',f.TABLES[f.ARISTA_HW][0]+'.4',32,{},raw_values=True)
 
 
 def test_cef_and_tcam_can_coexist(setup,monkeypatch):
@@ -153,7 +169,8 @@ def test_unmapped_evidence_refused(monkeypatch):
     fixtures(monkeypatch);p=site_snmp.collect(resource_job())[0]['evidence']
     from netconfig import site_route_evidence as route
     p.pop('context_name');p.pop('vrf_label');p['context']=route.CONTEXT
-    with pytest.raises(ValueError,match='authenticated mapped view'):route.validate(p)
+    with pytest.raises(ValueError,match='authenticated mapped view'):
+        route.validate(p)
 
 
 def test_wire_integer_decode_is_lossless():

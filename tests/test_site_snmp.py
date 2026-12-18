@@ -374,12 +374,11 @@ def test_strict_partial_neighbor_walk_not_a_replacement(monkeypatch,category,leg
         return {}
     monkeypatch.setattr(snmp,'walk_table',walk)
     central=snmp.poll_ip_neighbors if category=='ip_neighbors' else snmp.poll_vlan_fdb
-    # Existing central behavior includes the string 'None' for missing MACs.
-    # Keep the legacy path unchanged in this SITE-04-only correction.
+    # Central (non-strict) polling drops the incomplete row instead of
+    # storing a placeholder MAC such as the string 'None'.
     rows=central('192.0.2.1')
-    assert len(rows)==(2 if category=='ip_neighbors' else 1)
-    if category=='ip_neighbors':
-        assert rows[1]['mac']=='None'
+    assert len(rows)==1
+    assert all(row['mac'] not in ('','None') for row in rows)
     from netconfig import site_snmp_quality as quality
     collected=site_snmp.collect(job(category))
     assert collected[0]['status']=='unknown'

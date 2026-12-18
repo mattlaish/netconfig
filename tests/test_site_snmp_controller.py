@@ -315,9 +315,11 @@ def test_locked_vault_does_not_ack_or_retire_pending(setup,monkeypatch):
     assert s.all()[0]['last_seq']==0
     m._vault_unlocked=True
     project=site._project_one
-    def fail(*args): raise RuntimeError('retry me')
+    def fail(*args):
+        raise RuntimeError('retry me')
     monkeypatch.setattr(site,'_project_one',fail)
-    with pytest.raises(RuntimeError,match='retry me'): send(s,cfg,payload)
+    with pytest.raises(RuntimeError,match='retry me'):
+        send(s,cfg,payload)
     m._vault_unlocked=False
     monkeypatch.setattr(site,'_project_one',project)
     s.project('branch')
@@ -344,9 +346,11 @@ def test_rotation_retires_pending_without_new_epoch_projection(setup,monkeypatch
     m,s,cfg=setup
     j=assignment(s,cfg)['system']; payload=samples(j,result('system',facts()),time.time()-2)
     run=site._project_one
-    def fail(*a): raise RuntimeError('injected')
+    def fail(*a):
+        raise RuntimeError('injected')
     monkeypatch.setattr(site,'_project_one',fail)
-    with pytest.raises(RuntimeError,match='injected'): send(s,cfg,payload)
+    with pytest.raises(RuntimeError,match='injected'):
+        send(s,cfg,payload)
     assert count(m,'site_snmp_pending')==1
     new=s.configure('branch','Branch',['sw'],'test'); new['instance']='c'*32
     monkeypatch.setattr(site,'_project_one',run)

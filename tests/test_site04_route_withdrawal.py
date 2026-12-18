@@ -53,21 +53,36 @@ def test_wire_valid(indexes,inactive):
 @pytest.mark.parametrize('change',['unassigned','v2c','unmapped','neighbor','status','duplicate','wrong_index','count','identity','uptime','core','truncated','timeout','active_conflict'])
 def test_invalid(change):
     j=assigned(); r=report([V6],[V4]); p=r[0][w.FIELD]
-    if change=='unassigned': j.pop(w.FLAG)
-    elif change=='v2c': j['version']='v2c'
-    elif change=='unmapped': j.pop('route_scope')
-    elif change=='neighbor': j['target']='route_neighbors'
-    elif change=='status': p['inactive'][0]['status']=6
-    elif change=='duplicate': p['inactive']*=2
-    elif change=='wrong_index': p['inactive'][0]['index']=V4[:-1]+'2'
-    elif change=='count': p['count']=1
-    elif change=='identity': p['identity']['boots']=True
-    elif change=='uptime': p['uptime_after']=99
-    elif change=='core': p['inactive'][0]['ifindex']=True
-    elif change=='truncated': r[0]['detail']=q.encode_resources('missing_identity',{'route_rows':'invalid_or_incomplete'},[['route_rows',V4,'missing_identity']],True)
-    elif change=='timeout': r=site_snmp.unknown('routes',job=j,reason='timeout');r[0][w.FIELD]=p
-    elif change=='active_conflict': p['inactive'][0]['index']=V6
-    with pytest.raises(ValueError): site_snmp.validate_result(j,r)
+    if change=='unassigned':
+        j.pop(w.FLAG)
+    elif change=='v2c':
+        j['version']='v2c'
+    elif change=='unmapped':
+        j.pop('route_scope')
+    elif change=='neighbor':
+        j['target']='route_neighbors'
+    elif change=='status':
+        p['inactive'][0]['status']=6
+    elif change=='duplicate':
+        p['inactive']*=2
+    elif change=='wrong_index':
+        p['inactive'][0]['index']=V4[:-1]+'2'
+    elif change=='count':
+        p['count']=1
+    elif change=='identity':
+        p['identity']['boots']=True
+    elif change=='uptime':
+        p['uptime_after']=99
+    elif change=='core':
+        p['inactive'][0]['ifindex']=True
+    elif change=='truncated':
+        r[0]['detail']=q.encode_resources('missing_identity',{'route_rows':'invalid_or_incomplete'},[['route_rows',V4,'missing_identity']],True)
+    elif change=='timeout':
+        r=site_snmp.unknown('routes',job=j,reason='timeout');r[0][w.FIELD]=p
+    elif change=='active_conflict':
+        p['inactive'][0]['index']=V6
+    with pytest.raises(ValueError):
+        site_snmp.validate_result(j,r)
 
 
 @pytest.mark.parametrize('other',[True,False])
@@ -92,11 +107,16 @@ def test_no_withdrawal_without_exact_prior(setup,monkeypatch,kind):
     m,s,cfg,j=start(setup,monkeypatch)
     t=time.time()
     a=report([V4,V6]); b=report([V6],[V4],up=104)
-    if kind=='no_anchor': a[0].pop(w.FIELD)
-    if kind=='changed_core': b[0][w.FIELD]['inactive'][0]['ifindex']=2
-    if kind=='boot': b[0][w.FIELD]['identity']['boots']=2
-    if kind=='uptime': b=report([V6],[V4],up=99)
-    if kind=='different_index': b=report([V6],[V4[:-1]+'2'],up=104)
+    if kind=='no_anchor':
+        a[0].pop(w.FIELD)
+    if kind=='changed_core':
+        b[0][w.FIELD]['inactive'][0]['ifindex']=2
+    if kind=='boot':
+        b[0][w.FIELD]['identity']['boots']=2
+    if kind=='uptime':
+        b=report([V6],[V4],up=99)
+    if kind=='different_index':
+        b=report([V6],[V4[:-1]+'2'],up=104)
     send(s,cfg,samples(j,a,t))
     assert set(resources(m))=={V4,V6}
     monkeypatch.setattr(inv.time,"time",lambda:t+(200 if kind=="old" else 5))
@@ -132,8 +152,10 @@ def test_worker_actual_walk_and_exact_get(monkeypatch,only_inactive):
         assert kw['v3'].context_name==SCOPE['context_name'].encode() and snmp._STRICT_WALKS.get()
         kw['v3']._engines[(host,j['port'])]=(engine,1,100)
         known={w.identity.ENGINE_ID.lstrip('.'):engine,w.identity.ENGINE_BOOTS.lstrip('.'):1,route.COUNT.lstrip('.'):n}
-        if snmp.SYS['sysUpTime'].lstrip('.') in oids: known[snmp.SYS['sysUpTime'].lstrip('.')]=next(clocks)
-        for k,col in route.COLUMNS.items(): known[f'{route.BASE}.{col}.{V4}']={'ifindex':1,'type':4,'protocol':2,'status':2}[k]
+        if snmp.SYS['sysUpTime'].lstrip('.') in oids:
+            known[snmp.SYS['sysUpTime'].lstrip('.')]=next(clocks)
+        for k,col in route.COLUMNS.items():
+            known[f'{route.BASE}.{col}.{V4}']={'ifindex':1,'type':4,'protocol':2,'status':2}[k]
         return [(o,known[o]) for o in oids]
     def walk(host,root,**kw):
         col=int(root.split('.')[-1]); return [(root+'.'+i,str({7:1,8:4 if i==V4 else 3,9:2,17:2 if i==V4 else 1}[col])) for i in idxs]
@@ -154,7 +176,8 @@ def test_archive_eviction_and_rollback(setup,monkeypatch):
     def fail(*a,**kw):
         real(*a,**kw);raise RuntimeError('withdrawal fixture rollback')
     monkeypatch.setattr(inv,'_save',fail)
-    with pytest.raises(RuntimeError): send(s,cfg,samples(j,report([],[V4],up=104),t+1,2))
+    with pytest.raises(RuntimeError):
+        send(s,cfg,samples(j,report([],[V4],up=104),t+1,2))
     assert 'withdrawal_observation' not in resources(m)[V4]
     assert count(m,'site_snmp_history')==1 and count(m,'site_snmp_pending')==1
     monkeypatch.setattr(inv,'_save',real);monkeypatch.setattr(controller,'ARCHIVE_ROWS',1)

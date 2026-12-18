@@ -18,7 +18,8 @@ def setup(console,mp,plan=None,**extra):
 def test_invalid_plan(console,monkeypatch,plan):
     m,t,_=setup(console,monkeypatch)
     data=json.loads(os.environ[np.ENV]);data['https_routes']=plan
-    with pytest.raises(ValueError):np.parse(m.settings,json.dumps(data))
+    with pytest.raises(ValueError):
+        np.parse(m.settings,json.dumps(data))
 
 
 def test_all_acceptance_and_no_smtp(console,monkeypatch):
@@ -44,7 +45,8 @@ def test_unknown_does_not_promote_and_can_annotate(console,monkeypatch):
     assert delivery['state']=='FAILED' and not np._escalation_sent(m.db.conn,delivery,delivery)
     nr.https_record(m,delivery['id'],'S',1,'UNRESOLVED','EVIDENCE-1','tester')
     assert 'EVIDENCE-1' in console.request('GET',f'/notification-policy?delivery={delivery["id"]}',token=console.session())[2]
-    with pytest.raises(ValueError):nr.https_record(m,delivery['id'],'W',1,'UNRESOLVED','EVIDENCE-2','tester')
+    with pytest.raises(ValueError):
+        nr.https_record(m,delivery['id'],'W',1,'UNRESOLVED','EVIDENCE-2','tester')
     monkeypatch.setattr(nh,'send',lambda *a:pytest.fail('replay'))
     m.alert_lifecycle.process_notifications(now=t+80)
 
@@ -64,7 +66,8 @@ def test_distinct_escalation_destinations(console,monkeypatch):
     plan={'default':['S','W'],'ALERT_ESCALATION':['T'],'ALERT_ESCALATION_2':['W'],'ALERT_ESCALATION_3':['S']}
     m,t,alert=setup(console,monkeypatch,plan,escalation_seconds=60,escalation_recipients=[A],escalation_levels=[{'after_seconds':120,'recipients':[B]},{'after_seconds':180,'recipients':[E]}])
     seen=[];monkeypatch.setattr(nh,'send',lambda kind,*a:seen.append(kind) or ('ACCEPTED',200,None))
-    for dt in (1,61,121,181,241):m.alert_lifecycle.process_notifications(now=t+dt)
+    for dt in (1,61,121,181,241):
+        m.alert_lifecycle.process_notifications(now=t+dt)
     assert seen==['slack','webhook','teams','webhook','slack']
     assert all(r['state']=='SENT' for r in m.db.list_notifications())
 
@@ -103,7 +106,8 @@ def test_atomic_companion_receipt_staging(console,monkeypatch):
             assert db.execute('SELECT count(*) FROM notification_https_deliveries').fetchone()[0]==0
         raise KeyboardInterrupt
     monkeypatch.setattr(nh,'stage',crash)
-    with pytest.raises(KeyboardInterrupt):m.alert_lifecycle.process_notifications(now=t+1)
+    with pytest.raises(KeyboardInterrupt):
+        m.alert_lifecycle.process_notifications(now=t+1)
     assert not rows(m)
     assert m.db.list_notifications()[0]['state']=='FAILED'
     assert m.db.conn.execute('SELECT state FROM notification_recipient_receipts').fetchone()[0]=='UNKNOWN'
@@ -117,7 +121,8 @@ def test_no_smtp_shaped_escalation_config(console,monkeypatch):
     data=json.loads(os.environ[np.ENV]);data.update(shifts=[],fallback=[],escalation_seconds=0,escalation_recipients=[])
     m.settings['smtp_to']='';monkeypatch.setenv(np.ENV,json.dumps(data))
     seen=[];monkeypatch.setattr(nh,'send',lambda kind,*a:seen.append(kind) or ('ACCEPTED',200,None))
-    for dt in (1,61,121,181,241):m.alert_lifecycle.process_notifications(now=t+dt)
+    for dt in (1,61,121,181,241):
+        m.alert_lifecycle.process_notifications(now=t+dt)
     assert seen==['slack','webhook','teams','webhook','slack']
 
 

@@ -44,20 +44,28 @@ def envelope(payload,*,mode='good',index=0):
     api=payload['ins_api']; cmd=api['input']
     if cmd=='show version':
         b=version(100 if mode!='reboot' or index==0 else 2)
-        if mode=='model': b['chassis_id']='Nexus7000'
-        if mode=='serial': b['proc_board_id']='WRONG'
-        if mode=='release': b['nxos_ver_str']='unknown'
+        if mode=='model':
+            b['chassis_id']='Nexus7000'
+        if mode=='serial':
+            b['proc_board_id']='WRONG'
+        if mode=='release':
+            b['nxos_ver_str']='unknown'
     elif cmd=='show module':
         b={'TABLE_modinfo':{'ROW_modinfo':{'modinf':1,'model':nx.MODEL}}}
-        if mode=='module': b['TABLE_modinfo']['ROW_modinfo']['modinf']=True
+        if mode=='module':
+            b['TABLE_modinfo']['ROW_modinfo']['modinf']=True
     else:
         b='SYNTHETIC report, not equipment fixture: '+PASSWORD
     response={'ins_api':{'version':'1.0','type':api['type'],'sid':'eoc',
                          'outputs':{'output':{'input':cmd,'code':'200','body':b}}}}
-    if mode=='wrong_input':response['ins_api']['outputs']['output']['input']='show other'
-    if mode=='error':response['ins_api']['outputs']['output']['code']='400'
-    if mode=='chunked':response['ins_api']['sid']='123'
-    if mode=='multiple':response['ins_api']['outputs']['output']=[response['ins_api']['outputs']['output']]
+    if mode=='wrong_input':
+        response['ins_api']['outputs']['output']['input']='show other'
+    if mode=='error':
+        response['ins_api']['outputs']['output']['code']='400'
+    if mode=='chunked':
+        response['ins_api']['sid']='123'
+    if mode=='multiple':
+        response['ins_api']['outputs']['output']=[response['ins_api']['outputs']['output']]
     return response
 
 
@@ -120,15 +128,18 @@ def test_invalid_or_changed_reports_are_unknown(setup,monkeypatch,mode):
 @pytest.mark.parametrize('field,value',[('hardware_fib','verified'),('import_origin','verified'),('scope',{'vrf':'blue','prefix':'192.0.2.0/24'}),('reported_slots',[1,1]),('uptime_seconds',[90,80]),('certificate_sha256','b'*64),('managed_id','f'*32)])
 def test_admission_rejects_forged_scope_and_authority(setup,monkeypatch,field,value):
     enroll(setup,monkeypatch);j=job(setup);fake_wire(monkeypatch);rows=nx.collect(j);rows[0]['evidence'][field]=value
-    with pytest.raises(ValueError):upload(setup,j,rows)
+    with pytest.raises(ValueError):
+        upload(setup,j,rows)
     assert not archived(setup)
     assert upload(setup,j,nx.unknown(j))=={'ack':1}
 
 
 def test_rotation_and_https_refusal(setup,monkeypatch):
     m,s,cfg=setup;ref=enroll(setup,monkeypatch);j=job(setup);fake_wire(monkeypatch);rows=nx.collect(j)
-    with pytest.raises(PermissionError):send(s,cfg,[dict(seq=1,key=j['key'],observed_at=time.time(),rows=rows)],allow_nxapi=True,allow_snmp=False)
-    with pytest.raises(PermissionError):send(s,cfg,[dict(seq=1,key=j['key'],observed_at=time.time(),rows=rows)],allow_nxapi=False)
+    with pytest.raises(PermissionError):
+        send(s,cfg,[dict(seq=1,key=j['key'],observed_at=time.time(),rows=rows)],allow_nxapi=True,allow_snmp=False)
+    with pytest.raises(PermissionError):
+        send(s,cfg,[dict(seq=1,key=j['key'],observed_at=time.time(),rows=rows)],allow_nxapi=False)
     secret=m.vault.get_secret(ref);m.vault.set_secret(ref,**secret)
     assert job(setup)['key']!=j['key'];assert upload(setup,j,rows)=={'ack':1};assert not archived(setup)
     monkeypatch.delenv(nx.ENV);assert not any(j['kind']=='nxapi' for j in s.assignment(cfg['site'],cfg['token'],cfg['instance'],allow_nxapi=True)['jobs'])
@@ -136,21 +147,24 @@ def test_rotation_and_https_refusal(setup,monkeypatch):
 
 @pytest.mark.parametrize('vrf,prefix',[('all','192.0.2.0/24'),('red; show run','192.0.2.0/24'),('red|bash','192.0.2.0/24'),('-bad','192.0.2.0/24'),('red','192.0.2.1/24'),('red','2001:db8::/32'),('red','192.0.2.0/24;show')])
 def test_command_arguments(vrf,prefix):
-    with pytest.raises(ValueError):nx.scope(vrf,prefix)
+    with pytest.raises(ValueError):
+        nx.scope(vrf,prefix)
 
 
 def test_wrong_site_and_disabled_device(setup,monkeypatch):
     m,s,cfg=setup;ref=enroll(setup,monkeypatch);j=job(setup)
     secret=m.vault.get_secret(ref);secret['nxapi_enrollment']['site']='different';m.vault.set_secret(ref,**secret)
     assert not any(j['kind']=='nxapi' for j in s.assignment(cfg['site'],cfg['token'],cfg['instance'],allow_nxapi=True)['jobs'])
-    with pytest.raises(ValueError):nx.enroll(m,'branch','central',serial=SERIAL,pin=PIN,username='reader',password=PASSWORD,scopes=[j['scope']])
+    with pytest.raises(ValueError):
+        nx.enroll(m,'branch','central',serial=SERIAL,pin=PIN,username='reader',password=PASSWORD,scopes=[j['scope']])
 
 
 @pytest.fixture
 def tls_fixture(tmp_path):
     openssl=shutil.which('openssl')
     assert openssl, 'openssl needed for actual TLS fixture'
-    def run(*args):subprocess.run([openssl,*args],cwd=tmp_path,check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    def run(*args):
+        subprocess.run([openssl,*args],cwd=tmp_path,check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     run('req','-x509','-newkey','rsa:2048','-nodes','-keyout','ca.key','-out','ca.pem','-subj','/CN=Synthetic Test CA','-days','1','-addext','basicConstraints=critical,CA:TRUE','-addext','keyUsage=critical,keyCertSign,cRLSign')
     for role in ('server','client'):
         run('req','-newkey','rsa:2048','-nodes','-keyout',role+'.key','-out',role+'.csr','-subj','/CN='+('localhost' if role=='server' else 'fixture-reader'))
@@ -165,7 +179,8 @@ class Server:
         root,self.pin=tls_fixture; self.root=root; self.calls=[]
         calls=self.calls
         class Handler(http.server.BaseHTTPRequestHandler):
-            def log_message(self,*args):pass
+            def log_message(self,*args):
+                pass
             def do_POST(self):
                 payload=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 calls.append((self.path,payload,self.headers.get('Authorization'),bool(self.connection.getpeercert())))
@@ -178,10 +193,13 @@ class Server:
             ctx.load_verify_locations(root/'ca.pem');ctx.verify_mode=ssl.CERT_REQUIRED
         self.http.socket=ctx.wrap_socket(self.http.socket,server_side=True)
         self.thread=threading.Thread(target=self.http.serve_forever,daemon=True);self.thread.start()
-    def __enter__(self):return self
-    def __exit__(self,*exc):self.http.shutdown();self.http.server_close();self.thread.join()
+    def __enter__(self):
+        return self
+    def __exit__(self,*exc):
+        self.http.shutdown();self.http.server_close();self.thread.join()
     @property
-    def port(self):return self.http.server_address[1]
+    def port(self):
+        return self.http.server_address[1]
 
 
 def test_real_tls_nxapi_and_pin_before_auth(setup,monkeypatch,tls_fixture):
@@ -200,4 +218,5 @@ def test_real_tls_nxapi_and_pin_before_auth(setup,monkeypatch,tls_fixture):
 def test_real_tls_invalid_envelopes_refused(tls_fixture,response):
     root,pin=tls_fixture
     with Server(tls_fixture,lambda _payload:response) as server:
-        with pytest.raises(ValueError):https.post('127.0.0.1',server.port,'/ins',{},pin=pin,cafile=str(root/'ca.pem'))
+        with pytest.raises(ValueError):
+            https.post('127.0.0.1',server.port,'/ins',{},pin=pin,cafile=str(root/'ca.pem'))

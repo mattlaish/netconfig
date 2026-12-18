@@ -24,11 +24,13 @@ def test_compression_matches_detail():
 def test_cross_midnight_and_archive_restart(tmp_path):
     path=str(tmp_path/'instance'); m=setup(Manager(path));t=time.time()-20;ident=check(m,t)['id'];d=day_start(t)-9*DAY
     samples=[(d+DAY-30,'a','','UP'),(d+DAY-20,'b','a','DOWN'),(d+DAY-10,'c','b','DOWN'),(d+DAY+10,'d','c','UP'),(d+DAY+20,'e','d','DOWN'),(d+DAY+30,'f','e','UP')]
-    for stamp,sid,prev,state in samples:seed(m,ident,stamp,sid,prev,state)
+    for stamp,sid,prev,state in samples:
+        seed(m,ident,stamp,sid,prev,state)
     now=d+9*DAY+100
     try:
         assert retire(m,now,limit=1)==1
-        while retire(m,now):pass
+        while retire(m,now):
+            pass
         assert daily._saved(m.db.conn,ident,d)['reliability_fragments']
         assert daily._saved(m.db.conn,ident,d+DAY)['reliability_fragments']
         r=daily.report(m,ident,30,now=now)['reliability']
@@ -63,7 +65,8 @@ def test_budget_refusal_and_malformed_archive(monkeypatch):
     rows=[row(10,'a'),row(20,'b','a','DOWN'),row(30,'c','b')]
     monkeypatch.setattr(c,'MAX_RUNS',1)
     assert c.build(rows,0,40,[]) is None
-    with pytest.raises(ValueError):c.validate([[[10,'x'*64,'UP'],[20,'a'*64,'DOWN']]],0,40)
+    with pytest.raises(ValueError):
+        c.validate([[[10,'x'*64,'UP'],[20,'a'*64,'DOWN']]],0,40)
 
 
 def test_identity_mismatch_at_day_boundary():
@@ -77,7 +80,8 @@ def test_identity_mismatch_at_day_boundary():
 def test_legacy_daily_archive_preserved_and_ui(console):
     m=setup(console.m);t=time.time()-20;ident=check(m,t)['id'];d=day_start(t)-8*DAY
     seed(m,ident,d+10,'a');seed(m,ident,d+20,'b','a')
-    while retire(m,t):pass
+    while retire(m,t):
+        pass
     old=daily._saved(m.db.conn,ident,d);old.pop('reliability_fragments')
     m.db.conn.execute('UPDATE history_daily SET stats_json=? WHERE kind=? AND series_key=? AND day=?',(json.dumps(old),daily.KIND,ident,d));m.db.conn.commit()
     assert daily.report(m,ident,30,now=t)['reliability']['missing_fragment_days']>0
@@ -131,9 +135,11 @@ def test_group_availability_current_scope_and_drilldown(console,monkeypatch):
     code,_,body=console.request('GET','/groups?availability_group=Test%20%26%20Group&days=1',token=viewer)
     assert code==200 and 'Not represented: 1' in body and ident in body and 'not wall-clock' in body
     monkeypatch.setattr(daily,'MAX_GROUP_DETAIL_ROWS',1)
-    with pytest.raises(ValueError,match='detail budget'):daily.group_report(m,'Test & Group',1,now=t+15)
+    with pytest.raises(ValueError,match='detail budget'):
+        daily.group_report(m,'Test & Group',1,now=t+15)
     monkeypatch.setattr(daily,'MAX_GROUP_SENSORS',0)
-    with pytest.raises(ValueError,match='Sensor budget'):daily.group_report(m,'Test & Group',1,now=t+15)
+    with pytest.raises(ValueError,match='Sensor budget'):
+        daily.group_report(m,'Test & Group',1,now=t+15)
 
 
 def test_over_seven_day_episode_stitches_archive_to_live(console):
@@ -147,7 +153,8 @@ def test_over_seven_day_episode_stitches_archive_to_live(console):
         m.db.conn.execute('INSERT INTO sensor_channel_samples(sample_id,sensor_key,schema_key,device,sensor_type,resource,observed_at,status,payload) VALUES(?,?,?,?,?,?,?,?,?)', (sid,ident,'schema','a','service.port_state','tcp/25',stamp,'OK',json.dumps(payload)))
     m.db.conn.commit()
     for _ in range(20):
-        if not retire(m,t):break
+        if not retire(m,t):
+            break
     else:pytest.fail('retention did not converge')
     assert daily._saved(m.db.conn,ident,d+DAY) is not None
     assert m.db.conn.execute('SELECT 1 FROM sensor_channel_samples WHERE sample_id=?',('long-10',)).fetchone()
@@ -159,7 +166,8 @@ def test_offline_rebuild_preserves_fragments(tmp_path):
     from test_seven_day_retention import rebuild_tool
     import sqlite3
     path=str(tmp_path/'instance');m=setup(Manager(path));t=time.time()-20;ident=check(m,t)['id'];d=day_start(t)-9*DAY
-    for stamp,sid,prev,state in [(d+DAY-20,'a','','UP'),(d+DAY-10,'b','a','DOWN'),(d+DAY+10,'c','b','UP')]:seed(m,ident,stamp,sid,prev,state)
+    for stamp,sid,prev,state in [(d+DAY-20,'a','','UP'),(d+DAY-10,'b','a','DOWN'),(d+DAY+10,'c','b','UP')]:
+        seed(m,ident,stamp,sid,prev,state)
     m.close();source=tmp_path/'instance'/'inventory.db';before=source.read_bytes();dest=tmp_path/'compact.db'
     rebuild_tool().rebuild(source,dest,now=t,reserve=0,require_idle=False)
     assert source.read_bytes()==before

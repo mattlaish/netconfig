@@ -19,7 +19,8 @@ JOB={"kind":"http","target":TARGET,"expected":200,"timeout":1}
     (ValueError("fixture-sensitive"), "RESPONSE_INVALID","unknown"),
 ])
 def test_central_http_error_typed(monkeypatch,error,reason,verdict):
-    def fail(*a,**k): raise error
+    def fail(*a,**k):
+        raise error
     monkeypatch.setattr(appmon.urllib.request,"urlopen",fail)
     monkeypatch.setattr(appmon,"check_tls",lambda *a,**k:{"valid":False,"reason_code":"NETWORK_TIMEOUT","error":"fixture-sensitive"})
     rows=monitor_worker.collect(JOB,central_local=True)
@@ -37,7 +38,8 @@ def test_central_http_error_typed(monkeypatch,error,reason,verdict):
     (ConnectionRefusedError("fixture-sensitive"),"unknown","CONNECTION_REFUSED"),
 ])
 def test_central_tls_verified_failure_distinct(monkeypatch,error,verdict,reason):
-    def fail(*a,**k): raise error
+    def fail(*a,**k):
+        raise error
     monkeypatch.setattr(appmon.socket,"create_connection",fail)
     tls=appmon.check_tls("app.example")
     assert tls["reason_code"]==reason

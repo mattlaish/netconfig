@@ -33,12 +33,15 @@ def test_review_save_and_outbox(console,monkeypatch):
 def test_review_invalid_and_stale_authority(console,monkeypatch):
     m,t,item,alert,raw=revised(console,monkeypatch,shifts=[],fallback=[B])
     body,stamp,_=np.review(m,raw)
-    with pytest.raises(ValueError):np.save(m,json.dumps(dict(json.loads(body),fallback=['no@example.test'])),stamp,'admin')
+    with pytest.raises(ValueError):
+        np.save(m,json.dumps(dict(json.loads(body),fallback=['no@example.test'])),stamp,'admin')
     m.settings['smtp_to']+=',extra@example.test'
-    with pytest.raises(ValueError,match='review changed'):np.save(m,body,stamp,'admin')
+    with pytest.raises(ValueError,match='review changed'):
+        np.save(m,body,stamp,'admin')
     assert not m.db.conn.execute('SELECT * FROM notification_policy_revisions').fetchall()
     monkeypatch.delenv(np.WEB_ENV)
-    with pytest.raises(ValueError):np.review(m,raw)
+    with pytest.raises(ValueError):
+        np.review(m,raw)
 
 
 def test_seed_drift_fails_closed(console,monkeypatch):
@@ -53,9 +56,11 @@ def test_seed_drift_fails_closed(console,monkeypatch):
 def test_audit_rollback(console,monkeypatch):
     m,t,item,alert,raw=revised(console,monkeypatch)
     body,stamp,_=np.review(m,raw)
-    def fail(*args):raise RuntimeError('audit fixture')
+    def fail(*args):
+        raise RuntimeError('audit fixture')
     monkeypatch.setattr(m.db,'audit',fail)
-    with pytest.raises(RuntimeError):np.save(m,body,stamp,'admin')
+    with pytest.raises(RuntimeError):
+        np.save(m,body,stamp,'admin')
     assert not m.db.conn.execute('SELECT * FROM notification_policy_revisions').fetchall()
 
 
@@ -93,7 +98,8 @@ def test_scoped_schedule_escalation_and_reminder(console,monkeypatch):
     assert p['zone'].key=='UTC' and p['recovery_delay_seconds']==60
     assert np.route(p,'ALERT_OPEN',t)[0]==[B]
     calls=transport(monkeypatch)
-    for offset in (1,61,121,181):m.alert_lifecycle.process_notifications(now=t+offset)
+    for offset in (1,61,121,181):
+        m.alert_lifecycle.process_notifications(now=t+offset)
     assert [c[0] for c in calls]==[B,B,A]
 
 
@@ -202,11 +208,15 @@ def test_transport_receipts_explicit_refusals_and_ambiguity():
     import smtplib
     class Fake:
         result={B:(450,b'busy')}
-        def __init__(self,*a,**kw):pass
-        def ehlo(self):pass
-        def quit(self):pass
+        def __init__(self,*a,**kw):
+            pass
+        def ehlo(self):
+            pass
+        def quit(self):
+            pass
         def send_message(self,msg):
-            if isinstance(self.result,Exception):raise self.result
+            if isinstance(self.result,Exception):
+                raise self.result
             return self.result
     settings=dict(smtp_host='localhost',smtp_starttls=False,smtp_to=A+','+B)
     assert mailer.send_mail_receipts(settings,'fixture','body',_smtp=Fake)=={A:('ACCEPTED',None),B:('RETRY',450)}
@@ -280,7 +290,8 @@ def test_actual_loopback_smtp_partial_and_retry_envelope():
             current=[]
             while True:
                 data=self.rfile.readline(8192)
-                if not data:return
+                if not data:
+                    return
                 line=data.decode('ascii','replace').strip()
                 upper=line.upper()
                 if upper.startswith(('EHLO ','HELO ')):
@@ -288,14 +299,17 @@ def test_actual_loopback_smtp_partial_and_retry_envelope():
                 elif upper.startswith('MAIL FROM:'):
                     response=b'250 sender\r\n';current=[]
                 elif upper.startswith('RCPT TO:'):
-                    if B in line and not accepted:response=b'450 temporary refusal\r\n'
+                    if B in line and not accepted:
+                        response=b'450 temporary refusal\r\n'
                     else:response=b'250 recipient\r\n';current.append(B if B in line else A)
                 elif upper=='DATA':
                     self.wfile.write(b'354 finish with dot\r\n');self.wfile.flush()
                     while True:
                         chunk=self.rfile.readline(8192)
-                        if not chunk:return
-                        if chunk==b'.\r\n':break
+                        if not chunk:
+                            return
+                        if chunk==b'.\r\n':
+                            break
                     accepted.append(current[:]);response=b'250 queued\r\n'
                 elif upper=='QUIT':
                     self.wfile.write(b'221 bye\r\n');self.wfile.flush();return

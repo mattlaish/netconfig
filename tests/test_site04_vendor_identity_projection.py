@@ -26,11 +26,14 @@ def test_vendor_completed_sibling_root_is_positive(monkeypatch,error,state):
     assert q.decode(r['detail'])['tables']=={'vendor_root_01':'walk_values_returned','vendor_root_02':state}
     assert 'fixture-secret' not in r['detail']
     assert site.validate_result(j,rows)==rows
-    with pytest.raises(ValueError):site.validate_result(job('vendor',roots=ROOTS),rows)
+    with pytest.raises(ValueError):
+        site.validate_result(job('vendor',roots=ROOTS),rows)
     bad=copy.deepcopy(rows);bad[0]['detail']=''
-    with pytest.raises(ValueError):site.validate_result(j,bad)
+    with pytest.raises(ValueError):
+        site.validate_result(j,bad)
     bad=copy.deepcopy(rows);bad[0]['evidence'].append([ROOTS[1]['root']+'.1','19'])
-    with pytest.raises(ValueError):site.validate_result(j,bad)
+    with pytest.raises(ValueError):
+        site.validate_result(j,bad)
 
 @pytest.mark.parametrize('error',[snmp.SNMPBudgetError,ValueError,RuntimeError])
 def test_vendor_malformed_or_budget_failure_is_whole_unknown(monkeypatch,error):
@@ -44,8 +47,10 @@ def identity_wire(monkeypatch, *, missing_local=(), missing_columns=(), addition
     monkeypatch.setattr(snmp,'get_oids',lambda h,oids,**k:[(o,local[n]) for n,o in topology.LLDP_LOCAL_IDENTITY.items() if n not in missing_local])
     def walk(h,r,**kw):
         name=next(k for k,v in topology.ENTITY_COLUMNS.items() if v.lstrip('.')==r)
-        if name==column_error:raise snmp.SNMPAccessError('fixture-secret')
-        if name in missing_columns:return []
+        if name==column_error:
+            raise snmp.SNMPAccessError('fixture-secret')
+        if name in missing_columns:
+            return []
         return [(r+'.1',str(entity[name]))]+([(r+'.2',str(entity[name]))] if additional_chassis else [])
     monkeypatch.setattr(snmp,'walk_subtree',walk)
 
@@ -57,7 +62,8 @@ def test_identity_incomplete_or_ambiguous_not_coherent(monkeypatch,kwargs):
     assert rows[0]['status']=='observed' and rows[0]['positive_only'] is True
     assert vi.coherent_identity(rows[0]) is None
     assert site.validate_result(j,rows)==rows
-    with pytest.raises(ValueError):site.validate_result(job('identity'),rows)
+    with pytest.raises(ValueError):
+        site.validate_result(job('identity'),rows)
 
 def test_identity_complete_and_typed_row_gaps(monkeypatch):
     j=job('identity',positive_vendor_identity=True)
@@ -68,9 +74,11 @@ def test_identity_complete_and_typed_row_gaps(monkeypatch):
     r=site.collect(j)[0]
     d=q.decode(r['detail']);assert ['entity_physical','1','partial_columns'] in d['resources']
     bad=copy.deepcopy(r);bad['detail']=''
-    with pytest.raises(ValueError):site.validate_result(j,[bad])
+    with pytest.raises(ValueError):
+        site.validate_result(j,[bad])
     bad=copy.deepcopy(r);bad['evidence']['entity'][0][0]+='.2'
-    with pytest.raises(ValueError):site.validate_result(j,[bad])
+    with pytest.raises(ValueError):
+        site.validate_result(j,[bad])
 
 def configure(setup,monkeypatch):
     m,s,cfg=setup
@@ -153,7 +161,8 @@ def test_vendor_capacity_and_epoch_retirement(setup,monkeypatch):
 
 def test_positive_mode_rejects_unsupported_jobs():
     for target,flag in [('interfaces',True),('identity',False),('identity',1),('vendor',None)]:
-        with pytest.raises(ValueError):site.validate_job(job(target,positive_vendor_identity=flag))
+        with pytest.raises(ValueError):
+            site.validate_job(job(target,positive_vendor_identity=flag))
 
 
 def test_history_replay_partial_identity_never_joins_chassis(setup,monkeypatch):

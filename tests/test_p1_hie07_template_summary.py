@@ -38,7 +38,9 @@ def test_malformed_tag_shapes_not_rendered(tags):
 class Page(web.WebOptionalMixin):
     def __init__(self, enabled=True):
         self.manager = SimpleNamespace(settings={'optional_device_templates': enabled},
-                                       inv=SimpleNamespace(all=lambda: [{'name': 'existing'}]))
+                                       inv=SimpleNamespace(all=lambda: [{'name': 'existing'}]),
+                                       db=SimpleNamespace(dialect='sqlite', conn=SimpleNamespace(
+                                           execute=lambda sql: SimpleNamespace(fetchall=lambda: [{'name': 'core'}]))))
     def _page(self, title, body, sess, **kwargs):
         return body
     def _send(self, body, status=200):

@@ -31,9 +31,11 @@ def panel(data):
     for row in data['history']:
         stamp=datetime.datetime.fromtimestamp(row['ts'],datetime.timezone.utc).isoformat()
         body+='<tr><td>'+e(row['id'])+' · '+e(row['actor'])+' · '+e(stamp)+'</td>'+_table_values(row['prior'])+'<td>'+('Yes' if row['latest_exact_current'] else 'Not established')+'</td></tr>'
-    if not data['history']: body+='<tr><td colspan=5>No matching retained revision evidence.</td></tr>'
+    if not data['history']:
+        body+='<tr><td colspan=5>No matching retained revision evidence.</td></tr>'
     body+='</table><p>Current configured row: '+e(data['current'])+'</p>'
-    if data['more_history']: body+='<p>Only the latest 50 audit records for this exact name were inspected; older records are not included.</p>'
+    if data['more_history']:
+        body+='<p>Only the latest 50 audit records for this exact name were inspected; older records are not included.</p>'
     return body+'</div>'
 
 

@@ -71,7 +71,8 @@ def test_full_batch_restore_preserves_unselected_fields_and_observations(console
     assert child['restored_from']==batch
     assert len(batches.history(m,'tester'))==2
     for ident in (batch,child['id']):
-        with pytest.raises(ValueError,match='not previously restored'): batches.preview_restore(m,'tester',ident)
+        with pytest.raises(ValueError,match='not previously restored'):
+            batches.preview_restore(m,'tester',ident)
 
 
 @pytest.mark.parametrize('change',['revision','body','definition','missing','host','scope','feature','remote','target','disabled','new-id'])
@@ -79,24 +80,33 @@ def test_restore_refuses_any_target_or_scope_change(console,change):
     m,p,batch=saved(console,True); ids=targets(p); i=ids[-1]
     review=batches.preview_restore(m,'tester',batch)
     row=m.channels.get(i); name=row['device']; conn=m.db.conn
-    if change=='revision': m.channels.save_policy(i,row['revision'],row['primary_channel'],row['limits'],'tester')
-    elif change=='body': conn.execute('UPDATE channel_sensors SET limits_json=? WHERE id=?',('{}',i));conn.commit()
+    if change=='revision':
+        m.channels.save_policy(i,row['revision'],row['primary_channel'],row['limits'],'tester')
+    elif change=='body':
+        conn.execute('UPDATE channel_sensors SET limits_json=? WHERE id=?',('{}',i));conn.commit()
     elif change=='definition':
         definitions=row['channels']; definitions[1]['unit']='s'
         conn.execute('UPDATE channel_sensors SET definitions=? WHERE id=?',(json.dumps(definitions),i));conn.commit()
-    elif change=='missing': conn.execute('DELETE FROM channel_sensors WHERE id=?',(i,));conn.commit()
-    elif change=='host': m.inv.upsert(name=name,host='192.0.2.99')
-    elif change=='scope': apply(m,'device',name)
-    elif change=='feature': m.settings['optional_policy_inheritance']=False
+    elif change=='missing':
+        conn.execute('DELETE FROM channel_sensors WHERE id=?',(i,));conn.commit()
+    elif change=='host':
+        m.inv.upsert(name=name,host='192.0.2.99')
+    elif change=='scope':
+        apply(m,'device',name)
+    elif change=='feature':
+        m.settings['optional_policy_inheritance']=False
     elif change=='remote':
         from netconfig.site_collectors import Sites
         m.settings['optional_site_collectors']=True; Sites(m).configure('remote','Remote',[name],'tester')
-    elif change=='target': m.inv.upsert(name=name,monitor_ports='tcp/26')
-    elif change=='disabled': m.inv.upsert(name=name,enabled=False)
+    elif change=='target':
+        m.inv.upsert(name=name,monitor_ports='tcp/26')
+    elif change=='disabled':
+        m.inv.upsert(name=name,enabled=False)
     elif change=='new-id':
         conn.execute('DELETE FROM channel_sensors WHERE id=?',(i,));conn.commit(); sample(m,name)
     unaffected=projection(m,ids[:-1])
-    with pytest.raises(ValueError): batches.restore(m,'tester',review)
+    with pytest.raises(ValueError):
+        batches.restore(m,'tester',review)
     assert projection(m,ids[:-1])==unaffected
     assert conn.execute('SELECT COUNT(*) FROM local_channel_policy_batches').fetchone()[0]==1
 
@@ -106,10 +116,12 @@ def test_rollout_journal_failure_rolls_back_all(console,monkeypatch,action):
     m,p=setup(console,True); before=projection(m,targets(p)); audit=m.db.recent_audit(1000)
     original=m.db.audit
     def fail(actor,event,*args):
-        if event==action: raise RuntimeError('injected audit failure')
+        if event==action:
+            raise RuntimeError('injected audit failure')
         return original(actor,event,*args)
     monkeypatch.setattr(m.db,'audit',fail)
-    with pytest.raises(RuntimeError): policy.apply_channel_rollout(m,p,'tester')
+    with pytest.raises(RuntimeError):
+        policy.apply_channel_rollout(m,p,'tester')
     assert projection(m,targets(p))==before and m.db.recent_audit(1000)==audit
     assert batches.history(m,'tester')==[]
 
@@ -123,10 +135,12 @@ def test_restore_failure_rolls_back_all(console,monkeypatch,action):
         nonlocal seen
         if event==action:
             seen+=1
-            if seen==(2 if action=='sensor_channel_policy_batch_restore' else 1): raise RuntimeError('injected audit failure')
+            if seen==(2 if action=='sensor_channel_policy_batch_restore' else 1):
+                raise RuntimeError('injected audit failure')
         return original(actor,event,*args)
     monkeypatch.setattr(m.db,'audit',fail)
-    with pytest.raises(RuntimeError): batches.restore(m,'tester',review)
+    with pytest.raises(RuntimeError):
+        batches.restore(m,'tester',review)
     assert projection(m,targets(p))==before and m.db.recent_audit(1000)==audit
     assert len(batches.history(m,'tester'))==1
 
@@ -134,14 +148,17 @@ def test_restore_failure_rolls_back_all(console,monkeypatch,action):
 @pytest.mark.parametrize('change',['payload','audit','duplicate-audit','missing-row'])
 def test_missing_or_corrupt_history_refused(console,change):
     m,p,batch=saved(console); conn=m.db.conn; before=projection(m,targets(p))
-    if change=='payload': conn.execute('UPDATE local_channel_policy_batches SET payload=? WHERE id=?',('{}',batch))
-    elif change=='audit': conn.execute('DELETE FROM audit WHERE action=? AND target=?',(batches._ACTION,batch))
+    if change=='payload':
+        conn.execute('UPDATE local_channel_policy_batches SET payload=? WHERE id=?',('{}',batch))
+    elif change=='audit':
+        conn.execute('DELETE FROM audit WHERE action=? AND target=?',(batches._ACTION,batch))
     elif change=='duplicate-audit':
         row=conn.execute('SELECT actor,detail FROM audit WHERE action=? AND target=?',(batches._ACTION,batch)).fetchone()
         m.db.audit(row['actor'],batches._ACTION,batch,row['detail'])
     else: conn.execute('DELETE FROM local_channel_policy_batches WHERE id=?',(batch,))
     conn.commit()
-    with pytest.raises(ValueError): batches.preview_restore(m,'tester',batch)
+    with pytest.raises(ValueError):
+        batches.preview_restore(m,'tester',batch)
     assert projection(m,targets(p))==before
 
 
@@ -150,13 +167,15 @@ def test_missing_restore_child_detected(console):
     batches.restore(m,'tester',batches.preview_restore(m,'tester',batch))
     child=batches.history(m,'tester',batch)['restored_by']
     m.db.conn.execute('DELETE FROM local_channel_policy_batches WHERE id=?',(child,));m.db.conn.commit()
-    with pytest.raises(ValueError,match='restore history missing'): batches.preview_restore(m,'tester',batch)
+    with pytest.raises(ValueError,match='restore history missing'):
+        batches.preview_restore(m,'tester',batch)
 
 
 def test_legacy_audit_is_not_restore_authority(console):
     m,p=setup(console); old='a'*32
     m.db.audit('tester','sensor_channel_policy_rollout',p['targets'][0]['id'],'before='+old)
-    with pytest.raises(ValueError,match='legacy audit'): batches.preview_restore(m,'tester',old)
+    with pytest.raises(ValueError,match='legacy audit'):
+        batches.preview_restore(m,'tester',old)
     assert batches.history(m,'tester')==[]
 
 
@@ -164,18 +183,23 @@ def test_review_body_tamper_rejected(console):
     m,p,batch=saved(console); preview=batches.preview_restore(m,'tester',batch)
     altered=copy.deepcopy(preview);altered['payload']['targets'][0]['before']['limits']={'latency_ms':{'warning_above':42}}
     before=projection(m,targets(p))
-    with pytest.raises(ValueError,match='review changed'): batches.restore(m,'tester',altered)
+    with pytest.raises(ValueError,match='review changed'):
+        batches.restore(m,'tester',altered)
     assert projection(m,targets(p))==before
 
 
 @pytest.mark.parametrize('change',['viewer','disabled','deleted'])
 def test_current_admin_required(console,change):
     m,p,batch=saved(console); review=batches.preview_restore(m,'tester',batch)
-    if change=='viewer': m.users.set_role('tester','viewer')
-    elif change=='disabled': m.users.set_disabled('tester',True)
+    if change=='viewer':
+        m.users.set_role('tester','viewer')
+    elif change=='disabled':
+        m.users.set_disabled('tester',True)
     else: m.users.delete('tester')
-    with pytest.raises(ValueError,match='Administrator'): batches.restore(m,'tester',review)
-    with pytest.raises(ValueError,match='Administrator'): batches.history(m,'tester')
+    with pytest.raises(ValueError,match='Administrator'):
+        batches.restore(m,'tester',review)
+    with pytest.raises(ValueError,match='Administrator'):
+        batches.history(m,'tester')
 
 
 def test_restore_second_writer_excluded_until_commit(console,monkeypatch):
@@ -186,7 +210,8 @@ def test_restore_second_writer_excluded_until_commit(console,monkeypatch):
     applied=m.channels.get(first)['revision']
     def check(actor,action,*args):
         if action in {'sensor_channel_policy_batch_restore',batches._ACTION,batches._LINK}:
-            with pytest.raises(sqlite3.OperationalError,match='locked'): other.execute('BEGIN IMMEDIATE')
+            with pytest.raises(sqlite3.OperationalError,match='locked'):
+                other.execute('BEGIN IMMEDIATE')
             assert other.execute('SELECT revision FROM channel_sensors WHERE id=?',(first,)).fetchone()[0]==applied
             seen.append(action)
         return original(actor,action,*args)
@@ -209,7 +234,8 @@ def test_backup_and_backend_guard(console,tmp_path):
         assert target.execute('PRAGMA foreign_key_check').fetchall()==[]
         assert target.execute('SELECT id FROM local_channel_policy_batches').fetchone()[0]==batch
         target.execute('DROP TABLE local_channel_policy_batches');target.commit()
-        with pytest.raises(RuntimeError,match='storage incomplete'): contains_local_data(target)
+        with pytest.raises(RuntimeError,match='storage incomplete'):
+            contains_local_data(target)
 
 
 def test_history_contains_only_policy_and_digest_fields(console):
@@ -251,7 +277,8 @@ def test_web_expired_review_refused(console):
 def test_review_bound_to_original_admin(console):
     m,p,batch=saved(console); preview=batches.preview_restore(m,'tester',batch)
     m.users.create('second','second-password-123',role='admin')
-    with pytest.raises(ValueError,match='review changed'): batches.restore(m,'second',preview)
+    with pytest.raises(ValueError,match='review changed'):
+        batches.restore(m,'second',preview)
     assert batches.restore(m,'tester',preview)==1
 
 

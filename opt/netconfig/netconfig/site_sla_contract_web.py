@@ -56,12 +56,14 @@ def _members(obj):
 def _metrics(title,r,unit):
     target=r.get('target')
     body=f'<h3>{e(title)}</h3><p>Availability: {_pct(r["availability"])} · Coverage: {_pct(r["coverage"])}'
-    if target:body+=' · Target: '+e(target['status'])
+    if target:
+        body+=' · Target: '+e(target['status'])
     body+='</p><p>'+e(' · '.join(f'{k}: {v:.3f} {unit}' for k,v in r['seconds'].items()))+'</p>'
     body+=f'<p>Observed Down intervals: {r["downtime_count"]}; incomplete boundaries; max 200 shown.</p><table><tr><th>Sensor</th><th>Start UTC</th><th>End UTC</th><th>Seconds</th></tr>'
     for d in r['downtime']:
         label=' · '.join(d.get(k,'') for k in ('device','sensor_type','resource')).strip(' ·') or 'Required service'
-        if d.get('revision'): label+=' · revision '+d['revision']
+        if d.get('revision'):
+            label+=' · revision '+d['revision']
         body+=f'<tr><td>{e(label)}</td><td>{e(_time(d["start"]))}</td><td>{e(_time(d["end"]))}</td><td>{d["seconds"]:.3f}</td></tr>'
     return body+'</table>'
 
@@ -254,7 +256,8 @@ def action(console,form,sess):
                 body='<h2>Review single service change</h2><p>Operation: '+e(op)+' · Selected ID: '+e(v['service_id'] or 'new')+' · Existing expiry: '+e(_time(obj['expires_at']))+' UTC. All other contract fields are preserved.</p>'
                 body+=_members(obj)
                 body+=f'<form method=post action="{PATH}">{console._csrf_field()}<input type=hidden name=site value="{e(site)}"><input type=hidden name=review value="{e(digest)}">'
-                for k,val in v.items():body+=f'<input type=hidden name="{k}" value="{e(val)}">'
+                for k,val in v.items():
+                    body+=f'<input type=hidden name="{k}" value="{e(val)}">'
                 body+='<button name=action value=service_save>Confirm single service change</button></form>'
                 return console._send(console._page('Review single service change',body,sess),headers=[('Cache-Control','no-store')])
             if len(form.get('review',[]))!=1:
@@ -294,7 +297,8 @@ def action(console,form,sess):
                 body+=f'<tr><td>{e(_time(a))}</td><td>{e(_time(b))}</td></tr>'
             body+='</table></details>'
             body+=f'<form method=post action="{PATH}">{console._csrf_field()}<input type=hidden name=site value="{e(site)}"><input type=hidden name=review value="{e(digest)}">'
-            for k,v in p.items():body+=f'<input type=hidden name="{k}" value="{e(v)}">'
+            for k,v in p.items():
+                body+=f'<input type=hidden name="{k}" value="{e(v)}">'
             body+='<button name=action value=save>Confirm and save contract</button></form>'
             return console._send(console._page('Review Site SLA contract',body,sess),headers=[('Cache-Control','no-store')])
         if value(form,'action')=='save':

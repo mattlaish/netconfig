@@ -35,7 +35,8 @@ def job():
 
 def result(status="normal",t=None):
     row={"kind":"sql_health","target":TARGET,"status":status,"value":None if status=="unknown" else 20.0,"detail":""}
-    if t is not None:row["observed_at"]=t
+    if t is not None:
+        row["observed_at"]=t
     return row
 
 
@@ -50,8 +51,10 @@ def test_explicit_configuration_and_no_site_dispatch():
     assert [j["kind"] for j in monitor_schedule.jobs_for(dev)]==["port","sql_health"]
     assert [j["kind"] for j in monitor_schedule.jobs_for(dev,central=False)]==["port"]
     for bad in ("sql-health=prod","sql-health=NC_HEALTH_X;UID=admin","sql-health=NC_HEALTH_X sql-health=NC_HEALTH_Y","sql-health="):
-        with pytest.raises(ValueError):sql.configured(dict(dev,monitor_ports=bad),strict=True)
-    with pytest.raises(ValueError):monitor_worker.collect(dict(job(),_r8_collector_site="fixture"))
+        with pytest.raises(ValueError):
+            sql.configured(dict(dev,monitor_ports=bad),strict=True)
+    with pytest.raises(ValueError):
+        monitor_worker.collect(dict(job(),_r8_collector_site="fixture"))
 
 
 def fixture(monkeypatch,rows,*,label="is_abnormal",fail=None):
@@ -60,9 +63,12 @@ def fixture(monkeypatch,rows,*,label="is_abnormal",fail=None):
         description=[(label,)]
         def execute(self,query):
             calls.append(query)
-            if fail=="execute":raise RuntimeError("SECRET diagnostic")
-        def fetchone(self):return next(self.rows,None)
-        def close(self):calls.append("cursor-close")
+            if fail=="execute":
+                raise RuntimeError("SECRET diagnostic")
+        def fetchone(self):
+            return next(self.rows,None)
+        def close(self):
+            calls.append("cursor-close")
     class Conn:
         timeout=None
         def getinfo(self,key):
@@ -72,11 +78,14 @@ def fixture(monkeypatch,rows,*,label="is_abnormal",fail=None):
             c=Cursor();c.rows=iter(rows);return c
         def rollback(self):
             calls.append("rollback")
-            if fail=="rollback":raise RuntimeError("SECRET diagnostic")
-        def close(self):calls.append("close")
+            if fail=="rollback":
+                raise RuntimeError("SECRET diagnostic")
+        def close(self):
+            calls.append("close")
     def connect(spec,**kwargs):
         calls.append((spec,kwargs))
-        if fail=="connect":raise RuntimeError("SECRET diagnostic")
+        if fail=="connect":
+            raise RuntimeError("SECRET diagnostic")
         return Conn()
     monkeypatch.setitem(sys.modules,"pyodbc",SimpleNamespace(connect=connect,SQL_DBMS_NAME=17))
     return calls
@@ -161,7 +170,8 @@ def test_configuration_binding_and_no_remote_projection(console):
         monitor.persist_results(m,m.inv.get("sql-test"),[dict(result(),value=-1)])
     m.inv.upsert(name="sql-test",monitor_ports="sql-health=NC_HEALTH_NEW")
     assert svc.current(m,"sql-test",KIND,TARGET)["state"]=="unknown"
-    with pytest.raises(ValueError):notify.preview(m,"sensor",item["id"])
+    with pytest.raises(ValueError):
+        notify.preview(m,"sensor",item["id"])
 
 
 def test_manual_and_scheduler_actual_admission(console,monkeypatch):
@@ -171,9 +181,12 @@ def test_manual_and_scheduler_actual_admission(console,monkeypatch):
         expired=False
         def __init__(self,job):
             self.job=job;self.finished=True;calls.append(job)
-        def done(self):return self.finished
-        def result(self):return [result()]
-        def stop(self):self.finished=True
+        def done(self):
+            return self.finished
+        def result(self):
+            return [result()]
+        def stop(self):
+            self.finished=True
     monkeypatch.setattr(monitor_schedule,"CheckProcess",Worker)
     rows=monitor.run_device_checks(m,m.inv.get("sql-test"))
     assert len(rows)==1 and rows[0]["status"]=="normal" and calls[0]["hard_deadline"]==10
@@ -188,7 +201,8 @@ def test_manual_and_scheduler_actual_admission(console,monkeypatch):
         batch=stop.pause(m,stop.preview(m,"sql-test"),5,"fixture","admin")
         now[0]=70;schedule.tick()
         assert len(calls)==1
-        with pytest.raises(ValueError):monitor.run_device_checks(m,m.inv.get("sql-test"))
+        with pytest.raises(ValueError):
+            monitor.run_device_checks(m,m.inv.get("sql-test"))
         stop.resume(m,"sql-test",batch,"admin")
         schedule.tick()
         assert len(calls)==2
@@ -224,7 +238,8 @@ def test_operator_binding_revocation(console,monkeypatch):
     assert svc.current(m,"sql-test",KIND,TARGET)["state"]=="unknown"
     with pytest.raises(ValueError):
         monitor.persist_results(m,m.inv.get("sql-test"),[result()])
-    with pytest.raises(ValueError):notify.preview(m,"sensor",item["id"])
+    with pytest.raises(ValueError):
+        notify.preview(m,"sensor",item["id"])
 
 def test_duplicate_operator_bindings_refused(monkeypatch):
     calls=fixture(monkeypatch,[(0,)])

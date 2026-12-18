@@ -111,7 +111,8 @@ def test_scoped_fallback_real_outbox(console,monkeypatch):
 ])
 def test_invalid_extension(console,monkeypatch,change):
     config(console.m,monkeypatch,**change)
-    with pytest.raises(ValueError):np.read(console.m.settings)
+    with pytest.raises(ValueError):
+        np.read(console.m.settings)
 
 def test_web_preview_admin_read_only(console,monkeypatch):
     m,t,item,alert=active_case(console,monkeypatch,down_delay_seconds=60)

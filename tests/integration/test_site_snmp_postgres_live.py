@@ -48,19 +48,22 @@ def test_site_snmp_primary_fence_atomic_replay(isolated_schema,tmp_path,monkeypa
                     other.db.conn.execute('SELECT pg_advisory_xact_lock(?)',(site.WRITE_FENCE,))
                     other.db.conn.execute(sql)
         assert m.inv.get('sw')['enabled'] and service.all()[0]['last_seq']==0
-        with pytest.raises(site.SiteSNMPUnavailable): secondary.assignment(*args)
+        with pytest.raises(site.SiteSNMPUnavailable):
+            secondary.assignment(*args)
         now=time.time()-10
         def payload(seq,ts):
             rows=[dict(kind='snmp',target='system',status='observed',value=None,detail='',evidence=dict(reachable=True,sysname='sw',sysdescr='fixture',sysobjectid='.1.3.6.1.4.1.12356.101.1',uptime='100',uptime_ticks=10000,contact='',location=''))]
             return dict(generation=cfg['generation'],samples=[dict(seq=seq,key=j['key'],observed_at=ts,rows=site.chunks(rows)[0])])
-        with pytest.raises(site.SiteSNMPUnavailable): secondary.ingest(*args,payload(1,now))
+        with pytest.raises(site.SiteSNMPUnavailable):
+            secondary.ingest(*args,payload(1,now))
         assert service.all()[0]['last_seq']==0
         finish=site._finish
         def fail(*a,**kw):
             finish(*a,**kw)
             raise RuntimeError('injected')
         monkeypatch.setattr(site,'_finish',fail)
-        with pytest.raises(RuntimeError,match='injected'): service.ingest(*args,payload(1,now))
+        with pytest.raises(RuntimeError,match='injected'):
+            service.ingest(*args,payload(1,now))
         assert m.inv.get_facts('sw') is None
         assert other.db.conn.execute('SELECT COUNT(*) AS n FROM site_snmp_pending').fetchone()['n']==1
         monkeypatch.setattr(site,'_finish',finish)
@@ -82,7 +85,8 @@ def test_site_snmp_primary_fence_atomic_replay(isolated_schema,tmp_path,monkeypa
                 assert not future.done()
             assert future.result(timeout=5)
     finally:
-        if other: other.close()
+        if other:
+            other.close()
         m.close()
 
 

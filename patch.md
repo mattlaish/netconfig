@@ -1,3 +1,26 @@
+## PATCH-20261218-02 — Clear D09 housekeeping test failures before merge
+
+- Stale tests updated to current behaviour (no product change): SQL health
+  results carry fixed reason codes; central SNMP neighbour polling drops rows
+  without a MAC instead of storing "None"; worker/collector, HA schedule,
+  template page, CLI topology and route-budget stand-ins accept current call
+  signatures (two worker stubs previously crashed silently, so the deadline
+  test could not catch a regression); chart test counts the focusable value
+  table; malformed cloud-waiter expiry keeps the queue unchanged (matches the
+  deliberate fail-closed test in test_problem3_shared_authority).
+- Stop-check on a Site-assigned Sensor now gives "Choose a Sensor with a saved
+  central Ping/Service job" instead of a generic alert-identity refusal.
+- web.py split under its 4,000-line / 240 KB gate (now 3,433 lines, 227 KB):
+  notification policy, incidents and alerts move unchanged into
+  web_notification_policy.py, web_incidents.py and web_alerts.py mixins.
+- 2,778 one-line compound statements in 183 files split onto their own lines
+  by script; each file's syntax tree verified identical before and after.
+- README/ROADMAP titles back on line 1; installer usage names the 67.16 RPM.
+- Release metadata regenerated. Full suite: 6,002 passed, 18 skipped, 4
+  sandbox-only failures (non-root reader needs access to the test Python;
+  /proc/1/ns/net unreadable here; both pass where permitted). Legacy selftest
+  ALL PASS. Live/device/PG/AlmaLinux NOT_RUN; no RPM; status unchanged.
+
 ## PATCH-20261218-01 — Merge D09 onto main and repair six review findings
 
 - Branch `claude/test-633sv0`: main `3365be4` + D09 source imported unchanged

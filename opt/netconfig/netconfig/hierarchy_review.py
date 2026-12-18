@@ -35,7 +35,8 @@ def _entry(row):
         prior = data['before']
         if not isinstance(prior,list) or len(prior) != 3 or not isinstance(prior[0],str):
             raise ValueError()
-        if prior[0]: _identity(prior[0])
+        if prior[0]:
+            _identity(prior[0])
         policy._interval(prior[1]); policy._delay(prior[2])
         if not isinstance(data['after_revision'],str) or not re.fullmatch('[0-9a-f]{64}', data['after_revision']):
             raise ValueError()
@@ -92,7 +93,8 @@ def review(manager, actor, kind, name):
         records=[]
         for row in rows[:HISTORY_LIMIT]:
             entry=_entry(row)
-            if entry['kind']!=kind: continue
+            if entry['kind']!=kind:
+                continue
             # Even a matching whole-state digest is not proof of uninterrupted identity.
             exact=bool(latest and latest['id']==entry['id'] and digest==entry['after_revision'])
             records.append({'id':entry['id'],'ts':entry['ts'],'actor':entry['actor'],'prior':entry['before'],

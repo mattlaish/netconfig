@@ -22,8 +22,10 @@ def local(tmp_path):
     db.close()
 
 
-def state(s): return s.snapshot('admin')['state']
-def change(s,action,**kw): return s.change('admin',s.snapshot('admin')['revision'],action,**kw)
+def state(s):
+    return s.snapshot('admin')['state']
+def change(s,action,**kw):
+    return s.change('admin',s.snapshot('admin')['revision'],action,**kw)
 def setup(s):
     change(s,'timezone',timezone='Asia/Taipei')
     change(s,'team-add',label='Team A'); team=next(iter(state(s)['teams']))
@@ -61,32 +63,41 @@ def test_month_coverage_holiday_and_leap_year(local):
 @pytest.mark.parametrize('zone',['','Unknown/Zone','../UTC','/etc/passwd','EST5EDT','a'*81])
 def test_invalid_zone(local,zone):
     _,s=local
-    with pytest.raises(ValueError):change(s,'timezone',timezone=zone)
+    with pytest.raises(ValueError):
+        change(s,'timezone',timezone=zone)
     assert s.snapshot('admin')['revision']==0
 
 
 @pytest.mark.parametrize('day',['2026-02-30','2026-2-01','2026-13-01','1999-01-01','2101-01-01','2026-12-18T12:00:00'])
 def test_invalid_day(local,day):
     _,s=local; team,a,b=setup(s)
-    with pytest.raises(ValueError):change(s,'assign',team=team,day=day,person=a)
+    with pytest.raises(ValueError):
+        change(s,'assign',team=team,day=day,person=a)
 
 
 def test_timezone_frozen_and_cross_team_rejected(local):
     _,s=local; team,a,b=setup(s)
-    with pytest.raises(ValueError):change(s,'timezone',timezone='UTC')
+    with pytest.raises(ValueError):
+        change(s,'timezone',timezone='UTC')
     change(s,'team-add',label='Team B'); other=next(k for k in state(s)['teams'] if k!=team)
-    with pytest.raises(ValueError):change(s,'assign',team=other,day='2026-12-18',person=a)
-    with pytest.raises(ValueError):change(s,'person-add',team=other,label='person a')
+    with pytest.raises(ValueError):
+        change(s,'assign',team=other,day='2026-12-18',person=a)
+    with pytest.raises(ValueError):
+        change(s,'person-add',team=other,label='person a')
 
 
 def test_lifecycle_and_identity_history(local):
     _,s=local; team,a,b=setup(s); old=s.snapshot('admin')['revision']
-    with pytest.raises(ValueError):change(s,'person-state',person=a,active='no')
-    with pytest.raises(ValueError):change(s,'team-state',team=team,active='no')
+    with pytest.raises(ValueError):
+        change(s,'person-state',person=a,active='no')
+    with pytest.raises(ValueError):
+        change(s,'team-state',team=team,active='no')
     change(s,'unassign',team=team,day='2026-12-18')
     change(s,'person-state',person=a,active='no')
-    with pytest.raises(ValueError):change(s,'assign',team=team,day='2026-12-18',person=a)
-    with pytest.raises(ValueError):change(s,'restore',from_revision=old)
+    with pytest.raises(ValueError):
+        change(s,'assign',team=team,day='2026-12-18',person=a)
+    with pytest.raises(ValueError):
+        change(s,'restore',from_revision=old)
     change(s,'person-state',person=a,active='yes')
     change(s,'restore',from_revision=old)
     assert state(s)['slots'][team+'/2026-12-18']==a
@@ -96,15 +107,19 @@ def test_lifecycle_and_identity_history(local):
 def test_exchange_full_administrative_lifecycle(local):
     db,s=local; team,a,b,xid=exchange(s); old=s.snapshot('admin')['revision']-1
     for action,kw in [('exchange-resolve',{'exchange':xid,'decision':'Approved'}),('assign',{'team':team,'day':'2026-12-18','person':b}),('exchange-create',{'team':team,'day_a':'2026-12-18','day_b':'2026-12-22'}),('restore',{'from_revision':old})]:
-        with pytest.raises(ValueError):change(s,action,**kw)
+        with pytest.raises(ValueError):
+            change(s,action,**kw)
     change(s,'exchange-confirm',exchange=xid,side='a')
-    with pytest.raises(ValueError):change(s,'exchange-confirm',exchange=xid,side='a')
-    with pytest.raises(ValueError):change(s,'exchange-resolve',exchange=xid,decision='Approved')
+    with pytest.raises(ValueError):
+        change(s,'exchange-confirm',exchange=xid,side='a')
+    with pytest.raises(ValueError):
+        change(s,'exchange-resolve',exchange=xid,decision='Approved')
     change(s,'exchange-confirm',exchange=xid,side='b')
     change(s,'exchange-resolve',exchange=xid,decision='Approved')
     st=state(s); assert st['slots'][team+'/2026-12-18']==b and st['slots'][team+'/2026-12-22']==a
     x=st['exchanges'][xid]; assert x['state']=='Approved' and x['confirm_a']['actor']==x['confirm_b']['actor']=='admin'
-    with pytest.raises(ValueError):change(s,'exchange-resolve',exchange=xid,decision='Cancelled')
+    with pytest.raises(ValueError):
+        change(s,'exchange-resolve',exchange=xid,decision='Cancelled')
     change(s,'restore',from_revision=old)
     assert state(s)['exchanges'][xid]==x and state(s)['slots'][team+'/2026-12-18']==a
     assert len([r for r in db.recent_audit() if r['action']=='duty_local_exchange-resolve'])==1
@@ -115,25 +130,32 @@ def test_exchange_terminal_no_swap(local,decision):
     _,s=local; team,a,b,xid=exchange(s)
     change(s,'exchange-resolve',exchange=xid,decision=decision)
     assert state(s)['slots'][team+'/2026-12-18']==a and state(s)['exchanges'][xid]['state']==decision
-    with pytest.raises(ValueError):change(s,'exchange-confirm',exchange=xid,side='b')
+    with pytest.raises(ValueError):
+        change(s,'exchange-confirm',exchange=xid,side='b')
     change(s,'unassign',team=team,day='2026-12-18')
 
 
 def test_stale_revision_and_audit_atomicity(local,monkeypatch):
     db,s=local; rev=change(s,'team-add',label='First')
-    with pytest.raises(ValueError):s.change('admin',0,'team-add',label='stale')
-    def fail(*args): raise RuntimeError('fixture audit failure')
+    with pytest.raises(ValueError):
+        s.change('admin',0,'team-add',label='stale')
+    def fail(*args):
+        raise RuntimeError('fixture audit failure')
     monkeypatch.setattr(db,'audit',fail)
-    with pytest.raises(RuntimeError):s.change('admin',rev,'team-add',label='Not saved')
+    with pytest.raises(RuntimeError):
+        s.change('admin',rev,'team-add',label='Not saved')
     assert s.snapshot('admin')['revision']==rev and len(state(s)['teams'])==1
 
 
 def test_concurrent_same_revision(local):
     db,s=local
     def run(label):
-        try: return s.change('admin',0,'team-add',label=label)
-        except ValueError:return None
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex: results=list(ex.map(run,['One','Two']))
+        try:
+            return s.change('admin',0,'team-add',label=label)
+        except ValueError:
+            return None
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+        results=list(ex.map(run,['One','Two']))
     assert sorted(results,key=lambda x:x is None)==[1,None]
     assert len(state(s)['teams'])==1
 
@@ -141,14 +163,17 @@ def test_concurrent_same_revision(local):
 @pytest.mark.parametrize('role',['viewer','operator','approver'])
 def test_non_admin(local,role):
     db,s=local;Users(db.conn).create('other','fixture',role=role)
-    with pytest.raises(PermissionError):s.snapshot('other')
-    with pytest.raises(PermissionError):s.change('other',0,'team-add',label='No')
+    with pytest.raises(PermissionError):
+        s.snapshot('other')
+    with pytest.raises(PermissionError):
+        s.change('other',0,'team-add',label='No')
 
 
 def test_capacity_and_no_purge(local,monkeypatch):
     _,s=local;monkeypatch.setattr(duty,'MAX_REVISIONS',2)
     change(s,'team-add',label='One');change(s,'team-add',label='Two')
-    with pytest.raises(ValueError):change(s,'team-add',label='Three')
+    with pytest.raises(ValueError):
+        change(s,'team-add',label='Three')
     assert len(s.snapshot('admin')['history'])==2
 
 
@@ -159,7 +184,8 @@ def test_storage_backup_and_reopen(local,tmp_path):
     raw=db.conn._c; out=sqlite3.connect(tmp_path/'backup.sqlite'); raw.backup(out)
     assert out.execute('PRAGMA integrity_check').fetchone()[0]=='ok' and not out.execute('PRAGMA foreign_key_check').fetchall();out.close()
     restored=Database(tmp_path/'backup.sqlite')
-    try: assert duty.LocalDutyPlanning(restored).snapshot('admin')==original
+    try:
+        assert duty.LocalDutyPlanning(restored).snapshot('admin')==original
     finally: restored.close()
 
 
@@ -168,10 +194,13 @@ def test_pg_guard_and_partial_schema(local,tmp_path):
     assert not duty.file_contains_local_data(path)
     change(s,'team-add',label='Team')
     assert duty.file_contains_local_data(path)
-    with pytest.raises(RuntimeError,match='Local duty planning'):build_core_database({'core_db_backend':'postgres'},path)
-    with pytest.raises(RuntimeError,match='local duty planning'):migrate_sqlite_to_postgres(path,SimpleNamespace())
+    with pytest.raises(RuntimeError,match='Local duty planning'):
+        build_core_database({'core_db_backend':'postgres'},path)
+    with pytest.raises(RuntimeError,match='local duty planning'):
+        migrate_sqlite_to_postgres(path,SimpleNamespace())
     db.conn.execute('DROP TABLE duty_local_revisions')
-    with pytest.raises(RuntimeError,match='schema'):duty.file_contains_local_data(path)
+    with pytest.raises(RuntimeError,match='schema'):
+        duty.file_contains_local_data(path)
 
 
 def test_web_access_csv_and_policy_unchanged(console):
@@ -220,8 +249,10 @@ def test_separate_connections_revision_conflict(local):
         svc=duty.LocalDutyPlanning(other)
         def run(item):
             service,label=item
-            try: return service.change('admin',0,'team-add',label=label)
-            except ValueError:return None
+            try:
+                return service.change('admin',0,'team-add',label=label)
+            except ValueError:
+                return None
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
             results=list(pool.map(run,[(s,'One'),(svc,'Two')]))
         assert sorted(results,key=lambda x:x is None)==[1,None]
@@ -232,8 +263,10 @@ def test_separate_connections_revision_conflict(local):
 def test_disabled_actor(local):
     db,s=local
     db.conn.execute('UPDATE users SET disabled=1 WHERE username=?',('admin',));db.conn.commit()
-    with pytest.raises(PermissionError):s.snapshot('admin')
-    with pytest.raises(PermissionError):s.change('admin',0,'team-add',label='Refused')
+    with pytest.raises(PermissionError):
+        s.snapshot('admin')
+    with pytest.raises(PermissionError):
+        s.change('admin',0,'team-add',label='Refused')
 
 
 def test_web_backend_switch_refused_before_preflight(console,monkeypatch):
@@ -275,5 +308,7 @@ def test_web_exchange_and_policy_storage_separation(console,monkeypatch):
 def test_reject_corrupt_saved_snapshot(local):
     db,s=local;change(s,'team-add',label='Fixture')
     db.conn.execute('UPDATE duty_local_revisions SET payload=? WHERE revision=1',('{}',));db.conn.commit()
-    with pytest.raises(ValueError,match='Saved planning data'):s.snapshot('admin')
-    with pytest.raises(ValueError,match='Saved planning data'):s.change('admin',1,'team-add',label='Refused')
+    with pytest.raises(ValueError,match='Saved planning data'):
+        s.snapshot('admin')
+    with pytest.raises(ValueError,match='Saved planning data'):
+        s.change('admin',1,'team-add',label='Refused')

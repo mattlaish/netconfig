@@ -53,17 +53,20 @@ def test_grouped_creation_is_atomic_disabled_and_classification_only(console):
     assert record['target']=='branch'
     detail=json.loads(record['detail'])
     assert detail=={'template':'switch','template_revision':p['revision'],'group_review':p['classification']['digest'],'created':['a','b']}
-    with pytest.raises(ValueError): s.apply(p,'tester')
+    with pytest.raises(ValueError):
+        s.apply(p,'tester')
 
 
 @pytest.mark.parametrize('change',['membership','recreated','description'])
 def test_changed_group_rejects_entire_batch(console,change):
     m,s=configured(console); p=grouped(s)
-    if change=='membership': m.inv.set_group_members('branch',[])
+    if change=='membership':
+        m.inv.set_group_members('branch',[])
     elif change=='recreated':
         m.inv.delete_group('branch');m.inv.add_group('branch');m.inv.add_to_group('branch','existing')
     else: m.inv.add_group('branch','new description')
-    with pytest.raises(ValueError,match='changed'):s.apply(p,'tester')
+    with pytest.raises(ValueError,match='changed'):
+        s.apply(p,'tester')
     assert not m.inv.get('a') and not m.inv.get('b')
     assert not m.db.conn.execute("SELECT 1 FROM audit WHERE action='device_template_group_apply'").fetchone()
 
@@ -71,10 +74,12 @@ def test_changed_group_rejects_entire_batch(console,change):
 def test_membership_failure_rolls_back_new_devices_and_audit(console,monkeypatch):
     m,s=configured(console); p=grouped(s); orig=m.inv.add_to_group
     def fail(group, device):
-        if device=='b':raise RuntimeError('synthetic persistence failure')
+        if device=='b':
+            raise RuntimeError('synthetic persistence failure')
         return orig(group,device)
     monkeypatch.setattr(m.inv,'add_to_group',fail)
-    with pytest.raises(ValueError,match='no reviewed'):s.apply(p,'tester')
+    with pytest.raises(ValueError,match='no reviewed'):
+        s.apply(p,'tester')
     assert m.inv.group_members('branch')==['existing']
     assert not m.inv.get('a') and not m.inv.get('b')
     assert not m.db.conn.execute("SELECT 1 FROM audit WHERE action IN ('device_template_apply','device_template_group_apply')").fetchone()
@@ -82,16 +87,19 @@ def test_membership_failure_rolls_back_new_devices_and_audit(console,monkeypatch
 
 def test_grouping_requires_disabled_template_and_admin(console):
     m,s=configured(console); ordinary_setup(console)
-    with pytest.raises(ValueError,match='disabled'):s.preview('web','name,host\na,192.0.2.1',classification_group='branch')
+    with pytest.raises(ValueError,match='disabled'):
+        s.preview('web','name,host\na,192.0.2.1',classification_group='branch')
     p=grouped(s);m.users.set_disabled('tester',True)
-    with pytest.raises(ValueError,match='Administrator'):s.apply(p,'tester')
+    with pytest.raises(ValueError,match='Administrator'):
+        s.apply(p,'tester')
     assert not m.inv.get('a')
 
 
 def test_csv_extra_or_missing_columns_rejected(console):
     m,s=configured(console)
     for text in ('name,host\na,192.0.2.1,extra','name,host\na'):
-        with pytest.raises(ValueError,match='exactly'):grouped(s,text)
+        with pytest.raises(ValueError,match='exactly'):
+            grouped(s,text)
 
 
 def reviewed(console,monkeypatch):
@@ -126,7 +134,8 @@ def test_changed_review_evidence_rejected_even_if_candidate_still_eligible(conso
     row=m.db.conn.execute('SELECT results_json FROM manual_discovery_runs WHERE id=?',(ident,)).fetchone()
     data=json.loads(row[0]);data[0]['observed_at']-=1
     m.db.conn.execute('UPDATE manual_discovery_runs SET results_json=? WHERE id=?',(json.dumps(data),ident));m.db.conn.commit()
-    with pytest.raises(ValueError,match='changed'):s.apply(p,'tester')
+    with pytest.raises(ValueError,match='changed'):
+        s.apply(p,'tester')
     assert not m.inv.get('new') and m.inv.group_members('branch')==['existing'] and len(seen)==1
 
 
@@ -134,5 +143,6 @@ def test_dismissed_review_refuses_grouped_apply(console,monkeypatch):
     m,s,ident,seen=reviewed(console,monkeypatch)
     p=s.preview('switch','name,host\nnew,192.0.2.2',classification_group='branch',discovery_run_id=ident)
     discovery.dismiss(m,ident,'not approved','tester')
-    with pytest.raises(ValueError,match='Review'):s.apply(p,'tester')
+    with pytest.raises(ValueError,match='Review'):
+        s.apply(p,'tester')
     assert not m.inv.get('new') and len(seen)==1

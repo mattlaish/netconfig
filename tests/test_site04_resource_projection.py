@@ -42,13 +42,16 @@ def test_independent_projection_and_freshness(setup,monkeypatch,gap):
     assert send(s,cfg,samples(j,good,t+1,2))=={'ack':2}
     before=saved(m)
     rows={'1':if_values('1',count=300),'2':if_values('2',count=300)}
-    if gap=='orphan':rows['2']={snmp.IF['name']:b'orphan'}
-    elif gap=='missing_counter':del rows['2'][snmp.IF['in_octets']]
+    if gap=='orphan':
+        rows['2']={snmp.IF['name']:b'orphan'}
+    elif gap=='missing_counter':
+        del rows['2'][snmp.IF['in_octets']]
     else:del rows['2']
     partial=poll(monkeypatch,j,rows)
     assert partial[0]['status']=='observed' and partial[0]['positive_only'] is True
     assert [r['ifindex'] for r in partial[0]['evidence']]==['1']
-    if gap!='hidden':assert q.decode(partial[0]['detail'])['reason']=='missing_identity'
+    if gap!='hidden':
+        assert q.decode(partial[0]['detail'])['reason']=='missing_identity'
     assert send(s,cfg,samples(j,partial,t+3,3))=={'ack':3}
     after=saved(m)
     assert after['1']['ts']==t+3 and after['1']['in_bps']==800
@@ -80,15 +83,21 @@ def test_mode_is_explicit_and_bound_to_assignment(monkeypatch):
     j=job('interfaces',positive_interfaces=True)
     r=poll(monkeypatch,j,{'1':if_values('1')})
     assert site.validate_result(j,r)==r
-    with pytest.raises(ValueError):site.validate_result(job('interfaces'),r)
+    with pytest.raises(ValueError):
+        site.validate_result(job('interfaces'),r)
     bad=copy.deepcopy(r);del bad[0]['positive_only']
-    with pytest.raises(ValueError):site.validate_result(j,bad)
+    with pytest.raises(ValueError):
+        site.validate_result(j,bad)
     bad=copy.deepcopy(r);bad[0]['positive_only']=1
-    with pytest.raises(ValueError):site.validate_result(j,bad)
+    with pytest.raises(ValueError):
+        site.validate_result(j,bad)
     bad=copy.deepcopy(r);del bad[0]['evidence'][0]['in_octets']
-    with pytest.raises(ValueError):site.validate_result(j,bad)
-    with pytest.raises(ValueError):site.validate_job(job('lldp',positive_interfaces=True))
-    with pytest.raises(ValueError):site.validate_job(job('interfaces',positive_interfaces=False))
+    with pytest.raises(ValueError):
+        site.validate_result(j,bad)
+    with pytest.raises(ValueError):
+        site.validate_job(job('lldp',positive_interfaces=True))
+    with pytest.raises(ValueError):
+        site.validate_job(job('interfaces',positive_interfaces=False))
 
 
 def test_critical_hint_cannot_grant_positive_authority(monkeypatch):
@@ -96,7 +105,8 @@ def test_critical_hint_cannot_grant_positive_authority(monkeypatch):
     r=poll(monkeypatch,j,{'1':if_values('1'),'2':{snmp.IF['name']:b'orphan'}})
     bad=copy.deepcopy(r)
     bad[0]['detail']=q.encode_resources('missing_identity',{'if_table':'walk_values_returned','ifx_table':'invalid_or_incomplete'},[['ifx_table','1','orphan_ifx']],False)
-    with pytest.raises(ValueError):site.validate_result(j,bad)
+    with pytest.raises(ValueError):
+        site.validate_result(j,bad)
 
 
 def test_all_invalid_and_transport_failure_do_not_become_positive(monkeypatch):
@@ -104,7 +114,8 @@ def test_all_invalid_and_transport_failure_do_not_become_positive(monkeypatch):
     r=poll(monkeypatch,j,{'1':{snmp.IF['name']:b'orphan'}})
     assert r[0]['status']=='unknown' and 'positive_only' not in r[0]
     assert 'evidence' not in r[0]
-    def fail(*a,**kw):raise TimeoutError('fixture-secret')
+    def fail(*a,**kw):
+        raise TimeoutError('fixture-secret')
     monkeypatch.setattr(snmp,'getnext_v2c',fail)
     r=site.collect(j)
     assert r[0]['status']=='unknown' and 'evidence' not in r[0] and 'fixture-secret' not in json.dumps(r)
@@ -199,7 +210,8 @@ def test_atomic_failure_retains_pending_and_rolls_back(setup,monkeypatch):
     assert send(s,cfg,samples(j,first,t+1,2))=={'ack':2}
     before=saved(m)
     original=m.db.set_topology_interfaces
-    def fail(*args,**kwargs):raise RuntimeError('fixture projection fault')
+    def fail(*args,**kwargs):
+        raise RuntimeError('fixture projection fault')
     monkeypatch.setattr(m.db,'set_topology_interfaces',fail)
     partial=poll(monkeypatch,j,{'1':if_values('1',count=300)})
     # Ingest is a durable ACK; projection failure does not silently lose the receipt.
@@ -220,7 +232,8 @@ def test_positive_rejects_failed_table_and_legacy_detail(monkeypatch):
     r=poll(monkeypatch,j,{'1':if_values('1')})
     for detail in ('legacy claim',q.encode_tables('partial_coverage',{'if_table':'timeout','ifx_table':'walk_values_returned'}),q.encode_tables('partial_coverage',{'if_table':'partial_columns'})):
         bad=copy.deepcopy(r);bad[0]['detail']=detail
-        with pytest.raises(ValueError):site.validate_result(j,bad)
+        with pytest.raises(ValueError):
+            site.validate_result(j,bad)
 
 
 from test_web_ux import console, _device

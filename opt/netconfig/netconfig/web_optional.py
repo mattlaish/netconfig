@@ -466,7 +466,8 @@ class WebOptionalMixin:
             result=report(self.manager,site,max(summary_since(now),now-days*86400),now,now=now,opening=opening or None,closing=closing or None,calendar=calendar,required_sensors=required,report_target=report_target,report_coverage=report_coverage)
         except ValueError as exc:
             return self._send(self._page('Site availability','<p class=err>'+e(exc)+'</p>',sess),400)
-        def pct(x):return 'Unknown' if x is None else f'{x:.2f}%'
+        def pct(x):
+            return 'Unknown' if x is None else f'{x:.2f}%'
         body=f'<p><a href="/sites">Back to Sites</a></p><div class=panel><h2>{e(site)} · Site availability</h2><form method=get action="/site-availability"><input type=hidden name=site value="{e(site)}"><label>Past days (1–30, calendar retention)</label><input type=number min=1 max=30 name=days value="{days}"><label>Optional business hours (UTC+8 weekdays)</label><input type=time name=opening value="{e(opening)}"><input type=time name=closing value="{e(closing)}"><label><input type=checkbox name=calendar value=1 {"checked" if custom else ""}> Use explicit report calendar</label><label>Weekdays (1=Monday, 7=Sunday)</label><input name=weekdays maxlength=13 value="{e(weekdays)}"><label>Holiday dates (YYYY-MM-DD, comma separated)</label><input name=holidays maxlength=704 value="{e(holidays)}"><label>Make-up dates (YYYY-MM-DD, comma separated)</label><input name=makeup maxlength=704 value="{e(makeup)}"><label>IANA time zone</label><input name=zone maxlength=80 value="{e(zone)}"><label><input type=checkbox name=overnight value=1 {"checked" if overnight else ""}> Overnight shift</label><label>Required service Sensors (optional, comma-separated IDs from table, max 8)</label><input name=required_sensors maxlength=520 value="{e(service_ids)}"><label>Report availability target (%)</label><input type=number name=report_target min=0.01 max=100 step=any value="{e(target_text)}"><label>Minimum coverage (%)</label><input type=number name=report_coverage min=0.01 max=100 step=any value="{e(coverage_text)}"><button>Report</button></form>'
         body+='<p><a href="/site-sla-contracts?'+e(urlencode({'site':site}))+'">Saved Site SLA contracts and historical reports</a></p>'
         body+='<p>Current assigned enabled configured Ping/Service Sensors only; retained raw or immutable daily intervals matching current collector/roster identity. Unmaterialized configured Sensors count as Unknown. Old, replayed, missing or different authority evidence stays Unknown. No historical membership, independent maintenance/dependency exclusion or saved business calendars. Default business hours use UTC+8 weekdays. Explicit report calendar is user-selected, not historical policy; holidays close the whole local date, including overnight carry-in.</p>'
@@ -1116,7 +1117,8 @@ class WebOptionalMixin:
                             earlier=f' / <a href="{original_link}">Original observation {e(str(event["earliest_seq"]))}</a>'
                         body+=f'<tr><td>{e(event["port"])}</td><td>{e(event["prior_index"])}</td><td>{e(" / ".join(event["remote_identity"]))}</td><td>{e(event["state"])}{earlier}</td></tr>'
                     body+='</table>'
-                    if len(view['events'])>128: body+='<p>Display limited to 128 events.</p>'
+                    if len(view['events'])>128:
+                        body+='<p>Display limited to 128 events.</p>'
             if record.get('resource_authority'):
                 proof=record['resource_authority']
                 if proof['scopes'] or proof.get('invalid_fdb_indexes'):

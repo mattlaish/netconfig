@@ -43,8 +43,10 @@ def test_read_only_validated_policy_and_no_approval_token(case,monkeypatch):
     def observe(settings,body):
         seen.append(json.loads(body)); return parse(settings,body)
     monkeypatch.setattr(policy,'parse',observe)
-    def forbidden(*a,**kw): pytest.fail('unexpected publishing/transport call')
-    for obj,name in [(policy,'save'),(policy,'review'),(mailer,'send_mail'),(mailer,'resolve_auth')]: monkeypatch.setattr(obj,name,forbidden)
+    def forbidden(*a,**kw):
+        pytest.fail('unexpected publishing/transport call')
+    for obj,name in [(policy,'save'),(policy,'review'),(mailer,'send_mail'),(mailer,'resolve_auth')]:
+        monkeypatch.setattr(obj,name,forbidden)
     result=run(case)
     assert not result['blocked'] and result['added']==1
     assert result['rows'][0]['proposed']=='Backup' and 'Otherwise: No matching recipient' in result['rows'][0]['current']
@@ -56,14 +58,16 @@ def test_read_only_validated_policy_and_no_approval_token(case,monkeypatch):
 
 @pytest.mark.parametrize('start,end', [('2026-02-30',D),(E,D),('2026-12-01','2027-01-01'),('2026-12-18T00:00',D)])
 def test_invalid_ranges(case,start,end):
-    with pytest.raises(ValueError):run(case,start,end)
+    with pytest.raises(ValueError):
+        run(case,start,end)
 
 
 @pytest.mark.parametrize('mapping_kind',['unknown','email','duplicate','nonstring'])
 def test_invalid_mappings(case,mapping_kind):
     m,s,t,a,b,_=case
     mapping={'unknown':{'f'*32:'Primary'},'email':{a:A},'duplicate':{a:'Primary',b:'Primary'},'nonstring':{a:1}}[mapping_kind]
-    with pytest.raises(ValueError):run(case,mapping=mapping)
+    with pytest.raises(ValueError):
+        run(case,mapping=mapping)
 
 
 def test_missing_explicit_mapping(case):
@@ -80,7 +84,8 @@ def test_pending_and_approved_exchange(case):
     m,s,t,a,b,_=case
     change(s,'exchange-create',team=t,day_a=D,day_b=E); ident=next(iter(state(s)['exchanges']))
     assert 'pending administrative exchange' in run(case)['rows'][0]['status']
-    for side in 'ab':change(s,'exchange-confirm',exchange=ident,side=side)
+    for side in 'ab':
+        change(s,'exchange-confirm',exchange=ident,side=side)
     change(s,'exchange-resolve',exchange=ident,decision='Approved')
     result=run(case); assert not result['blocked'] and result['rows'][0]['person']==state(s)['people'][b]['label'] and result['rows'][0]['proposed']=='Primary'
 
@@ -112,38 +117,51 @@ def test_existing_validator_budget(case,monkeypatch):
 @pytest.mark.parametrize('drift',['planning','seed','allowlist','delegate','stored_revision'])
 def test_stale_authority(case,monkeypatch,drift):
     m,s,t,a,b,_=case; ctx=bridge.form_context(m,'admin')
-    if drift=='planning': change(s,'holiday-set',day=D,label='Changed')
-    elif drift=='seed': configure(m,monkeypatch,max_repeats=2)
-    elif drift=='allowlist': m.settings['smtp_to']+=',c@example.test'
-    elif drift=='delegate': monkeypatch.delenv(policy.WEB_ENV)
+    if drift=='planning':
+        change(s,'holiday-set',day=D,label='Changed')
+    elif drift=='seed':
+        configure(m,monkeypatch,max_repeats=2)
+    elif drift=='allowlist':
+        m.settings['smtp_to']+=',c@example.test'
+    elif drift=='delegate':
+        monkeypatch.delenv(policy.WEB_ENV)
     else:
         # Existing save path used only as a synthetic intervening policy edit.
         raw=policy.canonical(dict(case[-1],max_repeats=2)); body,stamp,_=policy.review(m,raw); policy.save(m,body,stamp,'admin')
-    with pytest.raises(ValueError):run(case,ctx=ctx)
+    with pytest.raises(ValueError):
+        run(case,ctx=ctx)
 
 
 @pytest.mark.parametrize('kind',['timezone','scope','multi_team','catalog','seed','backend'])
 def test_unsupported_context(case,monkeypatch,kind):
     m,s,t,a,b,_=case
-    if kind=='timezone':configure(m,monkeypatch,timezone='UTC')
-    elif kind=='scope':configure(m,monkeypatch,scope_overrides=[{'scope':'group','target':'fixture','binding':'a'*64,'fallback':[B]}])
-    elif kind=='multi_team':change(s,'team-add',label='Other')
-    elif kind=='catalog':configure(m,monkeypatch,roster_catalog={})
-    elif kind=='seed':monkeypatch.delenv(policy.ENV)
+    if kind=='timezone':
+        configure(m,monkeypatch,timezone='UTC')
+    elif kind=='scope':
+        configure(m,monkeypatch,scope_overrides=[{'scope':'group','target':'fixture','binding':'a'*64,'fallback':[B]}])
+    elif kind=='multi_team':
+        change(s,'team-add',label='Other')
+    elif kind=='catalog':
+        configure(m,monkeypatch,roster_catalog={})
+    elif kind=='seed':
+        monkeypatch.delenv(policy.ENV)
     else:m.settings['core_db_backend']='postgres'
-    with pytest.raises(ValueError):bridge.form_context(m,'admin')
+    with pytest.raises(ValueError):
+        bridge.form_context(m,'admin')
 
 
 def test_disabled_account(case):
     m,s,t,a,b,_=case;ctx=bridge.form_context(m,'admin')
     Users(m.db.conn).set_disabled('admin',True)
-    with pytest.raises(PermissionError):run(case,ctx=ctx)
+    with pytest.raises(PermissionError):
+        run(case,ctx=ctx)
 
 
 def web_case(console,monkeypatch):
     m=console.m; token=console.session(); configure(m,monkeypatch)
     s=LocalDutyPlanning(m.db)
-    def ch(action,**kw):return s.change('tester',s.snapshot('tester')['revision'],action,**kw)
+    def ch(action,**kw):
+        return s.change('tester',s.snapshot('tester')['revision'],action,**kw)
     ch('timezone',timezone='Asia/Taipei');ch('team-add',label='Team <A>')
     team=next(iter(s.snapshot('tester')['state']['teams']));ch('person-add',team=team,label='Person <A>')
     pid=next(iter(s.snapshot('tester')['state']['people']));ch('assign',team=team,day=D,person=pid)
@@ -202,7 +220,8 @@ def test_existing_explicit_hold_not_changed(case,monkeypatch):
 
 def test_not_sqlite_rejected_before_db_access():
     m=SimpleNamespace(db=SimpleNamespace(dialect='postgres'),settings={})
-    with pytest.raises(ValueError,match='requires SQLite'):bridge.form_context(m,'admin')
+    with pytest.raises(ValueError,match='requires SQLite'):
+        bridge.form_context(m,'admin')
 
 
 def test_web_os_delegation_off(console,monkeypatch):

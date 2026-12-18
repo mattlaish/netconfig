@@ -23,11 +23,13 @@ def test_shared_fence_and_strict_scope_preserve_site_contract():
     assert site.write_transaction is write_transaction
     assert site.projection_transaction is projection_transaction
     raw=Raw(); conn=PostgresConn(raw)
-    with pytest.raises(RuntimeError): pg_fence(conn)
+    with pytest.raises(RuntimeError):
+        pg_fence(conn)
     with projection_transaction(conn):
         assert conn.strict_site_projection
         with pytest.raises(ValueError):
-            with projection_transaction(conn): raise ValueError('rollback')
+            with projection_transaction(conn):
+                raise ValueError('rollback')
         assert conn.strict_site_projection
     assert not conn.strict_site_projection and conn._transaction_depth==0
     assert raw.calls==[
@@ -64,8 +66,10 @@ def _budget_process(path,stamp,row,barrier,queue):
     db=Database(path)
     try:
         barrier.wait(timeout=10)
-        try:reserve_budget(db.conn,['azure','microsoft_identity'],stamp)
-        except BudgetExhausted:budget='deferred'
+        try:
+            reserve_budget(db.conn,['azure','microsoft_identity'],stamp)
+        except BudgetExhausted:
+            budget='deferred'
         else:budget='admitted'
         admitted,_=receipts.claim_legacy(_legacy_context(db),row,stamp)
         queue.put((budget,bool(admitted)))
@@ -78,10 +82,12 @@ def test_real_sqlite_two_process_budget_and_smtp_single_admission(tmp_path):
     ctx=mp.get_context('spawn');barrier=ctx.Barrier(2);queue=ctx.Queue()
     children=[ctx.Process(target=_budget_process,args=(path,stamp,row,barrier,queue)) for _ in range(2)]
     try:
-        for child in children:child.start()
+        for child in children:
+            child.start()
         results=[queue.get(timeout=15) for _ in children]
         assert sorted(r[0] for r in results)==['admitted','deferred'] and sum(r[1] for r in results)==1
-        for child in children:child.join(5);assert child.exitcode==0
+        for child in children:
+            child.join(5);assert child.exitcode==0
         db=Database(path)
         try:
             assert {r['provider'] for r in db.conn.execute('SELECT * FROM cloud_read_budget')}=={'azure','microsoft_identity'}
@@ -89,7 +95,8 @@ def test_real_sqlite_two_process_budget_and_smtp_single_admission(tmp_path):
         finally:db.close()
     finally:
         for child in children:
-            if child.is_alive():child.terminate();child.join(3)
+            if child.is_alive():
+                child.terminate();child.join(3)
         queue.close()
 
 
@@ -103,9 +110,11 @@ def test_common_current_raw_identity_and_projection_rollback(tmp_path,monkeypatc
         current=m.db.latest_monitor_results('app',[('port','tcp/25')])[('port','tcp/25')]
         assert current['sample_id'] and current['quality']=='valid'
         assert monitor.persist_results(m,dev,[copy.deepcopy(row)])==[]
-        with pytest.raises(ValueError):monitor.persist_results(m,dev,[dict(row,status='closed')])
+        with pytest.raises(ValueError):
+            monitor.persist_results(m,dev,[dict(row,status='closed')])
         original=m.sensors.upsert
-        def fail(*a,**kw):original(*a,**kw);raise RuntimeError('projection failure')
+        def fail(*a,**kw):
+            original(*a,**kw);raise RuntimeError('projection failure')
         monkeypatch.setattr(m.sensors,'upsert',fail)
         with pytest.raises(RuntimeError,match='projection failure'):
             monitor.persist_results(m,dev,[dict(kind='port',target='tcp/25',status='closed',value=None,observed_at=stamp+1)])
@@ -117,7 +126,8 @@ def test_common_current_raw_identity_and_projection_rollback(tmp_path,monkeypatc
 def test_unsupported_pg_adapter_guard_remains():
     m=SimpleNamespace(db=SimpleNamespace(dialect='postgres'))
     for kind in ('dns','ntp','sql_health','vcenter','hyperv','azure_health','cloud_read'):
-        with pytest.raises(ValueError,match='local SQLite'):persistence.persist(m,{},[{'kind':kind}])
+        with pytest.raises(ValueError,match='local SQLite'):
+            persistence.persist(m,{},[{'kind':kind}])
 
 
 def test_migration_copies_shared_summary_and_non_id_highwater(tmp_path):
@@ -131,15 +141,19 @@ def test_migration_copies_shared_summary_and_non_id_highwater(tmp_path):
     finally:db.close()
     # Recording SQL double only, never a native migration claim.
     class Target:
-        def __init__(self):self.raw=self;self.calls=[]
+        def __init__(self):
+            self.raw=self;self.calls=[]
         def execute(self,sql,params=()):
             self.calls.append((sql,tuple(params)))
             return CursorResult()
         @contextmanager
-        def transaction(self):yield self
-        def commit(self):pass
+        def transaction(self):
+            yield self
+        def commit(self):
+            pass
     class CursorResult:
-        def fetchone(self):return {'n':0}
+        def fetchone(self):
+            return {'n':0}
     target=Target();result=migrate_sqlite_to_postgres(path,SimpleNamespace(conn=target))
     assert result['tables']['monitor_receipt_overflow']==1
     assert 'monitor_snmp_staged' not in result['tables']
@@ -148,7 +162,8 @@ def test_migration_copies_shared_summary_and_non_id_highwater(tmp_path):
         assert args==(seq,seq) and 'pg_sequence_last_value' in sql
 
 
-def _legacy_context(db):return SimpleNamespace(db=db,manager=SimpleNamespace(settings={}))
+def _legacy_context(db):
+    return SimpleNamespace(db=db,manager=SimpleNamespace(settings={}))
 
 
 def test_legacy_claim_is_durable_before_submission_and_never_replayed(tmp_path):
@@ -172,7 +187,8 @@ def test_legacy_claim_refuses_nested_and_migrated_fixed_transport(tmp_path):
     try:
         row=db.enqueue_notification('REPORT',now,report_run_id=1)
         with db.conn.transaction():
-            with pytest.raises(RuntimeError,match='commit before'):receipts.claim_legacy(_legacy_context(db),row,now)
+            with pytest.raises(RuntimeError,match='commit before'):
+                receipts.claim_legacy(_legacy_context(db),row,now)
         db.conn.execute("INSERT INTO notification_https_independent VALUES(?,'fixture','proof')",(row['id'],));db.conn.commit()
         admitted,terminal=receipts.claim_legacy(_legacy_context(db),row,now)
         assert admitted is None and terminal['state']=='PENDING' and terminal['attempts']==0

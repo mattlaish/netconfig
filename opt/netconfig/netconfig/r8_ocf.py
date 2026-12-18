@@ -82,7 +82,8 @@ def expected_marker(fd, *, verify):
 
 
 def action(name, state_dir, runtime_dir, storage_start_required="0"):
-    if storage_start_required not in ('0','1'): return INVALID
+    if storage_start_required not in ('0','1'):
+        return INVALID
     if name not in ('start','stop','monitor','validate-all'):
         return UNIMPLEMENTED
     if os.geteuid() != 0:
@@ -108,7 +109,8 @@ def action(name, state_dir, runtime_dir, storage_start_required="0"):
                 expected = expected_marker(state_fd, verify=name != 'validate-all')
                 from . import r8_storage_start as startup
                 if name == 'validate-all':
-                    if storage_start_required=='1' and not pub.exists(state_fd,startup.PLAN): return ERROR
+                    if storage_start_required=='1' and not pub.exists(state_fd,startup.PLAN):
+                        return ERROR
                     return OK
                 startup.guard(state_fd, state_dir, expected, required=storage_start_required=='1')
                 if present:

@@ -32,7 +32,8 @@ def _schema(conn):
 
 
 def initialize(db):
-    if db.dialect!='sqlite': return
+    if db.dialect!='sqlite':
+        return
     with db.conn.transaction():
         if not _schema(db.conn):
             db.conn.execute(_DDL)
@@ -61,25 +62,33 @@ class Associations:
 
     def _state(self,actor,name,rev):
         self.drafts._authorize(actor)
-        if not _schema(self.conn): raise ValueError('Local resource association storage unavailable.')
+        if not _schema(self.conn):
+            raise ValueError('Local resource association storage unavailable.')
         drafts=self.drafts._history(name,rev)
-        if not drafts: raise ValueError('Save a disabled draft first.')
+        if not drafts:
+            raise ValueError('Save a disabled draft first.')
         pack=drafts[-1]['pack']
-        try: editable=self.drafts._pack(name,rev)==pack
-        except ValueError: editable=False
+        try:
+            editable=self.drafts._pack(name,rev)==pack
+        except ValueError:
+            editable=False
         rows=[dict(r) for r in self.conn.execute('SELECT * FROM '+_TABLE+' WHERE pack_name=? AND pack_revision=? ORDER BY revision',(name,rev))]
         audit={}
         for r in self.conn.execute('SELECT actor,target,detail FROM audit WHERE action=?',(_ACTION,)):
             t=_decode(r['target'])
-            if type(t) is not list or len(t)!=3 or type(t[2]) is not int or t[2]<1: raise ValueError('Invalid retained association audit.')
+            if type(t) is not list or len(t)!=3 or type(t[2]) is not int or t[2]<1:
+                raise ValueError('Invalid retained association audit.')
             _ref(t[0],t[1])
             if t[:2]==[name,rev]:
-                if t[2] in audit: raise ValueError('Duplicate association audit.')
+                if t[2] in audit:
+                    raise ValueError('Duplicate association audit.')
                 audit[t[2]]=(r['actor'],r['detail'])
-        if len(audit)!=len(rows): raise ValueError('Association history or audit incomplete.')
+        if len(audit)!=len(rows):
+            raise ValueError('Association history or audit incomplete.')
         active={}
         for n,r in enumerate(rows,1):
-            if r['revision']!=n or audit.get(n)!=(r['actor'],_detail(r)): raise ValueError('Association history or audit mismatch.')
+            if r['revision']!=n or audit.get(n)!=(r['actor'],_detail(r)):
+                raise ValueError('Association history or audit mismatch.')
             cap=r['capability'];v=r['draft_revision']
             if (cap not in _TYPES or cap not in pack['selected'] or type(v) is not int or not 1<=v<=len(drafts)
                 or not all(type(r[k]) is str and re.fullmatch('[0-9a-f]{32}',r[k]) for k in ('sensor_id','sensor_revision'))
@@ -87,8 +96,10 @@ class Associations:
                 raise ValueError('Invalid retained resource association.')
             try:
                 saved=datetime.fromisoformat(r['saved_at'])
-                if saved.utcoffset()!=timezone.utc.utcoffset(saved) or not r['actor']: raise ValueError()
-            except (TypeError,ValueError): raise ValueError('Invalid association history metadata.') from None
+                if saved.utcoffset()!=timezone.utc.utcoffset(saved) or not r['actor']:
+                    raise ValueError()
+            except (TypeError,ValueError):
+                raise ValueError('Invalid association history metadata.') from None
             binding=_binding(r)
             if r['action']=='bind' and active.get(cap)!=binding:
                 active[cap]=binding
@@ -99,13 +110,15 @@ class Associations:
 
     def _proposal(self,actor,name,rev,expected,draft_revision,cap,sensor_id):
         drafts,editable,rows,active=self._state(actor,name,rev)
-        if not editable: raise ValueError('Original saved pack changed; no new association permitted.')
+        if not editable:
+            raise ValueError('Original saved pack changed; no new association permitted.')
         if _rev(expected)!=len(rows) or _rev(draft_revision)!=len(drafts):
             raise ValueError('Association or draft revision changed. Reopen and review.')
         saved,differences=saved_comparison(self.conn,drafts[-1],cap,sensor_id)
         binding=dict(capability=cap,draft_revision=len(drafts),sensor_id=sensor_id,
                      sensor_revision=saved['revision'],sensor_digest=_hash(saved))
-        if active.get(cap)==binding: raise ValueError('Association already confirmed for these revisions.')
+        if active.get(cap)==binding:
+            raise ValueError('Association already confirmed for these revisions.')
         # Digest is a staleness check, not an authorization or publication token.
         token=_hash([actor,name,rev,len(rows),drafts[-1]['payload'],binding])
         return binding,token,differences
@@ -142,13 +155,16 @@ class Associations:
             for cap in draft['pack']['selected']:
                 binding=active.get(cap)
                 group=dict(capability=cap,binding=binding,fields=[],status='Unbound')
-                if cap not in _TYPES: group['status']='Unresolved profile'
+                if cap not in _TYPES:
+                    group['status']='Unresolved profile'
                 elif binding:
-                    if not editable or binding['draft_revision']!=len(drafts): group['status']='Reconfirmation required'
+                    if not editable or binding['draft_revision']!=len(drafts):
+                        group['status']='Reconfirmation required'
                     else:
                         try:
                             saved,differences=saved_comparison(self.conn,draft,cap,binding['sensor_id'])
-                        except ValueError: group['status']='Unavailable or incompatible'
+                        except ValueError:
+                            group['status']='Unavailable or incompatible'
                         else:
                             if saved['revision']!=binding['sensor_revision'] or _hash(saved)!=binding['sensor_digest']:
                                 group['status']='Reconfirmation required'

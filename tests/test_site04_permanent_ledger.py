@@ -12,8 +12,10 @@ import test_site04_neighbor_negative as neighbor
 import test_site04_tombstones as prior
 
 
-def on(monkeypatch): monkeypatch.setenv(ledger.FLAG,'1')
-def records(m): return ledger.view(m,'branch')['records']
+def on(monkeypatch):
+    monkeypatch.setenv(ledger.FLAG,'1')
+def records(m):
+    return ledger.view(m,'branch')['records']
 
 @pytest.mark.parametrize('cat',['lldp','cdp','identity'])
 def test_components_survive_both_retention_windows(setup,monkeypatch,cat):
@@ -95,7 +97,8 @@ def test_default_off_no_backfill(setup,monkeypatch):
 def test_postgres_incompatible_guard(monkeypatch):
     from netconfig import site_contract
     on(monkeypatch)
-    class PG: dialect='postgres'
+    class PG:
+        dialect='postgres'
     monkeypatch.setattr(site_contract,'fence_ready',lambda c:False)
     assert not ledger.enabled(PG())
 
@@ -204,10 +207,12 @@ def test_v9_to_v10_guard(monkeypatch,case):
             return SimpleNamespace(fetchall=lambda:[dict(node_id='old',state='ACTIVE' if case=='active' else 'DRAINED')])
         if sql.startswith('SELECT pg_try'):
             return SimpleNamespace(fetchone=lambda:dict(locked=case!='live_lock'))
-        if sql.startswith('CREATE OR REPLACE FUNCTION'): new[0]=True
+        if sql.startswith('CREATE OR REPLACE FUNCTION'):
+            new[0]=True
     def guards(conn):
         rows=catalog(c.CONTRACT,c.GUARDED_TABLES) if new[0] else catalog(c.COMPONENT_INVENTORY_CONTRACT,c.INVENTORY_GUARDED_TABLES)
-        if case=='tampered' or case=='post_verify_failure' and new[0]: rows[-1]['enabled']='D'
+        if case=='tampered' or case=='post_verify_failure' and new[0]:
+            rows[-1]['enabled']='D'
         return rows
     conn=SimpleNamespace(dialect='postgres',_transaction_depth=1,execute=execute)
     manager=SimpleNamespace(db=SimpleNamespace(conn=conn,_lock_key=lambda n:42),cluster_node_id='new')
@@ -222,7 +227,8 @@ def test_v9_to_v10_guard(monkeypatch,case):
         assert ledger.TABLE in calls[create] and 'IF NOT EXISTS' not in calls[create]
         assert len([x for x in calls if x.startswith('CREATE TABLE')])==1
     else:
-        with pytest.raises(RuntimeError): c.upgrade_previous_fence(manager)
+        with pytest.raises(RuntimeError):
+            c.upgrade_previous_fence(manager)
         assert new[0]==(case=='post_verify_failure')
 
 
@@ -234,7 +240,8 @@ def test_pg_adapter_capture_read_committed_and_rollback(setup,monkeypatch):
     emit(s,cfg,j['lldp'],adj_report('lldp',((1,1,'a'),),up=120),2)
     before=records(m)[0];conn=m.db.conn
     raw=dict(conn.execute('SELECT * FROM site_snmp_history WHERE seq=2').fetchone())
-    with conn.transaction(): conn.execute(f'DELETE FROM {ledger.TABLE}')
+    with conn.transaction():
+        conn.execute(f'DELETE FROM {ledger.TABLE}')
     proxy=PgAdapter(conn,t+2)
     monkeypatch.setattr(c,'fence_ready',lambda c:True)
     monkeypatch.setattr(c,'compatible',lambda m:True);monkeypatch.setattr(ctrl,'is_authority',lambda m:True)
@@ -242,13 +249,15 @@ def test_pg_adapter_capture_read_committed_and_rollback(setup,monkeypatch):
         with conn.transaction():
             ledger._append(proxy,raw,before['events']);raise RuntimeError('injected')
     assert records(m)==[]
-    with conn.transaction(): ledger._append(proxy,raw,before['events'])
+    with conn.transaction():
+        ledger._append(proxy,raw,before['events'])
     assert records(m)==[before]
     sql=[x[0] for x in proxy.calls]
     assert sql.index('SELECT pg_advisory_xact_lock(?)')<sql.index('SHOW transaction_isolation')<next(i for i,x in enumerate(sql) if 'SUM(LENGTH(body))' in x)
     proxy.isolation='repeatable read'
     with pytest.raises(RuntimeError,match='read committed'):
-        with conn.transaction(): ledger._append(proxy,raw,before['events'])
+        with conn.transaction():
+            ledger._append(proxy,raw,before['events'])
     with monkeypatch.context() as p:
         p.setattr(m.db,'conn',proxy)
         assert records(m)==[before]
@@ -270,14 +279,16 @@ def test_snapshot_restore_historical_not_pairing_authority(tmp_path,monkeypatch)
     finally:m.close()
     snap=tmp_path/'snap';assert snapshot(home,snap)['verified']
     m=manager(home)
-    try:assert records(m)==before
+    try:
+        assert records(m)==before
     finally:m.close()
     assert restore(home,snap)['collector_repair_required']
     m=manager(home)
     try:
         assert records(m)==before
         m.unlock_vault(PW)
-        with pytest.raises(PermissionError): assignment(Sites(m),cfg)
+        with pytest.raises(PermissionError):
+            assignment(Sites(m),cfg)
     finally:m.close()
 
 
@@ -287,7 +298,8 @@ def test_three_receipt_chain_refused(setup,monkeypatch,case):
     emit(s,cfg,j['lldp'],adj_report('lldp',((1,1,'a'),(2,2,'b'))),ts=t)
     emit(s,cfg,j['lldp'],adj_report('lldp',((1,1,'a'),),up=120),2)
     r=adj_report('lldp',((1,1,'a'),(2,4,'b')),up=140)
-    if case=='epoch':r[inv.components.adjacency.FIELD]['identity']['boots']=2
+    if case=='epoch':
+        r[inv.components.adjacency.FIELD]['identity']['boots']=2
     elif case=='mode':
         # Fixture protocol field uses local port metadata in its proof.
         p=r[inv.components.adjacency.FIELD];p['ports'][1][1]=1

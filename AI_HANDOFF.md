@@ -1,9 +1,10 @@
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)
 
-See `patch.md` PATCH-20261218-01. Open next: the 25 pre-existing test failures
-(housekeeping list), document de-duplication (ROADMAP/AI_HANDOFF/DEVELOPMENT/
+See `patch.md` PATCH-20261218-01 and -02 (test housekeeping cleared; full
+suite green except 4 sandbox-only tests; branch merged to main). Open next:
+document de-duplication (ROADMAP/AI_HANDOFF/DEVELOPMENT/
 CURRENT-STATUS each embed ~7 prior copies; AGENTS.md carries progress logs),
-release metadata regeneration, and `PRODUCT_CAPABILITIES` status refresh for
+and `PRODUCT_CAPABILITIES` status refresh for
 D-series work. All D-series features remain partial; optional ones stay Off.
 
 # 2026-12-13 — D07 INV-04 atomic administrative reservation renewal (PARTIAL / NO-GO)

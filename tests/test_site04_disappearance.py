@@ -25,24 +25,28 @@ def configure(setup, monkeypatch):
     monkeypatch.setenv('NETCONFIG_SITE04_SCOPED_DISAPPEARANCE','1')
     jobs=assignment(s,cfg)
     for k in old:
-        if k in d.CATEGORIES: assert jobs[k][d.FLAG] is True and jobs[k]['key']!=old[k]['key']
+        if k in d.CATEGORIES:
+            assert jobs[k][d.FLAG] is True and jobs[k]['key']!=old[k]['key']
         else: assert jobs[k]==old[k]
     return m,s,cfg,jobs,time.time()-20
 
 def wire(monkeypatch, values, *, ticks=1000, boots=3, engine=ENGINE, bridge=BRIDGE, exact_override=None, fail_walk=False):
     data=dict(values); scalars={d.ENGINE_ID:engine,d.ENGINE_BOOTS:boots,snmp.SYS['sysUpTime']:ticks,q.BRIDGE_ADDRESS:bridge}
-    def order(oid):return tuple(map(int,oid.lstrip('.').split('.')))
+    def order(oid):
+        return tuple(map(int,oid.lstrip('.').split('.')))
     ordered=sorted(data.items(),key=lambda p:order(p[0]))
     def getnext(host,v3,oids,eng,*args):
         assert snmp._STRICT_WALKS.get() and v3.auth_proto
-        if fail_walk:raise snmp.SNMPNoResponse('fixture')
+        if fail_walk:
+            raise snmp.SNMPNoResponse('fixture')
         return [next(((oid,v) for oid,v in ordered if order(oid)>order(cur)),(cur,None)) for cur in oids]
     def get(host,oids,**kwargs):
         assert snmp._STRICT_WALKS.get() and kwargs['v3'].auth_proto
         snmp._engine_for(kwargs['v3'],host,kwargs['port'],kwargs['timeout'],kwargs['retries'])
         if exact_override:
             reply=exact_override(oids,scalars,data)
-            if reply is not None:return reply
+            if reply is not None:
+                return reply
         return [(o,scalars.get(o,data.get(o))) for o in oids]
     monkeypatch.setattr(snmp,'_discover_engine',lambda *a:(engine,boots,100))
     monkeypatch.setattr(snmp,'getnext_v3',getnext)
@@ -63,7 +67,8 @@ def fdbvalues(entries, counts=None):
         tail=str(fid)+'.'+'.'.join(str(x) for x in bytes.fromhex(mac))
         values[FDB_PORT+'.'+tail]=port;values[FDB_STATUS+'.'+tail]=status
         values[VLAN+'.0.'+str(fid)]=fid;values[BP+'.'+str(port)]=port+100
-    for fid,count in (counts or {}).items():values['.'+q.FDB_COUNT+'.'+str(fid)]=count
+    for fid,count in (counts or {}).items():
+        values['.'+q.FDB_COUNT+'.'+str(fid)]=count
     return values
 
 IP1=(1,'192.0.2.10','020000000001',3);IP2=(2,'192.0.2.20','020000000002',3);IP3=(3,'2001:db8::3','020000000003',3)
@@ -89,15 +94,18 @@ def test_anchor_collector(category,monkeypatch):
     a=r[0][d.FIELD];assert a['identity']['engine']==hashlib.sha256(ENGINE).hexdigest() and a['identity']['boots']==3
     assert a['uptime_before']==a['uptime_after']==1000 and site.validate_result(j,r)==r
     assert 'fixture-auth' not in json.dumps(r)
-    with pytest.raises(ValueError):site.validate_result(dict(j,scoped_disappearance=False),r)
+    with pytest.raises(ValueError):
+        site.validate_result(dict(j,scoped_disappearance=False),r)
 
 @pytest.mark.parametrize('category',['lldp','cdp','route_neighbors','identity','routes','interfaces','system'])
 def test_assignment_category_fence(category):
-    with pytest.raises(ValueError):site.validate_job(spec(category))
+    with pytest.raises(ValueError):
+        site.validate_job(spec(category))
 
 @pytest.mark.parametrize('overrides',[{'positive_network_resources':False},{'scoped_disappearance':False},{'scoped_disappearance':1},{'version':'v2c','credential':{'community':'x'}},{'credential':{'username':'u'}}])
 def test_assignment_auth_and_negotiation(overrides):
-    with pytest.raises(ValueError):site.validate_job(spec('ip_neighbors',**overrides))
+    with pytest.raises(ValueError):
+        site.validate_job(spec('ip_neighbors',**overrides))
 
 @pytest.mark.parametrize('entry',[IP1,IP3])
 @pytest.mark.parametrize('with_sibling',[False,True])
@@ -111,7 +119,8 @@ def test_explicit_invalid_ip_removes_only_prior_mapping(setup,monkeypatch,entry,
     assert neg[0][d.FIELD]['scopes'] and neg[0]['status']==('observed' if with_sibling else 'unknown'),neg
     assert send(s,cfg,samples(j,neg,t+2,2))=={'ack':2}
     after=m.db.get_ip_neighbors('sw');assert len(after)==3 and not any(r['ifindex']==str(entry[0]) for r in after)
-    for idx in ('9','5'):assert next(r for r in after if r['ifindex']==idx)==next(r for r in before if r['ifindex']==idx)
+    for idx in ('9','5'):
+        assert next(r for r in after if r['ifindex']==idx)==next(r for r in before if r['ifindex']==idx)
     assert len(controller.current_topology_rows(m,after,'ip_neighbors'))==int(with_sibling)
     detail=controller.topology_history_detail(m,'branch',cfg['generation'],2)
     assert detail['scoped_disappearance_applied'] and detail['disposition']=='scoped_disappearance'
@@ -142,7 +151,8 @@ def test_fdb_scoped_zero_removes_learned_only(setup,monkeypatch):
 def test_fdb_refuses_unanchored_disappearance(setup,monkeypatch,condition):
     m,s,cfg,jobs,t=configure(setup,monkeypatch);j=jobs['vlan_fdb']
     first=positive(monkeypatch,j,fdbvalues([FDB1,FDB2]))
-    if condition=='missing_anchor':del first[0][d.FIELD]
+    if condition=='missing_anchor':
+        del first[0][d.FIELD]
     assert send(s,cfg,samples(j,first,t))=={'ack':1}
     before=m.db.get_vlan_fdb('sw');seq=2;ts=t+3
     if condition=='prior_unknown':
@@ -152,18 +162,23 @@ def test_fdb_refuses_unanchored_disappearance(setup,monkeypatch,condition):
     if condition=='same_time_conflict':
         assert send(s,cfg,samples(j,first,t,seq))=={'ack':seq};seq+=1
     kw={}
-    if condition=='changed_engine':kw['engine']=b'\x80\x00\x00\x00\x00\x09'
-    if condition=='changed_boots':kw['boots']=4
-    if condition=='changed_bridge':kw['bridge']=bytes.fromhex('020000000088')
+    if condition=='changed_engine':
+        kw['engine']=b'\x80\x00\x00\x00\x00\x09'
+    if condition=='changed_boots':
+        kw['boots']=4
+    if condition=='changed_bridge':
+        kw['bridge']=bytes.fromhex('020000000088')
     neg=zero(monkeypatch,j,ids=(99,) if condition=='unmatched_scope' else (10,),**kw)
     if condition=='older_uptime':
         neg[0][d.FIELD]['uptime_before']=100;neg[0][d.FIELD]['uptime_after']=101
         report=q.decode(neg[0]['detail']);report['proof'].update(uptime_before=100,uptime_after=101)
         neg[0]['detail']=q.encode_tables(report['reason'],report['tables'],report['proof'])
-    if condition=='late':ts=t-1
+    if condition=='late':
+        ts=t-1
     if condition=='ordinary_empty':
         wire(monkeypatch,{});neg=site.collect(j);assert d.FIELD not in neg[0]
-    if condition=='legacy_diagnostic':del neg[0][d.FIELD]
+    if condition=='legacy_diagnostic':
+        del neg[0][d.FIELD]
     assert send(s,cfg,samples(j,neg,ts,seq))=={'ack':seq}
     assert m.db.get_vlan_fdb('sw')==before
     assert controller.topology_history_detail(m,'branch',cfg['generation'],seq)['disposition']!='scoped_disappearance'
@@ -174,36 +189,51 @@ def test_ip_gaps_never_infer_invalidation(monkeypatch,condition):
     def override(oids,scalars,data):
         if d.ENGINE_ID in oids:
             hits[0]+=1
-            if condition=='changed_epoch' and hits[0]>1:return [(o,scalars[o] if o!=d.ENGINE_BOOTS else 99) for o in oids]
-            if condition=='bad_scalar':return [(o,scalars[o] if o!=d.ENGINE_ID else 'string') for o in oids]
+            if condition=='changed_epoch' and hits[0]>1:
+                return [(o,scalars[o] if o!=d.ENGINE_BOOTS else 99) for o in oids]
+            if condition=='bad_scalar':
+                return [(o,scalars[o] if o!=d.ENGINE_ID else 'string') for o in oids]
         if oids[0].startswith(d.IP_BASE):
             hits[0]+=1
-            if condition=='denied':raise snmp.SNMPAccessError('fixture')
+            if condition=='denied':
+                raise snmp.SNMPAccessError('fixture')
             vals=[(o,data.get(o)) for o in oids]
-            if condition=='no_type':vals[-1]=(oids[-1],None)
-            if condition=='incomplete':vals[-1]=(oids[-1],3)
-            if condition=='wrong_address':vals[0]=(oids[0].rsplit('.',1)[0]+'.255',vals[0][1])
-            if condition=='flapping' and hits[0]>2:vals[-1]=(oids[-1],3)
+            if condition=='no_type':
+                vals[-1]=(oids[-1],None)
+            if condition=='incomplete':
+                vals[-1]=(oids[-1],3)
+            if condition=='wrong_address':
+                vals[0]=(oids[0].rsplit('.',1)[0]+'.255',vals[0][1])
+            if condition=='flapping' and hits[0]>2:
+                vals[-1]=(oids[-1],3)
             return vals
     r=invalid(monkeypatch,j,exact_override=override);assert r[0]['status']=='unknown' and d.FIELD not in r[0],r
 
 @pytest.mark.parametrize('mutation',['scope_mismatch','bool_count','unproven_tables','bad_boots','bad_uptime','extra','unassigned'])
 def test_fdb_admission_rejects_invalid_negative(monkeypatch,mutation):
     j=spec('vlan_fdb');r=zero(monkeypatch,j);a=r[0][d.FIELD]
-    if mutation=='scope_mismatch':a['scopes']=[20]
-    if mutation=='bool_count':a['scopes']=[True]
-    if mutation=='bad_boots':a['identity']['boots']=True
-    if mutation=='bad_uptime':a['uptime_before']=a['uptime_after']+1
-    if mutation=='extra':a['x']=1
-    if mutation=='unassigned':j.pop(d.FLAG)
+    if mutation=='scope_mismatch':
+        a['scopes']=[20]
+    if mutation=='bool_count':
+        a['scopes']=[True]
+    if mutation=='bad_boots':
+        a['identity']['boots']=True
+    if mutation=='bad_uptime':
+        a['uptime_before']=a['uptime_after']+1
+    if mutation=='extra':
+        a['x']=1
+    if mutation=='unassigned':
+        j.pop(d.FLAG)
     if mutation=='unproven_tables':
         p=q.decode(r[0]['detail']);p['tables']['q_bridge_fdb']='not_collected';r[0]['detail']=q.encode_tables(p['reason'],p['tables'],p['proof'])
-    with pytest.raises(ValueError):site.validate_result(j,r)
+    with pytest.raises(ValueError):
+        site.validate_result(j,r)
 
 def test_mixed_positive_negative_conflict_refused(monkeypatch):
     j=spec('ip_neighbors');r=invalid(monkeypatch,j,IP1,[IP2]);assert r[0]['status']=='observed'
     good=positive(monkeypatch,j,ipvalues([IP1]));r[0]['evidence']=good[0]['evidence']
-    with pytest.raises(ValueError):site.validate_result(j,r)
+    with pytest.raises(ValueError):
+        site.validate_result(j,r)
 
 def test_atomic_removal_failure_rollback(setup,monkeypatch):
     m,s,cfg,jobs,t=configure(setup,monkeypatch);j=jobs['vlan_fdb']
@@ -214,8 +244,10 @@ def test_atomic_removal_failure_rollback(setup,monkeypatch):
         assert original(*args)==1
         raise RuntimeError('injected after removal')
     monkeypatch.setattr(d,'apply',broken)
-    try:send(s,cfg,samples(j,neg,t+2,2))
-    except RuntimeError:pass
+    try:
+        send(s,cfg,samples(j,neg,t+2,2))
+    except RuntimeError:
+        pass
     assert m.db.get_vlan_fdb('sw')==before and m.db.get_mac_table('sw')==oldmirror
     assert controller.marker(m,'sw','vlan_fdb')==oldmarker
     assert m.db.conn.execute('SELECT COUNT(*) AS n FROM site_snmp_pending').fetchone()['n']==1
@@ -236,9 +268,11 @@ def test_pending_negative_retired_after_vault_rotation(setup,monkeypatch):
     first=positive(monkeypatch,j,fdbvalues([FDB1,FDB2]));assert send(s,cfg,samples(j,first,t))=={'ack':1}
     before=m.db.get_vlan_fdb('sw');neg=zero(monkeypatch,j)
     with monkeypatch.context() as patch:
-        def interrupt(*args):raise RuntimeError('pending fixture')
+        def interrupt(*args):
+            raise RuntimeError('pending fixture')
         patch.setattr(controller,'_project_one',interrupt)
-        with pytest.raises(RuntimeError,match='pending fixture'):send(s,cfg,samples(j,neg,t+2,2))
+        with pytest.raises(RuntimeError,match='pending fixture'):
+            send(s,cfg,samples(j,neg,t+2,2))
     m.vault.set_secret('branch-snmp',**m.vault.get_secret('branch-snmp'))
     controller.project(m,'branch')
     assert m.db.get_vlan_fdb('sw')==before
@@ -286,4 +320,5 @@ def test_missing_table_receipt_cannot_authorize_disappearance(monkeypatch):
     j=spec('ip_neighbors');r=invalid(monkeypatch,j);assert r[0][d.FIELD]['scopes']
     detail=q.decode(r[0]['detail']);detail['tables'].pop('ip_net_to_media')
     r[0]['detail']=q.encode_resources(detail['reason'],detail['tables'],detail['resources'],truncated=detail.get('resources_truncated',False))
-    with pytest.raises(ValueError):site.validate_result(j,r)
+    with pytest.raises(ValueError):
+        site.validate_result(j,r)

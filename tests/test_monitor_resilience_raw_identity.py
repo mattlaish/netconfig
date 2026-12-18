@@ -19,13 +19,16 @@ def test_system_receipt_old_replay_conflict_and_rollback(m, monkeypatch):
     assert save('two',stamp+1,'two') is True
     assert save('one',stamp,'one') is None
     assert m.inv.get_facts('sw')['sysname']=='two'
-    with pytest.raises(ValueError,match='Conflicting'):save('one',stamp,'changed')
-    with pytest.raises(ValueError,match='Older'):save('old',stamp,'one')
+    with pytest.raises(ValueError,match='Conflicting'):
+        save('one',stamp,'changed')
+    with pytest.raises(ValueError,match='Older'):
+        save('old',stamp,'one')
     original=m.inv.set_facts
     def fail(*a,**k):
         original(*a,**k);raise OSError('fixture write failure')
     monkeypatch.setattr(m.inv,'set_facts',fail)
-    with pytest.raises(OSError):save('three',stamp+2,'three')
+    with pytest.raises(OSError):
+        save('three',stamp+2,'three')
     assert count(m,'monitor_skipped_receipts')==2 and m.inv.get_facts('sw')['sysname']=='two'
     monkeypatch.setattr(m.inv,'set_facts',original)
     assert save('three',stamp+2,'three') is True
@@ -34,17 +37,22 @@ def test_system_receipt_old_replay_conflict_and_rollback(m, monkeypatch):
 def test_interface_receipt_exact_and_atomic_with_topology(m,monkeypatch):
     _device(m,'sw','192.0.2.1',snmp_version='v2c'); dev=m.inv.get('sw'); stamp=time.time()-10
     a=[row()]; b=[row(in_hc_octets=2000,uptime_ticks=100100)]
-    def save(token,ts,rows):return p.persist_snmp_raw(m,dev,'interfaces',rows,observed_at=ts,sample_token=token)
+    def save(token,ts,rows):
+        return p.persist_snmp_raw(m,dev,'interfaces',rows,observed_at=ts,sample_token=token)
     save('a',stamp,a);save('b',stamp+1,b)
     assert save('a',stamp,copy.deepcopy(a)) is None
     assert count(m,'interface_samples')==1
-    with pytest.raises(ValueError,match='Conflicting'):save('a',stamp,b)
-    with pytest.raises(ValueError,match='Older'):save('new-old',stamp,a)
+    with pytest.raises(ValueError,match='Conflicting'):
+        save('a',stamp,b)
+    with pytest.raises(ValueError,match='Older'):
+        save('new-old',stamp,a)
     before=m.inv.get_interfaces('sw'); topology=m.db.get_topology_interfaces('sw')
     original=m.db.set_topology_interfaces
-    def fail(*a,**k):original(*a,**k);raise OSError('fixture')
+    def fail(*a,**k):
+        original(*a,**k);raise OSError('fixture')
     monkeypatch.setattr(m.db,'set_topology_interfaces',fail)
-    with pytest.raises(OSError):save('c',stamp+2,a)
+    with pytest.raises(OSError):
+        save('c',stamp+2,a)
     assert m.inv.get_interfaces('sw')==before and m.db.get_topology_interfaces('sw')==topology
     assert count(m,'monitor_skipped_receipts')==2
     monkeypatch.setattr(m.db,'set_topology_interfaces',original)
@@ -64,9 +72,11 @@ def test_global_receipt_cap_fails_closed_and_expiry_recovers(m,monkeypatch):
     _device(m,'one','192.0.2.1',snmp_version='v2c');_device(m,'two','192.0.2.2',snmp_version='v2c')
     monkeypatch.setattr(p,'MAX_COMPACT_RECEIPTS',1)
     stamp=time.time()-10
-    def save(name,token):return p.persist_snmp_raw(m,m.inv.get(name),'system',{'reachable':True},observed_at=stamp,sample_token=token)
+    def save(name,token):
+        return p.persist_snmp_raw(m,m.inv.get(name),'system',{'reachable':True},observed_at=stamp,sample_token=token)
     save('one','one');assert save('one','one') is None
-    with pytest.raises(p.EvidenceCapacityExceeded):save('two','two')
+    with pytest.raises(p.EvidenceCapacityExceeded):
+        save('two','two')
     assert count(m,'monitor_skipped_receipts')==1 and not m.inv.get_facts('two')
     m.db.conn.execute('UPDATE monitor_skipped_receipts SET ts=?',(time.time()-p.HISTORY_SECONDS-1,));m.db.conn.commit()
     assert save('two','two') is True and count(m,'monitor_skipped_receipts')==1
@@ -102,10 +112,14 @@ def test_legacy_manual_adapter_carries_exact_parent_claim(m,monkeypatch,module,k
     monkeypatch.setattr(sched,'jobs_for',lambda dev:[dict(device='sw',kind=kind,target='fixture',expected='fixture',host=dev['host'])])
     class FakeProcess:
         expired=False
-        def __init__(self,job):seen.append(job.get('_local_claim_fds'))
-        def done(self):return True
-        def result(self):raise ValueError('sensitive fixture')
-        def stop(self):pass
+        def __init__(self,job):
+            seen.append(job.get('_local_claim_fds'))
+        def done(self):
+            return True
+        def result(self):
+            raise ValueError('sensitive fixture')
+        def stop(self):
+            pass
     monkeypatch.setattr(sched,'CheckProcess',FakeProcess)
     try:
         result=adapter.manual(dev,manager=m)
@@ -145,7 +159,8 @@ dns_adapter.manual(dev,manager=m)
     child=subprocess.Popen([sys.executable,'-B','-c',code,str(m.paths.home),str(ready)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     try:
         deadline=time.monotonic()+4
-        while not ready.exists() and child.poll() is None and time.monotonic()<deadline:time.sleep(.02)
+        while not ready.exists() and child.poll() is None and time.monotonic()<deadline:
+            time.sleep(.02)
         assert ready.exists() and child.poll() is None
         child.kill();child.wait(timeout=2)
         assert not sched.claim_check(m,'sw','*')
@@ -156,7 +171,8 @@ dns_adapter.manual(dev,manager=m)
             time.sleep(.05)
         else:pytest.fail('Child exited but inherited claim did not drain')
     finally:
-        if child.poll() is None:child.kill()
+        if child.poll() is None:
+            child.kill()
         child.wait(timeout=2)
 
 
@@ -164,12 +180,14 @@ def test_vendor_empty_snapshot_has_replay_watermark(m):
     _device(m,'sw','192.0.2.1',snmp_version='v2c');dev=m.inv.get('sw');stamp=time.time()-10
     first={'entries':[{'oid':'1.2.3','name':'sample','value':b'abc','mib_source':'fixture'}],'roots':1,'error':''}
     empty={'entries':[],'roots':1,'error':''}
-    def save(token,ts,payload):return p.persist_snmp_raw(m,dev,'vendor',payload,observed_at=ts,sample_token=token)
+    def save(token,ts,payload):
+        return p.persist_snmp_raw(m,dev,'vendor',payload,observed_at=ts,sample_token=token)
     assert save('v1',stamp,first) is True
     assert m.db.get_mib_values('sw')[0]['value']==str(b'abc')
     assert save('v2',stamp+1,empty) is True and not m.db.get_mib_values('sw')
     assert save('v1',stamp,first) is None and not m.db.get_mib_values('sw')
-    with pytest.raises(ValueError,match='Older'):save('v3',stamp,first)
+    with pytest.raises(ValueError,match='Older'):
+        save('v3',stamp,first)
 
 
 def test_topology_receipt_cannot_overwrite_newer_interface_identity(m):
@@ -178,7 +196,8 @@ def test_topology_receipt_cannot_overwrite_newer_interface_identity(m):
     assert p.persist_snmp_raw(m,dev,'topology',topo,observed_at=stamp,sample_token='topo') is True
     p.persist_snmp_raw(m,dev,'interfaces',[row(name='new')],observed_at=stamp+2,sample_token='if')
     assert p.persist_snmp_raw(m,dev,'topology',topo,observed_at=stamp,sample_token='topo') is None
-    with pytest.raises(ValueError,match='Older'):p.persist_snmp_raw(m,dev,'topology',topo,observed_at=stamp+1,sample_token='stale-topo')
+    with pytest.raises(ValueError,match='Older'):
+        p.persist_snmp_raw(m,dev,'topology',topo,observed_at=stamp+1,sample_token='stale-topo')
     assert m.db.get_topology_interfaces('sw')[0]['ifname']=='new'
 
 

@@ -35,13 +35,16 @@ def test_decode():
     (b'\n',b'\r'),(b'Eth2/1',b'\x1bEth2/1'),(b'Eth2/1',b'not an interface'),(b'\n',b'\nNexus#\n'),
 ])
 def test_reject(old,new):
-    with pytest.raises(ValueError):decode(REPORT.replace(old,new))
+    with pytest.raises(ValueError):
+        decode(REPORT.replace(old,new))
 
 
 def test_duplicate_and_size():
     row=REPORT.splitlines()[-1]
-    with pytest.raises(ValueError):decode(REPORT.replace(b'1/0',b'2/0')+row+b'\n')
-    with pytest.raises(ValueError):decode(REPORT+b' '*leak.MAX_BYTES)
+    with pytest.raises(ValueError):
+        decode(REPORT.replace(b'1/0',b'2/0')+row+b'\n')
+    with pytest.raises(ValueError):
+        decode(REPORT+b' '*leak.MAX_BYTES)
     assert decode(REPORT.replace(b'\n',b'\r\n'))['rows']==decode()['rows']
 
 
@@ -104,7 +107,8 @@ def test_budget(setup):
 
 def test_invalid_context():
     for a,b in [('','x'),('x','x'),('x','<bad>')]:
-        with pytest.raises(ValueError):leak.compare({},'a',DEST,a,b)
+        with pytest.raises(ValueError):
+            leak.compare({},'a',DEST,a,b)
 
 
 def test_http(console):

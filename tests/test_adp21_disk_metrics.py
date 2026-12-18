@@ -33,7 +33,8 @@ def test_disk_metric_identity_projection_and_budget(manager,monkeypatch,directio
     query=parse_qs(urlsplit(calls[1][2]).query)
     assert query['metricnames']==['Disk '+direction.title()+' Bytes'] and query['aggregation']==['Total'] and query['interval']==['PT1M']
     assert {r['provider'] for r in manager.db.conn.execute('SELECT * FROM cloud_read_budget')}=={'azure','microsoft_identity'}
-    with pytest.raises(c.BudgetExhausted):c.reserve(manager,j)
+    with pytest.raises(c.BudgetExhausted):
+        c.reserve(manager,j)
     dev=manager.inv.get(j['device']);monitor.persist_results(manager,dev,[row])
     item=manager.channels.for_device(j['device'],c.SENSOR,j['target'])
     assert item['values']['disk_'+direction+'_bytes']==4096 and 'cpu_percent' not in item['values']
@@ -51,13 +52,21 @@ def test_disk_metric_identity_projection_and_budget(manager,monkeypatch,directio
 def test_disk_metric_refuses_invalid_samples(manager,monkeypatch,bad):
     j=profile(manager,monkeypatch,'read');monkeypatch.setenv(c.ENV,c.reserve(manager,j))
     data=response('read');metric=data['value'][0];point=metric['timeseries'][0]['data'][0]
-    if bad=='unit':metric['unit']='Percent'
-    elif bad=='other-metric':data=response('write')
-    elif bad=='negative':point['total']=-1
-    elif bad=='bool':point['total']=True
-    elif bad=='stale':point['timeStamp']=stamp(time.time()-620)
-    elif bad=='average':point['average']=point.pop('total')
-    elif bad=='dimension':metric['timeseries'][0]['metadatavalues']=[{'name':'LUN'}]
-    elif bad=='large':point['total']=2**53
+    if bad=='unit':
+        metric['unit']='Percent'
+    elif bad=='other-metric':
+        data=response('write')
+    elif bad=='negative':
+        point['total']=-1
+    elif bad=='bool':
+        point['total']=True
+    elif bad=='stale':
+        point['timeStamp']=stamp(time.time()-620)
+    elif bad=='average':
+        point['average']=point.pop('total')
+    elif bad=='dimension':
+        metric['timeseries'][0]['metadatavalues']=[{'name':'LUN'}]
+    elif bad=='large':
+        point['total']=2**53
     fake_http(monkeypatch,[json_response(oauth()),json_response(data)])
     assert c.collect(j)==c.unknown(j['target'],{'unit':'IDENTITY_MISMATCH','other-metric':'IDENTITY_MISMATCH','stale':'SAMPLE_STALE'}.get(bad,'RESPONSE_INVALID'))

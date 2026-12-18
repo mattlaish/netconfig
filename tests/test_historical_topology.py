@@ -47,8 +47,10 @@ def test_latest_bad_evidence_never_forward_fills(setup,case,expected):
     archive(m,cfg,1,'a','identity',t,identity('02:00:00:00:00:01','old-a'))
     archive(m,cfg,2,'b','identity',t,identity('02:00:00:00:00:02','old-b'))
     archive(m,cfg,3,'a','lldp',t+1,lldp())
-    if case=='unknown': archive(m,cfg,4,'a','lldp',t+2,None,status='unknown')
-    if case=='equal': archive(m,cfg,4,'a','lldp',t+1,lldp())
+    if case=='unknown':
+        archive(m,cfg,4,'a','lldp',t+2,None,status='unknown')
+    if case=='equal':
+        archive(m,cfg,4,'a','lldp',t+1,lldp())
     g=history.graph(m,'branch',t+100,60 if case=='stale' else 900)
     assert g['nodes'][0]['observations']['lldp']['state']==expected
     assert not g['edges']
@@ -75,8 +77,10 @@ def test_graph_budget_and_invalid_time(setup,monkeypatch):
     monkeypatch.setattr(history,'MAX_BYTES',1)
     g=history.graph(m,'branch',t+1)
     assert g['state']=='budget_exceeded' and not g['nodes']
-    with pytest.raises(ValueError): history.graph(m,'branch',float('nan'))
-    with pytest.raises(ValueError): history.graph(m,'branch',t,1)
+    with pytest.raises(ValueError):
+        history.graph(m,'branch',float('nan'))
+    with pytest.raises(ValueError):
+        history.graph(m,'branch',t,1)
 
 
 def test_current_graph_unknown_age_and_feature_off_preserves_raw(setup):

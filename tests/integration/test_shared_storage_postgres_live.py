@@ -23,8 +23,10 @@ def _compete(params,schema,stamp,row,barrier,queue):
     try:
         raw.execute("SET statement_timeout='5s'")
         barrier.wait(timeout=10)
-        try:reserve_budget(db.conn,['azure','microsoft_identity'],stamp)
-        except BudgetExhausted:budget='deferred'
+        try:
+            reserve_budget(db.conn,['azure','microsoft_identity'],stamp)
+        except BudgetExhausted:
+            budget='deferred'
         else:budget='admitted'
         admitted,_=claim_legacy(SimpleNamespace(db=db,manager=SimpleNamespace(settings={})),row,stamp)
         queue.put((budget,bool(admitted)))
@@ -37,11 +39,13 @@ def test_two_native_processes_budget_and_legacy_smtp_claim(isolated_schema):
     row=db.enqueue_notification('REPORT',stamp,report_run_id=1)
     children=[ctx.Process(target=_compete,args=(params,schema,stamp,row,barrier,queue)) for _ in range(2)]
     try:
-        for p in children:p.start()
+        for p in children:
+            p.start()
         results=[queue.get(timeout=20) for _ in children]
         assert sorted(r[0] for r in results)==['admitted','deferred']
         assert sum(r[1] for r in results)==1
-        for p in children:p.join(5);assert p.exitcode==0
+        for p in children:
+            p.join(5);assert p.exitcode==0
         assert db.due_notifications(stamp+1)==[]
         from netconfig.notification_receipts import LEGACY_ADMITTED
         assert db.list_notifications()[0]['last_error']==LEGACY_ADMITTED
@@ -61,11 +65,13 @@ def test_two_native_processes_budget_and_legacy_smtp_claim(isolated_schema):
             assert db.acquire_monitor_device('fixture-device') is None
             recovered=peer.recover_expired_distributed_tasks(stamp+7)
             assert any(r['id']==task['id'] and r['state']=='RECOVERY_REQUIRED' for r in recovered)
-            with pytest.raises(ValueError):db.finish_distributed_task(task['id'],'a',stamp+7,claim_token=claim['claim_token'],claim_generation=claim['claim_generation'])
+            with pytest.raises(ValueError):
+                db.finish_distributed_task(task['id'],'a',stamp+7,claim_token=claim['claim_token'],claim_generation=claim['claim_generation'])
         finally:peer.close()
     finally:
         for p in children:
-            if p.is_alive():p.terminate();p.join(3)
+            if p.is_alive():
+                p.terminate();p.join(3)
         queue.close();db.close()
 
 
@@ -85,9 +91,11 @@ def test_native_central_current_raw_and_rollback(isolated_schema,tmp_path,monkey
         before=m.db.latest_monitor_results('app',[('port','tcp/25')])[('port','tcp/25')]
         assert before['quality']=='valid' and before['sample_id']
         assert monitor.persist_results(m,dev,[copy.deepcopy(row)])==[]
-        with pytest.raises(ValueError):monitor.persist_results(m,dev,[dict(row,status='closed')])
+        with pytest.raises(ValueError):
+            monitor.persist_results(m,dev,[dict(row,status='closed')])
         original=m.sensors.upsert
-        def fail(*a,**kw):original(*a,**kw);raise RuntimeError('projection failure')
+        def fail(*a,**kw):
+            original(*a,**kw);raise RuntimeError('projection failure')
         monkeypatch.setattr(m.sensors,'upsert',fail)
         with pytest.raises(RuntimeError,match='projection failure'):
             monitor.persist_results(m,dev,[dict(kind='port',target='tcp/25',status='closed',value=None,observed_at=stamp+1)])
@@ -98,7 +106,8 @@ def test_native_central_current_raw_and_rollback(isolated_schema,tmp_path,monkey
         from netconfig import monitor_persistence as persistence
         from test_parity04_dns_system_resolver import setup,result
         setup(m); dnsdev=m.inv.get('dns-test'); dnsrow=result(t=time.time()-5)
-        with pytest.raises(ValueError,match='local SQLite'):monitor.persist_results(m,dnsdev,[copy.deepcopy(dnsrow)])
+        with pytest.raises(ValueError,match='local SQLite'):
+            monitor.persist_results(m,dnsdev,[copy.deepcopy(dnsrow)])
         persistence._persist_storage(m,dnsdev,[dnsrow])
         assert dnsrow['sample_disposition']=='saved'
         assert persistence._persist_storage(m,dnsdev,[copy.deepcopy(dnsrow)])==[]
@@ -151,9 +160,11 @@ def test_native_legacy_delivery_interrupted_after_admission(isolated_schema,tmp_
             assert m.db.due_notifications(now+1)==[]
             calls.append(True);return True,''
         monkeypatch.setattr(mailer,'send_mail',transport)
-        def interrupted(*a,**kw):raise RuntimeError('completion interrupted')
+        def interrupted(*a,**kw):
+            raise RuntimeError('completion interrupted')
         monkeypatch.setattr(receipts,'complete_legacy',interrupted)
-        with pytest.raises(RuntimeError,match='completion interrupted'):m.alert_lifecycle.process_notifications(now+1)
+        with pytest.raises(RuntimeError,match='completion interrupted'):
+            m.alert_lifecycle.process_notifications(now+1)
         assert m.alert_lifecycle.process_notifications(now+2)==[] and calls==[True]
         assert m.db.list_notifications()[0]['last_error']==receipts.LEGACY_ADMITTED
         from netconfig import notification_policy as policy
@@ -161,7 +172,9 @@ def test_native_legacy_delivery_interrupted_after_admission(isolated_schema,tmp_
         raw,settings=_policy_config(monkeypatch)
         m.settings.update(settings)
         body,stamp,*_=policy._review_storage(m,raw)
-        with pytest.raises(ValueError,match='requires SQLite'):policy.save(m,body,stamp,'fixture')
+        with pytest.raises(ValueError,match='requires SQLite'):
+            policy.save(m,body,stamp,'fixture')
         assert policy._save_storage(m,body,stamp,'fixture')>0
-        with pytest.raises(ValueError,match='review changed'):policy._save_storage(m,body,stamp,'fixture')
+        with pytest.raises(ValueError,match='review changed'):
+            policy._save_storage(m,body,stamp,'fixture')
     finally:m.close()

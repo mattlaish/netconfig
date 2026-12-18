@@ -37,7 +37,8 @@ def test_two_closed_gaps_retained_with_counts_and_rollback(m,monkeypatch):
     def fail(*a,**k):
         old(*a,**k); raise OSError('fixture write failure')
     monkeypatch.setattr(m.sensors,'upsert',fail)
-    with pytest.raises(OSError):save(6,True)
+    with pytest.raises(OSError):
+        save(6,True)
     assert count(m,'monitor_history_gaps')==1
     assert m.db.latest_monitor_results('app',[('port','tcp/25')])[('port','tcp/25')]['history_paused']==1
     monkeypatch.setattr(m.sensors,'upsert',old); save(6,True)
@@ -124,12 +125,14 @@ def test_manual_waiter_is_durable_and_scheduler_picks_up_before_periodic_due(m,m
             expired=False
             def __init__(self,job,**kw):
                 self.job=job; self.material=json.loads(kw['cloud_material']);calls.append(job['key'])
-            def done(self):return True
+            def done(self):
+                return True
             def result(self):
                 stamp=time.time()
                 detail=json.dumps(dict(provider='aws',state='ok',sample_ts=stamp,epoch=self.material['epoch']),sort_keys=True,separators=(',',':'))
                 return [dict(kind=cloud.KIND,target=self.job['target'],status='normal',value=None,detail=detail,observed_at=stamp)]
-            def stop(self):pass
+            def stop(self):
+                pass
         s=sched.MonitorSchedule(other,60,clock=lambda:0,process_factory=Process)
         s.due[job['key']]=60;s.cadence[job['key']]=60
         other.settings['monitor_poll_interval']=60
@@ -148,7 +151,8 @@ def test_manual_worker_timeout_reports_safe_code(monkeypatch,name,target):
     from netconfig import monitor_schedule
     mod=import_module('netconfig.'+name+'_adapter')
     monkeypatch.setattr(monitor_schedule,'jobs_for',lambda dev:[dict(kind=name,target=target)])
-    def fail(*args,**kwargs):raise TimeoutError('secret-value-not-for-display')
+    def fail(*args,**kwargs):
+        raise TimeoutError('secret-value-not-for-display')
     monkeypatch.setattr(monitor_schedule,'CheckProcess',fail)
     results=mod.manual({})
     assert len(results)==1 and results[0]['status']=='unknown' and results[0]['detail']=='NETWORK_TIMEOUT'
@@ -196,7 +200,8 @@ def test_snmp_strict_failure_rolls_back_projection_and_restores_flag(console,mon
     def fail():
         m.sensors.upsert('vendor.fixture',device='fg',value=99,status='CRITICAL')
         raise OSError('fixture write failure')
-    with pytest.raises(OSError):p.central_snmp_projection(m,'fg',fail)
+    with pytest.raises(OSError):
+        p.central_snmp_projection(m,'fg',fail)
     assert not m.sensors.list(device='fg',sensor_type='vendor.fixture')
     assert not m.db.conn.central_history_paused and not m.db.conn.strict_site_projection
 

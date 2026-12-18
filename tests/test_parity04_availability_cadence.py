@@ -28,15 +28,23 @@ def test_weighted_states_and_incomplete_down():
 @pytest.mark.parametrize('changed', ['gap','identity','unlinked','unknown','legacy','duplicate','binding','malformed'])
 def test_gap_or_untrusted_data_not_up(changed):
     a,b=row(10,'a'),row(20,'b','a')
-    if changed=='gap': b['observed_at']=100
-    if changed=='identity': b=row(20,'b','a',identity='c'*64)
-    if changed=='unlinked': b=row(20,'b','missing')
-    if changed=='unknown': b=row(20,'b','a','UNKNOWN')
-    if changed=='legacy': b['payload']='{"values":{"reachable":true}}'
-    if changed=='malformed': b['payload']='[]'
-    if changed=='binding': b=row(20,'b','a',binding='d'*64)
+    if changed=='gap':
+        b['observed_at']=100
+    if changed=='identity':
+        b=row(20,'b','a',identity='c'*64)
+    if changed=='unlinked':
+        b=row(20,'b','missing')
+    if changed=='unknown':
+        b=row(20,'b','a','UNKNOWN')
+    if changed=='legacy':
+        b['payload']='{"values":{"reachable":true}}'
+    if changed=='malformed':
+        b['payload']='[]'
+    if changed=='binding':
+        b=row(20,'b','a',binding='d'*64)
     rows=[a,b]
-    if changed=='duplicate': rows.append(row(20,'other','a','DOWN'))
+    if changed=='duplicate':
+        rows.append(row(20,'other','a','DOWN'))
     r=sla.calculate(rows,0,110)
     assert r['seconds']['UNKNOWN']==110 and r['availability'] is None and r['coverage']==0
 
@@ -83,7 +91,8 @@ def test_actual_history_restart_and_named_maintenance(tmp_path):
 def test_report_feature_off_and_old_history(console):
     m=setup(console.m);m.settings['optional_availability_reports']=False
     t=time.time()-25;item=check(m,t);check(m,t+10)
-    with pytest.raises(ValueError,match='off'):sla.report(m,item['id'],t,t+20)
+    with pytest.raises(ValueError,match='off'):
+        sla.report(m,item['id'],t,t+20)
     m.settings['optional_availability_reports']=True
     check(m,t+20)
     assert sla.report(m,item['id'],t,t+20)['seconds']['UNKNOWN']==20
@@ -131,7 +140,8 @@ def test_cadence_scheduler_existing_targets_only(console):
     p=cadence.preview(m,a['id'],120);cadence.apply(m,p,'tester')
     assert cadence.effective_target(m,'a','port','tcp/25')['seconds']==120
     assert cadence.effective_target(m,'a','port','tcp/26')['seconds']==60
-    with pytest.raises(ValueError):cadence.apply(m,p,'tester')
+    with pytest.raises(ValueError):
+        cadence.apply(m,p,'tester')
     s,now=schedule(console)
     try:
         s.tick(); assert sorted(s.due.values())==[60,120] and len(s.active)==2
@@ -142,12 +152,14 @@ def test_cadence_scheduler_existing_targets_only(console):
 def test_cadence_stale_and_site_release(console):
     m=setup(console.m);a=check(m,time.time()-1);p=cadence.preview(m,a['id'],120)
     m.inv.upsert(name='a',notes='changed')
-    with pytest.raises(ValueError):cadence.apply(m,p,'tester')
+    with pytest.raises(ValueError):
+        cadence.apply(m,p,'tester')
     cadence.apply(m,cadence.preview(m,a['id'],120),'tester')
     m.settings['optional_site_collectors']=True
     from netconfig.site_collectors import Sites
     sites=Sites(m);sites.configure('remote','Remote',['a'],'tester')
-    with pytest.raises(ValueError):cadence.preview(m,a['id'],120)
+    with pytest.raises(ValueError):
+        cadence.preview(m,a['id'],120)
     sites.release('remote','tester')
     assert cadence.effective_target(m,'a','port','tcp/25')['seconds']==60
     assert m.db.conn.execute('SELECT COUNT(*) AS n FROM monitor_service_cadence').fetchone()['n']==0
@@ -173,8 +185,10 @@ def test_discovery_dismissal_preserves_original_and_blocks_enrollment(console):
     discovery.dismiss(m,'run','Duplicate identity needs review','tester')
     r=m.db.conn.execute('SELECT * FROM manual_discovery_runs WHERE id=?',('run',)).fetchone()
     assert r['state']=='DISMISSED' and r['plan_json']==plan and r['results_json']==results
-    with pytest.raises(ValueError):discovery.validate_template_rows(m,'run',[])
-    with pytest.raises(ValueError):discovery.dismiss(m,'run','again','tester')
+    with pytest.raises(ValueError):
+        discovery.validate_template_rows(m,'run',[])
+    with pytest.raises(ValueError):
+        discovery.dismiss(m,'run','again','tester')
 
 
 def test_template_disabled_ping_profile_is_opt_in_and_atomic(console,monkeypatch):
@@ -188,11 +202,13 @@ def test_template_disabled_ping_profile_is_opt_in_and_atomic(console,monkeypatch
     assert p['rows'][0]['ping_profile']=={'enabled':False,'packets':3,'interval_seconds':90,'timeout_ms':500}
     original=m.ping.configure
     def fail(name,**kw):
-        if name=='c': raise RuntimeError('injected configuration failure')
+        if name=='c':
+            raise RuntimeError('injected configuration failure')
         return original(name,**kw)
     with monkeypatch.context() as mp:
         mp.setattr(m.ping,'configure',fail)
-        with pytest.raises(ValueError,match='no reviewed devices'):t.apply(p,'tester')
+        with pytest.raises(ValueError,match='no reviewed devices'):
+            t.apply(p,'tester')
         assert m.inv.get('b') is None and m.inv.get('c') is None
         assert m.db.conn.execute("SELECT 1 FROM ping_checks WHERE device='b'").fetchone() is None
     assert t.apply(p,'tester')['saved']==['b','c']
@@ -204,16 +220,19 @@ def test_template_ping_feature_change_and_invalid_enabled(console):
     from netconfig.device_templates import DeviceTemplates
     m=setup(console.m);m.settings.update(optional_icmp_checks=True,optional_device_templates=True)
     t=DeviceTemplates(m)
-    with pytest.raises(ValueError,match='explicit Ping profile'):t.save_from_device('missing','a','tester',include_ping=True)
+    with pytest.raises(ValueError,match='explicit Ping profile'):
+        t.save_from_device('missing','a','tester',include_ping=True)
     m.ping.configure('a',enabled=False,packets=1,interval_seconds=120,timeout_ms=500)
     t.save_from_device('combined','a','tester',include_ping=True)
     p=t.preview('combined','name,host\nb,192.0.2.2')
     m.settings['optional_icmp_checks']=False
-    with pytest.raises(ValueError,match='is off'):t.apply(p,'tester')
+    with pytest.raises(ValueError,match='is off'):
+        t.apply(p,'tester')
     m.settings['optional_icmp_checks']=True
     data=json.loads(t.get('combined')['data']);data['ping_profile']['enabled']=True
     m.db.conn.execute('UPDATE device_setup_templates SET data=? WHERE name=?',(json.dumps(data),'combined'));m.db.conn.commit()
-    with pytest.raises(ValueError,match='Invalid disabled'):t.preview('combined','name,host\nb,192.0.2.2')
+    with pytest.raises(ValueError,match='Invalid disabled'):
+        t.preview('combined','name,host\nb,192.0.2.2')
     assert m.inv.get('b') is None
 
 
@@ -282,7 +301,8 @@ def test_http_tls_cadence_and_availability(console):
     collect(t)
     http=m.channels.for_device('a','application.http_status',target);tls=m.channels.for_device('a','application.tls_valid',target)
     cadence.apply(m,cadence.preview(m,http['id'],30),'tester')
-    with pytest.raises(ValueError,match='TLS follows HTTP'):cadence.preview(m,tls['id'],60)
+    with pytest.raises(ValueError,match='TLS follows HTTP'):
+        cadence.preview(m,tls['id'],60)
     assert cadence.effective_target(m,'a','tls',target)['seconds']==30
     collect(t+10);collect(t+20)
     for item in (http,tls):
@@ -293,8 +313,10 @@ def test_http_tls_cadence_and_availability(console):
 def test_report_budget_retention_and_missing_bounds(console,monkeypatch):
     m=setup(console.m);t=time.time()-20;a=check(m,t);check(m,t+10)
     monkeypatch.setattr(sla,'MAX_SAMPLES',1)
-    with pytest.raises(ValueError,match='sample budget'):sla.report(m,a['id'],t,t+10)
-    with pytest.raises(ValueError,match='seven-day'):sla.report(m,a['id'],t-8*86400,t+10)
+    with pytest.raises(ValueError,match='sample budget'):
+        sla.report(m,a['id'],t,t+10)
+    with pytest.raises(ValueError,match='seven-day'):
+        sla.report(m,a['id'],t-8*86400,t+10)
     url='/sensor-channels?'+urllib.parse.urlencode({'id':a['id'],'view':'availability','start':'2026-01-01T10:00'})
     assert console.request('GET',url,token=console.session())[0]==400
 

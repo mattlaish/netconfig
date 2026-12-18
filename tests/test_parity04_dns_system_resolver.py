@@ -48,8 +48,10 @@ def test_config_is_opt_in_and_does_not_change_existing_port_semantics():
     assert portmon.parse_ports("dns-a=bad:123,tcp/25")==[("tcp",25)]
     for spec in ("dns-a=::1","dns-a=192.0.2.7 dns-a=192.0.2.7","dns-aaaa=fe80::1%eth0"):
         assert not dns.configured(dict(dev,monitor_ports=spec))
-        with pytest.raises(ValueError):dns.configured(dict(dev,monitor_ports=spec),strict=True)
-    with pytest.raises(ValueError):dns.configured(dict(dev,host="192.0.2.1"),strict=True)
+        with pytest.raises(ValueError):
+            dns.configured(dict(dev,monitor_ports=spec),strict=True)
+    with pytest.raises(ValueError):
+        dns.configured(dict(dev,host="192.0.2.1"),strict=True)
 
 
 def test_resolver_exact_name_family_and_status(monkeypatch):
@@ -62,7 +64,8 @@ def test_resolver_exact_name_family_and_status(monkeypatch):
     assert r["status"]=="match" and r["value"]>=0
     assert calls==[("service.example.test.",None,socket.AF_INET,socket.SOCK_STREAM)]
     assert monitor_worker.collect(dict(job(),expected="192.0.2.8"))[0]["status"]=="mismatch"
-    with pytest.raises(ValueError):monitor_worker.collect(dict(job(),_r8_collector_site="branch"))
+    with pytest.raises(ValueError):
+        monitor_worker.collect(dict(job(),_r8_collector_site="branch"))
     assert len(calls)==2
 
 
@@ -70,7 +73,8 @@ def test_ipv6_and_resolver_failure_are_not_fake_up(monkeypatch):
     monkeypatch.setattr(socket,"getaddrinfo",lambda *a:[(socket.AF_INET6,socket.SOCK_STREAM,6,"",("2001:db8::7",0,0,0))])
     assert dns.collect(dict(job(),target="dns/aaaa",expected="2001:0db8::7"))["status"]=="match"
     def failure(code):
-        def fail(*a):raise socket.gaierror(code,"fixture")
+        def fail(*a):
+            raise socket.gaierror(code,"fixture")
         return fail
     monkeypatch.setattr(socket,"getaddrinfo",failure(socket.EAI_NONAME))
     assert dns.collect(job())["status"]=="not_found"
@@ -134,8 +138,10 @@ def test_context_change_and_unconfigured_or_remote_projection(console):
     m=setup(console.m);t=time.time()-10; item=record(m,"match",t)
     m.inv.upsert(name="dns-test",monitor_ports="dns-a=192.0.2.8")
     assert svc.current(m,"dns-test",KIND,TARGET)["state"]=="unknown"
-    with pytest.raises(ValueError):notify.preview(m,"sensor",item["id"])
-    with pytest.raises(ValueError):monitor.persist_results(m,m.inv.get("dns-test"),[result("bogus")])
+    with pytest.raises(ValueError):
+        notify.preview(m,"sensor",item["id"])
+    with pytest.raises(ValueError):
+        monitor.persist_results(m,m.inv.get("dns-test"),[result("bogus")])
     # Never create a new canonical DNS observation from an unsupported Site source.
     monitor.normalize_results(m,m.inv.get("dns-test"),[result("match")],source_key="site:fixture")
     assert m.channels.for_device("dns-test",KIND,TARGET)["observed_at"]==item["observed_at"]
@@ -148,16 +154,21 @@ def test_scheduler_drain_and_hold(console):
     calls=[]
     class Worker:
         expired=False
-        def __init__(self,job):self.job=job;self.finished=False;calls.append(job)
-        def done(self):return self.finished
-        def result(self):return [result()]
-        def stop(self):self.finished=True
+        def __init__(self,job):
+            self.job=job;self.finished=False;calls.append(job)
+        def done(self):
+            return self.finished
+        def result(self):
+            return [result()]
+        def stop(self):
+            self.finished=True
     now=[0.]
     schedule=monitor_schedule.MonitorSchedule(m,60,clock=lambda:now[0],process_factory=Worker)
     try:
         schedule.tick()
         assert len(calls)==1 and calls[0]["kind"]=="dns"
-        with pytest.raises(ValueError,match="drain"):stop.pause(m,stop.preview(m,"dns-test"),5,"fixture","admin")
+        with pytest.raises(ValueError,match="drain"):
+            stop.pause(m,stop.preview(m,"dns-test"),5,"fixture","admin")
         next(iter(schedule.active.values()))[1].finished=True
         schedule.tick()
         assert not schedule.active and schedule.status["completed"]==1
@@ -190,15 +201,19 @@ def test_manual_uses_existing_isolated_worker_contract(console,monkeypatch):
         expired=False
         def __init__(self, job):
             calls.append(job)
-        def done(self):return True
-        def result(self):return [result()]
-        def stop(self):raise AssertionError("Successful completed process should not be stopped again")
+        def done(self):
+            return True
+        def result(self):
+            return [result()]
+        def stop(self):
+            raise AssertionError("Successful completed process should not be stopped again")
     monkeypatch.setattr(monitor_schedule,"CheckProcess",Worker)
     rows=monitor.run_device_checks(m,m.inv.get("dns-test"))
     assert len(rows)==1 and rows[0]["status"]=="match"
     assert calls[0]["hard_deadline"]==5
     assert svc.current(m,"dns-test",KIND,TARGET)["state"]=="up"
     batch=stop.pause(m,stop.preview(m,"dns-test"),5,"fixture","admin")
-    with pytest.raises(ValueError):monitor.run_device_checks(m,m.inv.get("dns-test"))
+    with pytest.raises(ValueError):
+        monitor.run_device_checks(m,m.inv.get("dns-test"))
     assert len(calls)==1
     stop.resume(m,"dns-test",batch,"admin")

@@ -104,9 +104,11 @@ def test_change_retires_grant_even_after_revert(console,change):
 def test_bad_data_and_space_failure_leave_ack_unchanged(console,monkeypatch):
     site,m,item,owner,peers=fleet(console);cfg=peers[0];job=observer(site,cfg)
     bad=ping_sample(job);bad['rows'][0]['values']['sent']=99
-    with pytest.raises(ValueError): ingest(site,cfg,[bad])
+    with pytest.raises(ValueError):
+        ingest(site,cfg,[bad])
     monkeypatch.setattr(ping_observers,'history_space_available',lambda c:False)
-    with pytest.raises(ValueError,match='reserve'): ingest(site,cfg,[ping_sample(job)])
+    with pytest.raises(ValueError,match='reserve'):
+        ingest(site,cfg,[ping_sample(job)])
     assert not samples(m)
     assert m.db.conn.execute('SELECT last_seq FROM site_collectors WHERE site=?',(cfg['site'],)).fetchone()['last_seq']==0
 
@@ -166,7 +168,8 @@ def test_canonical_site_projection_retry_is_atomic(console,monkeypatch):
         original(*args,**kwargs)
         raise RuntimeError('fault after all derived writes')
     monkeypatch.setattr(monitor,'normalize_results',interrupted)
-    with pytest.raises(RuntimeError,match='fault'): ingest(site,cfg,[bad])
+    with pytest.raises(RuntimeError,match='fault'):
+        ingest(site,cfg,[bad])
     assert len(m.db.result_history('remote'))==1
     assert not m.channels.for_device('remote','service.port_state','tcp/25')
     assert not m.alert_lifecycle.list(device='remote')
@@ -182,9 +185,11 @@ def test_pending_service_target_change_preserves_raw_not_live(console,monkeypatc
     from test_site_collectors import setup,sample
     from netconfig import monitor
     site,cfg=setup(console);m=console.m;job=assignment(site,cfg)[0];original=monitor.normalize_results
-    def interrupted(*args,**kwargs): raise RuntimeError('projection delayed')
+    def interrupted(*args,**kwargs):
+        raise RuntimeError('projection delayed')
     monkeypatch.setattr(monitor,'normalize_results',interrupted)
-    with pytest.raises(RuntimeError): ingest(site,cfg,[sample(job)])
+    with pytest.raises(RuntimeError):
+        ingest(site,cfg,[sample(job)])
     m.inv.upsert(name='remote',monitor_ports='tcp/26')
     monkeypatch.setattr(monitor,'normalize_results',original)
     site.project('branch')
