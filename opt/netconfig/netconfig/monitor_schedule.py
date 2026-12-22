@@ -459,8 +459,23 @@ class MonitorSchedule:
                 return saved
         return self._save_current(job, rows)
 
-    def _save_current(self, job, rows):
-        require_work_claim(self.manager,job["device"],job["key"])
+    def save_manual(self, job, rows, claim_key):
+        """Save a manual run under its own device claim, not poller leadership.
+
+        On PostgreSQL the claim (cluster-wide device lock plus node authority)
+        is re-checked inside the owning transaction before and after writing.
+        """
+        db = self.manager.db
+        if getattr(db, "dialect", "sqlite") == "postgres":
+            with db.conn.transaction():
+                require_work_claim(self.manager,job["device"],claim_key)
+                saved=self._save_current(job, rows, claim_key=claim_key)
+                require_work_claim(self.manager,job["device"],claim_key)
+                return saved
+        return self._save_current(job, rows, claim_key=claim_key)
+
+    def _save_current(self, job, rows, *, claim_key=None):
+        require_work_claim(self.manager,job["device"],job["key"] if claim_key is None else claim_key)
         dev = self.manager.inv.get(job["device"])
         if not dev or not dev.get("enabled"):
             return

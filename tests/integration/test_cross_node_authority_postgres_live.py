@@ -237,3 +237,68 @@ def test_stop_check_drain_is_cluster_wide(isolated_schema, tmp_path, monkeypatch
         for node in (b, a):
             if node is not None:
                 node.close()
+
+
+def _ping_node(tmp_path, monkeypatch, params, schema, name):
+    from netconfig import optional_features
+    from test_web_ux import _device
+    node = _node(tmp_path, monkeypatch, params, schema, name)
+    node.settings['optional_icmp_checks'] = True
+    optional_features.publish(node, node.settings)
+    return node, _device
+
+
+class _FakePing:
+    expired = False
+    def __init__(self, job):
+        self.job = job
+    def done(self):
+        return True
+    def result(self):
+        from netconfig import icmp
+        from test_sensor_channels_ping import WIN
+        return [icmp.parse_output(WIN, 0, 4)]
+    def stop(self):
+        pass
+
+
+def test_manual_ping_now_saves_and_releases_claim(isolated_schema, tmp_path, monkeypatch):
+    from netconfig import monitor_schedule
+    from netconfig.monitor_schedule import claim_check, release_check
+    params, schema = isolated_schema
+    a, _device = _ping_node(tmp_path, monkeypatch, params, schema, 'node-a')
+    try:
+        _device(a, 'router', '192.0.2.1')
+        a.ping.configure('router', enabled=True)
+        monkeypatch.setattr(monitor_schedule, 'CheckProcess', _FakePing)
+        result = a.ping.run_now('router')
+        assert result['state'] == 'up', result
+        assert len(a.channels.history(result['item']['id'])['samples']) == 1
+        assert claim_check(a, 'router', '*')            # manual claim was released
+        release_check(a, 'router', '*')
+    finally:
+        a.close()
+
+
+def test_manual_ping_now_refused_while_other_node_checks(isolated_schema, tmp_path, monkeypatch):
+    from netconfig import monitor_schedule
+    from netconfig.monitor_schedule import claim_check, release_check
+    params, schema = isolated_schema
+    a, _device = _ping_node(tmp_path, monkeypatch, params, schema, 'node-a')
+    b = None
+    try:
+        _device(a, 'router', '192.0.2.1')
+        a.ping.configure('router', enabled=True)
+        b = _node(tmp_path, monkeypatch, params, schema, 'node-b')
+        b.settings.update(dict(a.settings))
+        assert claim_check(b, 'router', '*')            # node B is checking the device
+        try:
+            monkeypatch.setattr(monitor_schedule, 'CheckProcess', lambda job: pytest.fail('worker started'))
+            with pytest.raises(ValueError, match='already running'):
+                a.ping.run_now('router')
+        finally:
+            release_check(b, 'router', '*')
+    finally:
+        for node in (b, a):
+            if node is not None:
+                node.close()

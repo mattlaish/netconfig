@@ -1,3 +1,21 @@
+## PATCH-20261222-14 — Manual "Ping now" on PostgreSQL
+
+- `MonitorSchedule.save_manual(job, rows, claim_key)` saves a manual run under
+  its own device claim instead of poller leadership; on PostgreSQL the claim
+  (cluster-wide device lock plus node authority) is re-checked inside the
+  owning transaction before and after writing. `PingMonitor.run_now` uses it,
+  and its PostgreSQL refusal is removed. SQLite behaviour is unchanged.
+- Native PostgreSQL 16 tests: "Ping now" saves an Up result with one history
+  sample and releases its claim; while another node holds the device claim,
+  "Ping now" is refused before any worker starts. Both fail on the previous
+  code. The unit test asserting the old refusal now asserts its absence.
+- Not done: the central SNMP evidence cycle (durable raw SNMP samples,
+  pending markers, crash recovery) remains SQLite-only; it spans ~40 branch
+  points in manager.py, monitor_persistence.py and snmp_recovery.py and its
+  recovery relies on process-local claims. Needs a staged plan.
+- PostgreSQL tier 74 passed (2 need CI SSH/SNMP services). Unit suite 6,018
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
 ## PATCH-20261222-13 — Site/SNMP notification pauses and observed policy time on PostgreSQL
 
 - Notification-only pauses bind central SNMP vendor/interface sensors and
