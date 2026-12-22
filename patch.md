@@ -1,3 +1,28 @@
+## PATCH-20261222-13 — Site/SNMP notification pauses and observed policy time on PostgreSQL
+
+- Notification-only pauses bind central SNMP vendor/interface sensors and
+  Site ping/service/SNMP sensors on PostgreSQL (`notification_pauses._binding`).
+- Observed policy time (`availability_policy_time.capture`) runs on PostgreSQL
+  in the leader's scheduler (holds are only created after a cluster-wide
+  drain, so the leader's claims suffice).
+- Real PostgreSQL bugs fixed:
+  * `inventory.set_interfaces` issued SAVEPOINT with no transaction open;
+    central interface collection failed on PostgreSQL. It now opens a
+    transaction first on PostgreSQL (unchanged inside one, and on SQLite).
+  * Two-argument MIN() (SQLite-only) in observed policy time SNMP queries
+    and in the projection-gap overflow upsert replaced by portable CASE
+    expressions; the upsert is now `monitor_persistence.GAP_OVERFLOW_UPSERT`.
+- Native PostgreSQL 16 tests: central vendor+interface pause and resume;
+  Site sensor pause ended by re-pairing; held time recorded by the leader's
+  scheduler (raw baseline untouched, adjusted shows 10 s); overflow upsert
+  keeps earliest/latest times. All fail on the previous code.
+- Still SQLite-only (not covered by this round): central SNMP evidence cycle,
+  manual "Ping now", local duty planning and duty-policy drafts, Channel batch
+  recovery, local support-lifecycle records, grouped template enrollment, and
+  Local IPAM.
+- PostgreSQL tier 72 passed (2 need CI SSH/SNMP services). Unit suite 6,018
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
 ## PATCH-20261222-12 — Site Stop-check on PostgreSQL
 
 - `site_stop_checks` uses `stop_checks.central()` (SQLite or PostgreSQL) for

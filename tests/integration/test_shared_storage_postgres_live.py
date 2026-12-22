@@ -848,3 +848,103 @@ def test_native_site_stop_check_lease_receipt_resume(isolated_schema,tmp_path,mo
         with pytest.raises(ValueError,match='Stale or unissued'):
             ack(second['stop_check'])
     finally:m.close()
+
+
+def _pg_manager(isolated_schema,tmp_path,monkeypatch,node,*,site_fence=False):
+    from netconfig.manager import Manager
+    params,schema=isolated_schema
+    monkeypatch.setattr('netconfig.postgres_core.build_core_database',lambda *a,**k:_db_in_schema(params,schema))
+    monkeypatch.setenv('NETCONFIG_NODE_ID',node)
+    if site_fence:
+        monkeypatch.setenv('NETCONFIG_SITE04_DB_FENCE','1')
+    return Manager(str(tmp_path/'home'))
+
+
+def test_native_pause_central_vendor_and_interface(isolated_schema,tmp_path,monkeypatch):
+    from netconfig import notification_pauses as p
+    from test_snmp_channels import setup as vendor_setup, save as vendor_save, CPU
+    from test_interface_channels import save as interface_save, row
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'pause-snmp-fixture')
+    try:
+        vendor_setup(SimpleNamespace(m=m))
+        t=time.time()-20
+        vendor_save(m,[(CPU,20)],t)
+        interface_save(m,[row()],t,'fg')
+        review=p.preview(m,'device','fg')
+        assert {x['key'] for x in review['members']}=={'vendor.fortigate.cpu|fg|','interface.status|fg|1'}, review
+        batch=p.pause(m,review,5,'fixture','tester',now=t+1)
+        assert p.active(m,'sensor:vendor.fortigate.cpu|fg|','fg',t+3)['batch']==batch
+        assert p.active(m,'sensor:interface.status|fg|1','fg',t+3)['batch']==batch
+        assert p.active(m,'sensor:interface.errors|fg|1','fg',t+3) is None
+        p.resume(m,batch,'tester',now=t+4)
+        assert p.active(m,'sensor:vendor.fortigate.cpu|fg|','fg',t+5) is None
+    finally:m.close()
+
+
+def test_native_pause_site_sensors_ends_on_repair(isolated_schema,tmp_path,monkeypatch):
+    from netconfig import notification_pauses as p, optional_features
+    from netconfig.site_collectors import Sites
+    from test_web_ux import _device
+    from test_site_collectors import ping_sample, sample
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'pause-site-fixture',site_fence=True)
+    try:
+        m.settings.update(optional_site_collectors=True,optional_icmp_checks=True)
+        optional_features.publish(m,m.settings)
+        _device(m,'remote','192.0.2.25',device_type='system',monitor_ports='tcp/25')
+        m.ping.configure('remote',enabled=True,packets=4,interval_seconds=10,timeout_ms=1000)
+        site=Sites(m)
+        cfg={**site.configure('branch','Branch',['remote'],'tester'),'instance':'a'*32,'controller':'http://127.0.0.1'}
+        jobs=site.assignment(cfg['site'],cfg['token'],cfg['instance'])['jobs']
+        ping=next(j for j in jobs if j['kind']=='ping'); port=next(j for j in jobs if j['kind']=='port')
+        site.ingest(cfg['site'],cfg['token'],cfg['instance'],{'generation':cfg['generation'],'samples':[ping_sample(ping,1),sample(port,2)]})
+        review=p.preview(m,'site','branch')
+        assert {x['key'] for x in review['members']}=={'network.ping|remote|icmp','service.port_state|remote|tcp/25'}, review
+        batch=p.pause(m,review,5,'fixture','tester')
+        assert p.active(m,'sensor:network.ping|remote|icmp','remote',time.time())['batch']==batch
+        assert site.assignment(cfg['site'],cfg['token'],cfg['instance'])['jobs']   # notification-only
+        new={**cfg,**site.configure('branch','Branch',['remote'],'tester')}
+        assert site.assignment(new['site'],new['token'],new['instance'])['jobs']
+        assert p.active(m,'sensor:network.ping|remote|icmp','remote',time.time()) is None
+    finally:m.close()
+
+
+def test_native_observed_policy_time_from_leader_scheduler(isolated_schema,tmp_path,monkeypatch):
+    """Held time is recorded by the PostgreSQL leader's scheduler, not inferred."""
+    from netconfig import (availability_policy_time as policy, availability_daily as daily,
+                           stop_checks as stop, monitor_schedule, optional_features)
+    from netconfig.history_rollup import day_start
+    import test_parity04_availability_cadence as fx
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'policy-time-fixture')
+    class Worker:
+        expired=False
+        def __init__(self,job):
+            self.job=job;self.finished=True
+        def done(self):
+            return True
+        def result(self):
+            return []
+        def stop(self):
+            pass
+    try:
+        fx.setup(m); optional_features.publish(m,m.settings)
+        base=time.time(); item=fx.check(m,base-1)
+        batch=stop.pause(m,stop.preview(m,'a'),5,'change','admin',now=base)
+        clock=[(base,100)]
+        monkeypatch.setattr(policy,'clock',lambda:clock[0])
+        assert m.scheduler_leader('monitor-poller')
+        s=monitor_schedule.MonitorSchedule(m,60,clock=lambda:0,process_factory=Worker)
+        try:
+            s.bind_postgres_leadership()
+            s.tick(); assert not s.active
+            clock[0]=(base+10,110); s.tick(); assert not s.active
+            assert 'policy_time' not in s.status['errors'], s.status['errors']
+            r=daily.report(m,item['id'],1,now=base+10)
+            assert r['seconds']['PAUSED']==0                                  # raw baseline untouched
+            assert r['observed_policy_adjusted']['excluded']['STOP_CHECK']==10, r['observed_policy_adjusted']
+            stored=policy._saved(m.db.conn,item['id'],day_start(base))
+            assert stored['spans'][0][2:4]==['STOP_CHECK',batch]
+            stop.resume(m,'a',batch,'admin',now=base+21)
+            jobs={j['key']:j for d in m.inv.all(only_enabled=True) for j in monitor_schedule.jobs_for(d)}
+            assert policy.capture(m,jobs,set(jobs),s._policy_time_observation,now=base+30,monotonic=130)[2]=={}
+        finally:s.close()
+    finally:m.close()

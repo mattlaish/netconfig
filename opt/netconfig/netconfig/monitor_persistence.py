@@ -24,6 +24,16 @@ MAX_PROJECTION_GAPS = 65_536
 HISTORY_RESERVE_BYTES = 2 * 1024**3
 
 
+# Portable on SQLite and PostgreSQL (no two-argument MIN/MAX).
+GAP_OVERFLOW_UPSERT=(
+    "INSERT INTO monitor_projection_gap_overflow(id,first_ts,last_ts,scalar_skipped,channel_skipped) VALUES(1,?,?,?,?) "
+    "ON CONFLICT(id) DO UPDATE SET "
+    "first_ts=CASE WHEN excluded.first_ts<monitor_projection_gap_overflow.first_ts THEN excluded.first_ts ELSE monitor_projection_gap_overflow.first_ts END,"
+    "last_ts=CASE WHEN excluded.last_ts>monitor_projection_gap_overflow.last_ts THEN excluded.last_ts ELSE monitor_projection_gap_overflow.last_ts END,"
+    "scalar_skipped=monitor_projection_gap_overflow.scalar_skipped+excluded.scalar_skipped,"
+    "channel_skipped=monitor_projection_gap_overflow.channel_skipped+excluded.channel_skipped")
+
+
 def sqlite_history_capacity(conn):
     """Read-only page headroom, separate from OS free bytes. No quota mutation."""
     if getattr(conn,"dialect","sqlite")!="sqlite" or not hasattr(conn,"history_space_path"):
@@ -508,10 +518,7 @@ def _save_projection_gaps(manager, counts, stamp):
                         last_ts=max(previous["last_ts"],stamp) if previous else stamp,
                         scalar_skipped=(previous["scalar_skipped"] if previous else 0)+scalar,
                         channel_skipped=(previous["channel_skipped"] if previous else 0)+channel)
-                    conn.execute("INSERT INTO monitor_projection_gap_overflow(id,first_ts,last_ts,scalar_skipped,channel_skipped) VALUES(1,?,?,?,?) "
-                                 "ON CONFLICT(id) DO UPDATE SET first_ts=MIN(first_ts,excluded.first_ts),last_ts=MAX(last_ts,excluded.last_ts),"
-                                 "scalar_skipped=scalar_skipped+excluded.scalar_skipped,channel_skipped=channel_skipped+excluded.channel_skipped",
-                                 (stamp,stamp,scalar,channel))
+                    conn.execute(GAP_OVERFLOW_UPSERT,(stamp,stamp,scalar,channel))
                     actual=conn.execute("SELECT * FROM monitor_projection_gap_overflow WHERE id=1").fetchone()
                     if not actual or dict(actual)!=overflow_expected:
                         raise ValueError("Central projection overflow evidence changed.")

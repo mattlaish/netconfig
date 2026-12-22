@@ -228,3 +228,18 @@ def test_real_postgres_literal_percent_with_parameters(isolated_schema):
         assert db.conn.execute("SELECT COUNT(*) AS n FROM devices WHERE name LIKE 'pct-%'").fetchone()["n"] == 1
     finally:
         db.close()
+
+
+def test_real_postgres_projection_gap_overflow_upsert(isolated_schema):
+    """The capacity-overflow summary upsert keeps the earliest and latest times."""
+    from netconfig.monitor_persistence import GAP_OVERFLOW_UPSERT as stmt
+    params, schema = isolated_schema
+    db = _db_in_schema(params, schema)
+    try:
+        db.conn.execute(stmt, (50.0, 50.0, 1, 2))
+        db.conn.execute(stmt, (40.0, 40.0, 1, 0))
+        db.conn.execute(stmt, (60.0, 60.0, 0, 1))
+        row = db.conn.execute("SELECT * FROM monitor_projection_gap_overflow WHERE id=1").fetchone()
+        assert (row["first_ts"], row["last_ts"], row["scalar_skipped"], row["channel_skipped"]) == (40.0, 60.0, 2, 3)
+    finally:
+        db.close()

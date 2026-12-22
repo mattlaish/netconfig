@@ -65,7 +65,7 @@ def _binding(manager, item, *, legacy=False):
             separators=(',',':')).encode()).hexdigest()
     if not site and kind in SUPPORTED:
         return recovery_binding(device,dev)
-    if legacy or getattr(conn,'dialect','sqlite')!='sqlite':
+    if legacy or getattr(conn,'dialect','sqlite') not in {'sqlite','postgres'}:
         return None
     source=item.get('source_key') or ''
     if not isinstance(source,str) or not source or not item.get('context_key'):
