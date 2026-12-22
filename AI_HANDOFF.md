@@ -24,8 +24,9 @@ notification pauses and observed policy time on PostgreSQL (plus SAVEPOINT
 and two-argument MIN fixes). PATCH-20261222-14: manual Ping now on
 PostgreSQL. SNMP evidence cycle: stage 1 (atomic full-cycle
 save on PostgreSQL) done in PATCH-20261222-15; stage 2 (pending markers) verified in
-PATCH-20261222-16; stages 3-4 (cross-node crash recovery, switch PG polling
-over) remain. Still SQLite-only: duty planning/drafts, Channel batch recovery, support
+PATCH-20261222-16; stage 3 in PATCH-20261222-17 (on PostgreSQL crash
+recovery is a fresh poll; staged payloads stay local by design); stage 4
+(switch PG polling over) remains. Still SQLite-only: duty planning/drafts, Channel batch recovery, support
 lifecycle, grouped enrollment, Local IPAM; HA failover between real machines,
 devices, AlmaLinux and RPM not run.
 

@@ -1,3 +1,24 @@
+## PATCH-20261222-17 — SNMP evidence cycle stage 3: crash recovery on PostgreSQL is fresh acquisition
+
+- Design kept: staged raw SNMP acquisitions (`monitor_snmp_staged`) are local
+  acquisition custody and deliberately absent from the shared schema and
+  migration (test_shared_schema_has_receipt_overflow_but_not_local_recovery_payload).
+  An attempt to move the table into the shared schema for cross-node replay
+  was reverted because it broke that contract.
+- `snmp_recovery.stage` returns False and `apply` returns None on PostgreSQL:
+  polls use the direct atomic cycle, and after a crash the stage-2 pending
+  marker shows the cycle as pending until the next (fresh) poll commits. No
+  raw acquisition is ever replayed across nodes; worst case one poll interval.
+- Native PostgreSQL 16 tests: staging stores nothing and the staged table is
+  not in the shared schema; node A dies mid-cycle, node B's fresh poll
+  commits, clears the marker and its fresh facts win. The local-only test
+  fails on the previous code.
+- Owner option, not taken: cross-node replay of staged payloads would require
+  changing the local-custody contract.
+- Next: stage 4 (switch PostgreSQL SNMP polling to the durable cycle).
+- PostgreSQL tier 82 passed (2 need CI SSH/SNMP services). Contract and SNMP
+  recovery unit tests 46 passed. Release metadata regenerated.
+
 ## PATCH-20261222-16 — SNMP evidence cycle stage 2: in-progress markers verified on PostgreSQL
 
 - Verification only; no product code changed (stage 1 opened the code).

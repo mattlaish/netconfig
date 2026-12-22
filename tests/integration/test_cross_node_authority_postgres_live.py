@@ -391,3 +391,60 @@ def test_snmp_cycle_completion_revalidates_credential(isolated_schema, tmp_path,
         assert mp.pending_snmp_cycle(m, 'sw')
     finally:
         m.close()
+
+
+FLAGS = (False, False, True)
+
+
+def _system_rows(m, dev, stamp, name='recovered'):
+    from netconfig import monitor_persistence as mp
+    return [mp.bound_snmp_snapshot(m, dev, 'system', {'reachable': True, 'sysname': name, 'sysdescr': 'fixture', 'uptime': '1'}, stamp, None)]
+
+
+def _stage_on(node, dev, rows):
+    from netconfig import snmp_recovery as recovery, monitor_schedule as sched
+    from netconfig.stop_checks import SNMP_BUNDLE_KEY
+    assert sched.claim_check(node, dev['name'], SNMP_BUNDLE_KEY)
+    try:
+        return recovery.stage(node, dev, rows, FLAGS, False)
+    finally:
+        sched.release_check(node, dev['name'], SNMP_BUNDLE_KEY)
+
+
+def test_snmp_staging_is_local_only_on_postgres(isolated_schema, tmp_path, monkeypatch):
+    """Stage 3: raw acquisitions are never staged in shared storage on PostgreSQL."""
+    from netconfig import snmp_recovery as recovery
+    from test_web_ux import _device
+    params, schema = isolated_schema
+    m = _node(tmp_path, monkeypatch, params, schema, 'node-a')
+    try:
+        _device(m, 'sw', '192.0.2.1', snmp_version='v2c'); dev = m.inv.get('sw')
+        assert _stage_on(m, dev, _system_rows(m, dev, time.time() - 1)) is False
+        assert recovery.apply(m, dev, FLAGS) is None and recovery.summary(m, 'sw') is None
+        exists = m.db.conn.execute("SELECT to_regclass('monitor_snmp_staged') AS t").fetchone()['t']
+        assert exists is None                              # not part of the shared schema
+    finally:
+        m.close()
+
+
+def test_snmp_crash_recovery_is_fresh_acquisition_on_other_node(isolated_schema, tmp_path, monkeypatch):
+    """Stage 3: after node A dies mid-cycle, node B's fresh poll commits and clears the marker."""
+    from netconfig import monitor_persistence as mp
+    from test_web_ux import _device
+    params, schema = isolated_schema
+    a = _node(tmp_path, monkeypatch, params, schema, 'node-a')
+    try:
+        _device(a, 'sw', '192.0.2.1', snmp_version='v2c'); dev = a.inv.get('sw')
+        mp.persist_snmp_bundle(a, dev, _bundle(time.time() - 10), begin_cycle=True)
+    finally:
+        a.close()                                         # dies before projection
+    b = _node(tmp_path, monkeypatch, params, schema, 'node-b')
+    try:
+        assert mp.pending_snmp_cycle(b, 'sw')['reason_code'] == 'PERSISTENCE_PENDING'
+        fresh = _system_rows(b, dev, time.time() - 1, name='fresh')
+        projected = []
+        mp.persist_complete_snmp_cycle(b, dev, fresh, lambda: projected.append(1))
+        assert projected == [1] and mp.pending_snmp_cycle(b, 'sw') is None
+        assert b.inv.get_facts('sw')['sysname'] == 'fresh'
+    finally:
+        b.close()
