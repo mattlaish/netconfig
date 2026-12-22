@@ -302,3 +302,92 @@ def test_manual_ping_now_refused_while_other_node_checks(isolated_schema, tmp_pa
         for node in (b, a):
             if node is not None:
                 node.close()
+
+
+def _bundle(stamp, proof=None):
+    return [('system', {'reachable': True, 'sysname': 'fixture'}, stamp, 'sys-a', proof),
+            ('topology', {'identity': {'sys_name': 'fixture'}, 'interfaces': None}, stamp, 'top-a', proof)]
+
+
+def _count(m, table):
+    return m.db.conn.execute('SELECT COUNT(*) AS n FROM ' + table).fetchone()['n']
+
+
+def test_snmp_bundle_atomic_replay_and_partial_conflict(isolated_schema, tmp_path, monkeypatch):
+    """Stage 2: a failed bundle leaves no marker; replay no-op; partial refused."""
+    from netconfig import monitor_persistence as mp
+    from test_web_ux import _device
+    params, schema = isolated_schema
+    m = _node(tmp_path, monkeypatch, params, schema, 'node-a')
+    try:
+        _device(m, 'sw', '192.0.2.1', snmp_version='v2c'); dev = m.inv.get('sw'); stamp = time.time() - 10
+        original = m.db.set_topology_device_identity
+        def fail(*a, **k):
+            original(*a, **k); raise OSError('fixture write failure')
+        monkeypatch.setattr(m.db, 'set_topology_device_identity', fail)
+        with pytest.raises(OSError):
+            mp.persist_snmp_bundle(m, dev, _bundle(stamp), begin_cycle=True)
+        assert not m.inv.get_facts('sw') and _count(m, 'monitor_skipped_receipts') == 0 and _count(m, 'monitor_snmp_pending') == 0
+        monkeypatch.setattr(m.db, 'set_topology_device_identity', original)
+        assert mp.persist_snmp_bundle(m, dev, _bundle(stamp), begin_cycle=True) == [True, True]
+        assert mp.persist_snmp_bundle(m, dev, _bundle(stamp), begin_cycle=True) == [None, None]
+        mixed = _bundle(stamp); mixed[1] = ('topology', {'identity': {'sys_name': 'changed'}, 'interfaces': None}, stamp + 1, 'top-b', None)
+        with pytest.raises(ValueError, match='Partial'):
+            mp.persist_snmp_bundle(m, dev, mixed, begin_cycle=True)
+        assert _count(m, 'monitor_skipped_receipts') == 2 and _count(m, 'monitor_snmp_pending') == 1
+    finally:
+        m.close()
+
+
+def test_snmp_pending_cycle_survives_crash_and_completes_on_other_node(isolated_schema, tmp_path, monkeypatch):
+    """Stage 2: node A's interrupted cycle is visible to node B, never silently completed."""
+    from netconfig import monitor_persistence as mp
+    from test_web_ux import _device
+    params, schema = isolated_schema
+    a = _node(tmp_path, monkeypatch, params, schema, 'node-a')
+    try:
+        _device(a, 'sw', '192.0.2.1', snmp_version='v2c'); dev = a.inv.get('sw')
+        stamp = time.time() - 10
+        mp.persist_snmp_bundle(a, dev, _bundle(stamp), begin_cycle=True)
+    finally:
+        a.close()                                         # node A "crashes" before projection
+    b = _node(tmp_path, monkeypatch, params, schema, 'node-b')
+    try:
+        pending = mp.pending_snmp_cycle(b, 'sw')
+        assert pending['reason_code'] == 'PERSISTENCE_PENDING' and 'cycle_id' not in pending
+        def failure():
+            b.sensors.upsert('fixture.projection', device='sw', value='99', status='OK'); raise OSError('fixture')
+        with pytest.raises(OSError):
+            mp.complete_snmp_cycle(b, dev, 'sys-a', failure)
+        assert not b.sensors.list(sensor_type='fixture.projection') and mp.pending_snmp_cycle(b, 'sw')
+        with pytest.raises(ValueError):
+            mp.complete_snmp_cycle(b, dev, 'wrong', lambda: None)
+        # A replay of the same samples cannot stand in for the missing projection.
+        with pytest.raises(ValueError, match='fresh acquisition'):
+            mp.persist_complete_snmp_cycle(b, dev, _bundle(stamp), lambda: None)
+        mp.complete_snmp_cycle(b, dev, 'sys-a', lambda: b.sensors.upsert('fixture.projection', device='sw', value='99', status='OK'))
+        assert b.sensors.list(sensor_type='fixture.projection') and not mp.pending_snmp_cycle(b, 'sw')
+        # A second completion of the same cycle (e.g. by another node) is refused.
+        with pytest.raises(ValueError, match='identity changed'):
+            mp.complete_snmp_cycle(b, dev, 'sys-a', lambda: pytest.fail('projected twice'))
+    finally:
+        b.close()
+
+
+def test_snmp_cycle_completion_revalidates_credential(isolated_schema, tmp_path, monkeypatch):
+    from netconfig import monitor_persistence as mp
+    from test_web_ux import _device
+    params, schema = isolated_schema
+    m = _node(tmp_path, monkeypatch, params, schema, 'node-a')
+    try:
+        m.vault.create('fixture-master-password', iters=10000); m.unlock_vault('fixture-master-password')
+        m.vault.set_secret('fixture-snmp', snmp_community='fixture-one')
+        _device(m, 'sw', '192.0.2.1', snmp_version='v2c', snmp_ref='fixture-snmp'); dev = m.inv.get('sw')
+        proof = mp.central_credential_proof(m, dev, ('snmp_ref',))
+        mp.persist_snmp_bundle(m, dev, _bundle(time.time() - 10, proof), begin_cycle=True)
+        m.vault.set_secret('fixture-snmp', snmp_community='fixture-two')
+        with pytest.raises(ValueError, match='credential changed'):
+            mp.complete_snmp_cycle(m, dev, 'sys-a', lambda: pytest.fail('must not project'), credential_proof=proof)
+        assert mp.pending_snmp_cycle(m, 'sw')
+    finally:
+        m.close()

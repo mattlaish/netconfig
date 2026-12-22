@@ -1,3 +1,23 @@
+## PATCH-20261222-16 — SNMP evidence cycle stage 2: in-progress markers verified on PostgreSQL
+
+- Verification only; no product code changed (stage 1 opened the code).
+  New native tests with two nodes on one PostgreSQL schema:
+  1. A bundle write failure leaves no facts, receipts or pending marker; an
+     exact replay is a no-op; a mixed partial replay is refused.
+  2. Node A saves a cycle and its marker, then stops before projection. Node
+     B sees PERSISTENCE_PENDING (no cycle id exposed); a failing projection
+     rolls back and keeps the marker; a wrong cycle id is refused; replaying
+     the same samples cannot stand in for the missing projection ("fresh
+     acquisition"); a correct completion clears the marker; a second
+     completion of the same cycle is refused.
+  3. A credential change between save and completion refuses completion and
+     keeps the marker.
+  All fail on the pre-stage-1 code.
+- Next: stage 3 (crash recovery on the cluster-wide device claim), stage 4
+  (switch PostgreSQL polling over).
+- PostgreSQL tier 80 passed (2 need CI SSH/SNMP services). Unit suite not
+  rerun (tests only). Release metadata regenerated.
+
 ## PATCH-20261222-15 — SNMP evidence cycle stage 1: atomic full-cycle save on PostgreSQL
 
 - `monitor_persistence.CENTRAL_SNMP_BACKENDS` = {sqlite, postgres} replaces six
