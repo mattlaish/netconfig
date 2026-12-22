@@ -681,12 +681,6 @@ class OperationalAlertLifecycle:
                     delivery_settings=dict(self.manager.settings,smtp_to=",".join(recipients))
             tracked=bool(receipts.records(self.db.conn,row["id"]))
             receipt_enabled=bool(effective_policy and effective_policy.get("recipient_receipts") and row["kind"] in policy.ALERT_KINDS)
-            if receipt_enabled and getattr(self.db.conn,"dialect","sqlite")=="postgres":
-                # Per-recipient receipts are SQLite-only; never fall back to a whole-batch send.
-                held=self.db.defer_notification(row["id"],now,now+60,"Recipient receipts require the local SQLite controller; delivery deferred")
-                if held:
-                    out.append(held)
-                continue
             if tracked or receipt_enabled:
                 # The fixed route can never fall back to legacy whole-batch retry.
                 if not receipt_enabled or route_label is None:

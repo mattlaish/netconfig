@@ -1,7 +1,7 @@
 """Opt-in fixed SMTP route, durable claim and per-recipient submission outcome.
 
-Per-recipient receipts are SQLite only. PostgreSQL uses the legacy admission
-(claim_legacy), policy-routed under an exact policy revision with its route
+Per-recipient receipts (claim/complete) work on SQLite and PostgreSQL.
+Without receipts, PostgreSQL uses the legacy admission (claim_legacy), policy-routed under an exact policy revision with its route
 intent written in the admission transaction; an attempt known not to have
 been submitted is retried with backoff. Never repeat an uncertain in-flight
 send after a crash. A known
@@ -14,8 +14,11 @@ from . import mailer, notification_policy as policy
 from .storage_transactions import write_transaction
 
 
+_RECEIPT_BACKENDS = {"sqlite", "postgres"}
+
+
 def records(conn,delivery_id):
-    if getattr(conn,"dialect","sqlite")!="sqlite":
+    if getattr(conn,"dialect","sqlite") not in _RECEIPT_BACKENDS:
         return []
     return [dict(r) for r in conn.execute(
         "SELECT * FROM notification_recipient_receipts WHERE delivery_id=? ORDER BY ordinal LIMIT 33",(delivery_id,)).fetchall()]
@@ -161,7 +164,7 @@ def _route(settings):
 
 def cancel(conn,delivery_id):
     """Cancel only known not-yet-accepted retryable recipients; preserve uncertainty."""
-    if getattr(conn,"dialect","sqlite")=="sqlite":
+    if getattr(conn,"dialect","sqlite") in _RECEIPT_BACKENDS:
         conn.execute("UPDATE notification_recipient_receipts SET state='SUPPRESSED' WHERE delivery_id=? AND state='RETRY'",(delivery_id,))
 
 
@@ -179,7 +182,7 @@ def _terminal_recovery(db, live, now, *, state, error, retry_state=None, prior_r
                 for value in (live['created_ts'],live['last_attempt_ts']))):
         raise ValueError('Notification terminal recovery clock unavailable.')
     ident=live['id']
-    local=getattr(conn,'dialect','sqlite')=='sqlite'
+    local=getattr(conn,'dialect','sqlite') in _RECEIPT_BACKENDS
     def journal():
         return [dict(r) for r in conn.execute(
             'SELECT * FROM notification_recipient_attempts WHERE delivery_id=? ORDER BY recipient,attempt LIMIT 1025',
@@ -217,7 +220,7 @@ def suppress(lifecycle,row,now,*,error):
                 any(value is not None and (type(value) not in (int,float) or not math.isfinite(value) or now<value)
                     for value in (live["created_ts"],live["last_attempt_ts"]))):
             raise ValueError("Notification suppression clock unavailable.")
-        local=getattr(conn,"dialect","sqlite")=="sqlite"
+        local=getattr(conn,"dialect","sqlite") in _RECEIPT_BACKENDS
         def journal():
             return [dict(r) for r in conn.execute(
                 "SELECT * FROM notification_recipient_attempts WHERE delivery_id=? ORDER BY recipient,attempt LIMIT 1025",
@@ -241,7 +244,8 @@ def claim(lifecycle,row,settings,now,enabled,max_attempts=32):
     db=lifecycle.db; conn=db.conn
     ident=row['id']
     with write_transaction(conn):
-        live=conn.execute("SELECT * FROM notification_deliveries WHERE id=?",(ident,)).fetchone()
+        suffix=' FOR UPDATE' if getattr(conn,'dialect','sqlite')=='postgres' else ''
+        live=conn.execute("SELECT * FROM notification_deliveries WHERE id=?"+suffix,(ident,)).fetchone()
         if not live or live['state'] not in {'PENDING','RETRY'} or live['attempts']!=row['attempts'] or live['next_attempt_ts']>now:
             return [],None
         saved=records(conn,ident)
@@ -313,7 +317,7 @@ def claim(lifecycle,row,settings,now,enabled,max_attempts=32):
 
 def complete(lifecycle,admitted,pending,outcomes,now,max_attempts,base,cap,*,alert_before=None):
     db=lifecycle.db; conn=db.conn; ident=admitted['id']; attempt=admitted['attempts']
-    if getattr(conn,'dialect','sqlite')!='sqlite':
+    if getattr(conn,'dialect','sqlite') not in _RECEIPT_BACKENDS:
         raise ValueError('Recipient receipt completion requires qualified storage.')
     if getattr(conn,'_transaction_depth',0):
         raise RuntimeError('Recipient receipt completion must own its transaction.')
@@ -325,7 +329,8 @@ def complete(lifecycle,admitted,pending,outcomes,now,max_attempts,base,cap,*,ale
             type(now) not in (int,float) or not math.isfinite(now) or now<admitted_ts):
         raise ValueError('Invalid recipient admission or completion clock.')
     with write_transaction(conn):
-        live=conn.execute("SELECT * FROM notification_deliveries WHERE id=?",(ident,)).fetchone()
+        suffix=' FOR UPDATE' if getattr(conn,'dialect','sqlite')=='postgres' else ''
+        live=conn.execute("SELECT * FROM notification_deliveries WHERE id=?"+suffix,(ident,)).fetchone()
         if not live or dict(live)!=dict(admitted):
             raise ValueError('Receipt claim no longer current.')
         saved=records(conn,ident)

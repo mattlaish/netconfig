@@ -1,3 +1,19 @@
+## PATCH-20261222-09 — Per-recipient receipts on PostgreSQL
+
+- Recipient receipts (claim, completion, terminal recovery, suppression) and
+  operator reconciliation record/display now work on PostgreSQL as well as
+  SQLite; `claim` and `complete` lock the delivery row (`FOR UPDATE`) on
+  PostgreSQL. The earlier PostgreSQL hold on receipt-enabled policies is
+  removed. HTTPS staging and email action links remain no-ops off SQLite;
+  HTTPS reconciliation stays SQLite-only.
+- Native PostgreSQL 16 tests (ported from the SQLite receipt suite): only the
+  temporarily refused recipient is retried (accepted one never resent, full
+  attempt journal, no retention block); an uncertain envelope is terminal; a
+  route change never retargets a retry; a crash after the claim is never
+  replayed. All four fail on the previous code.
+- PostgreSQL tier 57 passed (2 need CI SSH/SNMP services). Unit suite 6,018
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
 ## PATCH-20261222-08 — Safe alert email retries on PostgreSQL
 
 - `mailer.send_mail_outcome()` classifies a whole-envelope send by whether

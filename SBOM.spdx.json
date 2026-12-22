@@ -7,7 +7,7 @@
     ]
   },
   "dataLicense": "CC0-1.0",
-  "documentNamespace": "https://netconfig.local/spdx/2.0.0-67.16/8ae0a18932653663b92dd1577251d1dd714566d0",
+  "documentNamespace": "https://netconfig.local/spdx/2.0.0-67.16/3d674870c7f10eb674c2556f74a2f829548574d5",
   "files": [
     {
       "SPDXID": "SPDXRef-File-618cd5b83d62060ba3d027e3",
@@ -94,11 +94,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "174895947a94487b3ea61a14a0c94eb7e36766e6"
+          "checksumValue": "b838c1eeb8c92d52868bd622acf84d58951cb68d"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "4c88b52676a2e23ef5bd7cc2f80dd462eb8a4342daad0049872afedd4c32e207"
+          "checksumValue": "8052657a3bf49ddc4aade1f76f0b9849026c9810b9f3b930aa107efdba36b3af"
         }
       ],
       "copyrightText": "NOASSERTION",
@@ -4110,11 +4110,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "d4c9982ad1471d8c96320ba34a645970c70fba2a"
+          "checksumValue": "160a31b0d81416bb008147df525a6e5d02f052a0"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "d57cfee91cb550178ad0a3fe6cca435a5186303eb1ed474ca5153a5127436b01"
+          "checksumValue": "b6ad0e886946cb90ff226a3b925331fdca76a061422c833b10af3e81e8358d51"
         }
       ],
       "copyrightText": "NOASSERTION",
@@ -4126,11 +4126,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "172f2edcb737f10c3f11e9e19fcb87e760f184a5"
+          "checksumValue": "3a4e54712923d0f108b92cde08273ea755be23ac"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "9a0f04e1f16c4beb66c2bfc52d805ba77b7e4dfa0fed52d3e7a23eb959133b23"
+          "checksumValue": "3cc08c954da7cafcccc18c5dfa55505dda5178e49f6f1c40f300e58e94f93606"
         }
       ],
       "copyrightText": "NOASSERTION",
@@ -4222,11 +4222,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "10c4acc47b59fdf08c88a8d9517b5c66e56dd7cd"
+          "checksumValue": "e2d6bd58635e7c03185aa888de162459c233e76d"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "6dc304e3e64365ee0e0f5db36a576d77be9d23dc734e6351d3781fb8e20f02ab"
+          "checksumValue": "c185e6a78fde79bb87e50ea6b26571c6b95ea19fe588d1cf6e59903c4ef7eb43"
         }
       ],
       "copyrightText": "NOASSERTION",
@@ -7134,11 +7134,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "efa3eb317d006ec94064ed72563eda4489937943"
+          "checksumValue": "b62e2cb14c33f24e639357d7580c6d86b24ecd76"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "a89cef82c10b1c390dd83f26c4031e4aacb415febead4cd9d2b9ecfc5bf660a6"
+          "checksumValue": "2c0f86bee0eb4c5aa2ff3dd655b8ca37b6b268b7ed808bc18a4cf8af398d88c3"
         }
       ],
       "copyrightText": "NOASSERTION",
@@ -9854,11 +9854,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "8ea9a9ce3017feaea4d7a29df4de72b52e62e13a"
+          "checksumValue": "5f1efcbacf3d8f816bfb71d72c9f26b62c4e933f"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "db9b40d467a050c199cdb5832b9cd6019755c62440a05a00b37da22e8c7aed88"
+          "checksumValue": "4f8b01aeb7cc88a0133265c456fb07f38c77fbc7eb17b1dcf5f6182ac3e058a3"
         }
       ],
       "copyrightText": "NOASSERTION",
@@ -15052,7 +15052,7 @@
       "licenseDeclared": "LicenseRef-Proprietary",
       "name": "netconfig",
       "packageVerificationCode": {
-        "packageVerificationCodeValue": "8ae0a18932653663b92dd1577251d1dd714566d0"
+        "packageVerificationCodeValue": "3d674870c7f10eb674c2556f74a2f829548574d5"
       },
       "versionInfo": "2.0.0-67.16"
     }

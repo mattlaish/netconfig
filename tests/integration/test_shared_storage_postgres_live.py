@@ -525,3 +525,86 @@ def test_native_not_submitted_retries_stop_at_limit(isolated_schema,tmp_path,mon
         r=row(); assert r['state']=='FAILED' and r['attempts']==2 and 'exhausted' in r['last_error'], r
         assert not tick(1000) and len(sent)==2
     finally:m.close()
+
+
+def _pg_receipt_case(isolated_schema,tmp_path,monkeypatch):
+    from netconfig.manager import Manager
+    from netconfig import mailer
+    import test_parity05_notification_policy as fx
+    import test_parity04_azure_health as az
+    params,schema=isolated_schema
+    monkeypatch.setattr('netconfig.postgres_core.build_core_database',lambda *a,**k:_db_in_schema(params,schema))
+    monkeypatch.setenv('NETCONFIG_NODE_ID','receipt-fixture')
+    m=Manager(str(tmp_path/'home'))
+    try:
+        az.setup(m,monkeypatch)
+        fx.config(m,monkeypatch,recipient_receipts=True,shifts=[],fallback=[fx.A,fx.B])
+        t=time.time()-300
+        az.record(m,t=t-10); az.record(m,'Unavailable',t)
+        monkeypatch.setattr(mailer,'resolve_auth',lambda *_:(None,None))
+    except BaseException:
+        m.close(); raise
+    return m,t,fx
+
+
+def test_native_receipts_retry_only_transient_recipient(isolated_schema,tmp_path,monkeypatch):
+    from netconfig import mailer, notification_receipts as nr
+    m,t,fx=_pg_receipt_case(isolated_schema,tmp_path,monkeypatch)
+    try:
+        calls=[]
+        def submit(settings,*a,**kw):
+            calls.append(settings['smtp_to'])
+            return {fx.A:('ACCEPTED',None),fx.B:('RETRY',450)} if len(calls)==1 else {fx.B:('ACCEPTED',None)}
+        monkeypatch.setattr(mailer,'send_mail_receipts',submit)
+        row=m.alert_lifecycle.process_notifications(now=t+1)[0]
+        assert row['state']=='RETRY'
+        assert [(r['recipient'],r['state'],r['attempts']) for r in nr.records(m.db.conn,row['id'])]==[(fx.A,'ACCEPTED',1),(fx.B,'RETRY',1)]
+        row=m.alert_lifecycle.process_notifications(now=t+61)[0]
+        assert row['state']=='SENT' and calls==[fx.A+','+fx.B,fx.B]
+        attempts=m.db.conn.execute('SELECT recipient,attempt,state,smtp_code FROM notification_recipient_attempts WHERE delivery_id=? ORDER BY attempt,recipient',(row['id'],)).fetchall()
+        assert [(r['recipient'],r['attempt'],r['state'],r['smtp_code']) for r in attempts]==[(fx.B,1,'RETRY',450),(fx.A,1,'ACCEPTED',None),(fx.B,2,'ACCEPTED',None)]
+        from netconfig import notification_policy as policy
+        assert policy._retention_references(m.db.conn)==set()
+    finally:m.close()
+
+
+def test_native_receipts_uncertain_envelope_terminal(isolated_schema,tmp_path,monkeypatch):
+    from netconfig import mailer, notification_receipts as nr
+    m,t,fx=_pg_receipt_case(isolated_schema,tmp_path,monkeypatch)
+    try:
+        calls=[]
+        monkeypatch.setattr(mailer,'send_mail_receipts',lambda settings,*a,**kw:calls.append(settings['smtp_to']) or {fx.A:('UNKNOWN',None),fx.B:('RETRY',450)})
+        row=m.alert_lifecycle.process_notifications(now=t+1)[0]
+        assert row['state']=='FAILED'
+        assert [r['state'] for r in nr.records(m.db.conn,row['id'])]==['UNKNOWN','SUPPRESSED']
+        assert not m.alert_lifecycle.process_notifications(now=t+300) and len(calls)==1
+    finally:m.close()
+
+
+def test_native_receipts_route_change_never_retargets(isolated_schema,tmp_path,monkeypatch):
+    from netconfig import mailer, notification_receipts as nr
+    m,t,fx=_pg_receipt_case(isolated_schema,tmp_path,monkeypatch)
+    try:
+        calls=[]
+        monkeypatch.setattr(mailer,'send_mail_receipts',lambda settings,*a,**kw:calls.append(settings['smtp_to']) or {fx.A:('ACCEPTED',None),fx.B:('RETRY',450)})
+        m.alert_lifecycle.process_notifications(now=t+1)
+        fx.config(m,monkeypatch,recipient_receipts=True,shifts=[],fallback=[fx.E])
+        row=m.alert_lifecycle.process_notifications(now=t+61)[0]
+        assert row['state']=='FAILED' and len(calls)==1
+        assert [r['state'] for r in nr.records(m.db.conn,row['id'])]==['ACCEPTED','SUPPRESSED']
+    finally:m.close()
+
+
+def test_native_receipts_crash_after_claim_not_replayed(isolated_schema,tmp_path,monkeypatch):
+    from netconfig import notification_receipts as nr
+    m,t,fx=_pg_receipt_case(isolated_schema,tmp_path,monkeypatch)
+    try:
+        row=m.db.due_notifications(t+1)[0]
+        pending,admitted=nr.claim(m.alert_lifecycle,row,dict(m.settings,smtp_to=fx.A+','+fx.B),t+1,True)
+        assert pending==[fx.A,fx.B] and admitted['state']=='FAILED'
+        assert nr.claim(m.alert_lifecycle,row,dict(m.settings,smtp_to=fx.A+','+fx.B),t+2,True)==([],None)
+        calls=fx.transport(monkeypatch)
+        __import__('pg_mail').route_outcome_through_send_mail(monkeypatch)
+        assert not m.alert_lifecycle.process_notifications(now=t+300) and not calls
+        assert [r['state'] for r in nr.records(m.db.conn,row['id'])]==['UNKNOWN','UNKNOWN']
+    finally:m.close()
