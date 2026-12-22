@@ -58,7 +58,7 @@ def endpoint(alias,url):
 
 
 def enabled_here(manager):
-    return (getattr(manager.db.conn,'dialect','sqlite')=='sqlite' and enabled(manager.settings,'alerts')
+    return (getattr(manager.db.conn,'dialect','sqlite') in {'sqlite','postgres'} and enabled(manager.settings,'alerts')
             and bool(manager.settings.get('operational_notifications_enabled')))
 
 
@@ -122,7 +122,8 @@ def stage(lifecycle,row,now,alert_before):
     try:
         configured=routes()
         with write_transaction(conn):
-            live=conn.execute('SELECT * FROM notification_deliveries WHERE id=?',(row['id'],)).fetchone()
+            suffix=' FOR UPDATE' if getattr(conn,'dialect','sqlite')=='postgres' else ''
+            live=conn.execute('SELECT * FROM notification_deliveries WHERE id=?'+suffix,(row['id'],)).fetchone()
             if not live or live['state']!='SENT' or live['attempts']!=row['attempts'] or not policy._tracked_sent(conn,live):
                 return
             alert=lifecycle.get(live['alert_id'])
@@ -375,7 +376,8 @@ def process(lifecycle,now,limit=3):
     for item in conn.execute("SELECT * FROM notification_https_deliveries WHERE state IN ('PENDING','RETRY') AND next_ts<=? ORDER BY next_ts,delivery_id,alias LIMIT ?",(now,min(3,max(1,limit)))).fetchall():
         ident,alias=item['delivery_id'],item['alias']
         with write_transaction(conn):
-            live=conn.execute('SELECT * FROM notification_https_deliveries WHERE delivery_id=? AND alias=?',(ident,alias)).fetchone()
+            suffix=' FOR UPDATE' if getattr(conn,'dialect','sqlite')=='postgres' else ''
+            live=conn.execute('SELECT * FROM notification_https_deliveries WHERE delivery_id=? AND alias=?'+suffix,(ident,alias)).fetchone()
             if not live or live['state'] not in ('PENDING','RETRY') or live['next_ts']>now:
                 continue
             try:

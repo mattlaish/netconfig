@@ -214,3 +214,17 @@ def test_real_postgres_backup_restore_drill(tmp_path):
             except Exception:
                 pass
         admin.close()
+
+
+def test_real_postgres_literal_percent_with_parameters(isolated_schema):
+    """A LIKE pattern's literal '%' must not be read as a placeholder."""
+    params, schema = isolated_schema
+    db = _db_in_schema(params, schema)
+    try:
+        db.conn.execute("INSERT INTO devices(name,host,port,platform,created,updated) VALUES(?,?,?,?,?,?)",
+                        ("pct-a", "192.0.2.50", 22, "generic", 1.0, 1.0))
+        rows = db.conn.execute("SELECT name FROM devices WHERE name LIKE 'pct-%' AND host=?", ("192.0.2.50",)).fetchall()
+        assert [r["name"] for r in rows] == ["pct-a"]
+        assert db.conn.execute("SELECT COUNT(*) AS n FROM devices WHERE name LIKE 'pct-%'").fetchone()["n"] == 1
+    finally:
+        db.close()

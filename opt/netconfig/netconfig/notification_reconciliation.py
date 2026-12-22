@@ -146,7 +146,7 @@ def https_record(manager,delivery_id,alias,attempt,outcome,reference,actor,*,inc
     """
     from .notification_https import ALIAS
     conn=manager.db.conn
-    if getattr(conn,'dialect','sqlite')!='sqlite' or type(delivery_id) is not int or not 1<=delivery_id<=2147483647 or type(attempt) is not int or not 1<=attempt<=3 or not isinstance(alias,str) or not ALIAS.fullmatch(alias) or type(incomplete) is not bool:
+    if getattr(conn,'dialect','sqlite') not in {'sqlite','postgres'} or type(delivery_id) is not int or not 1<=delivery_id<=2147483647 or type(attempt) is not int or not 1<=attempt<=3 or not isinstance(alias,str) or not ALIAS.fullmatch(alias) or type(incomplete) is not bool:
         raise ValueError('Invalid HTTPS evidence identity.')
     if outcome not in OUTCOMES or not isinstance(reference,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',reference):
         raise ValueError('Use a bounded external evidence identifier; no secrets.')

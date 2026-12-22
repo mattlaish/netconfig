@@ -15,8 +15,10 @@ refused, scheduler failover fencing, cross-Vault intent cancelled). Finding
 fixed in PATCH-20261222-07 (bounded deferral until the new leader observes).
 PATCH-20261222-08: safe SMTP retry on PostgreSQL
 (retry only when known not submitted). PATCH-20261222-09: recipient receipts on
-PostgreSQL. Remaining PostgreSQL gaps: independent HTTPS channel and email
-action links are SQLite-only; HA failover between real machines,
+PostgreSQL. PATCH-20261222-10: HTTPS channel, email actions
+and adapter notification pauses on PostgreSQL; literal-% driver bug fixed.
+Remaining PostgreSQL gaps: Site/SNMP/vendor notification-pause bindings,
+Stop-check (SQLite-only by design so far); HA failover between real machines,
 devices, AlmaLinux and RPM not run.
 
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)

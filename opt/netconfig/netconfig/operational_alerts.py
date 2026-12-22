@@ -656,7 +656,7 @@ class OperationalAlertLifecycle:
                     continue
                 from . import notification_https
                 # No fallback from independent transport to SMTP on a later cycle item.
-                if getattr(self.db.conn,'dialect','sqlite')=='sqlite' and alert:
+                if getattr(self.db.conn,'dialect','sqlite') in {'sqlite','postgres'} and alert:
                     opening=policy._latest_open(self.db.conn,alert['id'])
                     if row['kind']!='ALERT_OPEN' and opening and notification_https.independent_marker(self.db.conn,opening['id']) and not os.environ.get(notification_https.INDEPENDENT_ENV):
                         out.append(receipts.suppress(self,row,now,error='Independent opening transport disabled'))
@@ -664,7 +664,7 @@ class OperationalAlertLifecycle:
                 if notification_https.INDEPENDENT_ENV in os.environ:
                     try:
                         if not configured or not notification_https.enabled_here(self.manager):
-                            raise ValueError('Independent route requires policy and local SQLite')
+                            raise ValueError('Independent route requires policy and supported storage')
                         result=notification_https.stage_independent(self,row,now)
                     except (ValueError,TypeError,RuntimeError,OSError,KeyError,RecursionError,OverflowError):
                         result=self.db.defer_notification(row['id'],now,now+60,'Independent HTTPS authority unavailable; no SMTP fallback')
@@ -773,7 +773,7 @@ class OperationalAlertLifecycle:
             out.append(updated)
         from . import notification_https
         notification_https.process(self,now)
-        return [dict(self.db.conn.execute("SELECT * FROM notification_deliveries WHERE id=?",(r["id"],)).fetchone()) if r and getattr(self.db.conn,"dialect","sqlite")=="sqlite" and notification_https.independent_marker(self.db.conn,r["id"]) else r for r in out]
+        return [dict(self.db.conn.execute("SELECT * FROM notification_deliveries WHERE id=?",(r["id"],)).fetchone()) if r and getattr(self.db.conn,"dialect","sqlite") in {"sqlite","postgres"} and notification_https.independent_marker(self.db.conn,r["id"]) else r for r in out]
 
     def notifications(self, limit=100):
         return self.db.list_notifications(limit)

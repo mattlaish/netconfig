@@ -608,3 +608,122 @@ def test_native_receipts_crash_after_claim_not_replayed(isolated_schema,tmp_path
         assert not m.alert_lifecycle.process_notifications(now=t+300) and not calls
         assert [r['state'] for r in nr.records(m.db.conn,row['id'])]==['UNKNOWN','UNKNOWN']
     finally:m.close()
+
+
+def _pg_https_case(isolated_schema,tmp_path,monkeypatch,aliases=('S',),actions=False):
+    """PostgreSQL version of test_parity05_https_email.case."""
+    from netconfig.manager import Manager
+    from netconfig import mailer, notification_https as nh, notification_email_actions as ea
+    import test_parity05_notification_policy as fx
+    import test_parity04_azure_health as az
+    from test_parity05_https_email import ROUTES, URLS
+    params,schema=isolated_schema
+    monkeypatch.setattr('netconfig.postgres_core.build_core_database',lambda *a,**k:_db_in_schema(params,schema))
+    monkeypatch.setenv('NETCONFIG_NODE_ID','https-fixture')
+    m=Manager(str(tmp_path/'home'))
+    try:
+        az.setup(m,monkeypatch)
+        fx.config(m,monkeypatch,recipient_receipts=True,max_repeats=0,escalation_seconds=0,escalation_recipients=[])
+        t=time.time()-300
+        az.record(m,t=t-10); alert_item=az.record(m,'Unavailable',t)
+        m.vault.create('fixture-master-password',iters=10000);m.unlock_vault('fixture-master-password')
+        monkeypatch.setenv(nh.ENV,json.dumps({a:ROUTES[a] for a in aliases}))
+        for a in aliases:
+            m.vault.set_notification_endpoint(a,URLS[a])
+        if actions:
+            monkeypatch.setenv(ea.ENV,'https://netconfig.example.test');m.settings['cookie_secure']=True
+        mail=[]
+        monkeypatch.setattr(mailer,'resolve_auth',lambda *_:(None,None))
+        monkeypatch.setattr(mailer,'send_mail_receipts',lambda settings,subject,body,**kw:mail.append(body) or {fx.A:('ACCEPTED',None)})
+        alert=m.db.active_operational_alert_for_correlation(az.KEY)
+    except BaseException:
+        m.close(); raise
+    return m,t,alert,mail
+
+
+def _https_rows(m):
+    return [dict(r) for r in m.db.conn.execute('SELECT * FROM notification_https_deliveries ORDER BY alias').fetchall()]
+
+
+def test_native_https_companion_sent_once(isolated_schema,tmp_path,monkeypatch):
+    from netconfig import notification_https as nh
+    m,t,alert,mail=_pg_https_case(isolated_schema,tmp_path,monkeypatch,('S','W'))
+    try:
+        calls=[]
+        monkeypatch.setattr(nh,'send',lambda *a:calls.append(a) or ('ACCEPTED',200,None))
+        out=m.alert_lifecycle.process_notifications(now=t+1)
+        assert out[0]['state']=='SENT' and len(mail)==1 and len(calls)==2, out
+        assert {r['state'] for r in _https_rows(m)}=={'ACCEPTED'}
+        m.alert_lifecycle.process_notifications(now=t+2)
+        assert len(calls)==2
+    finally:m.close()
+
+
+def test_native_https_unknown_never_replayed(isolated_schema,tmp_path,monkeypatch):
+    from netconfig import notification_https as nh
+    m,t,alert,mail=_pg_https_case(isolated_schema,tmp_path,monkeypatch)
+    try:
+        calls=[]
+        monkeypatch.setattr(nh,'send',lambda *a:calls.append(a) or ('UNKNOWN',None,None))
+        m.alert_lifecycle.process_notifications(now=t+1)
+        assert _https_rows(m)[0]['state']=='UNKNOWN'
+        m.alert_lifecycle.process_notifications(now=t+120)
+        assert len(calls)==1
+    finally:m.close()
+
+
+def test_native_https_independent_route_without_smtp(isolated_schema,tmp_path,monkeypatch):
+    from netconfig import mailer, notification_https as nh, notification_policy as policy
+    m,t,alert,mail=_pg_https_case(isolated_schema,tmp_path,monkeypatch,('S','W'))
+    try:
+        monkeypatch.setenv(nh.INDEPENDENT_ENV,'S')
+        monkeypatch.setattr(mailer,'resolve_auth',lambda *_:pytest.fail('SMTP auth invoked'))
+        monkeypatch.setattr(mailer,'send_mail_receipts',lambda *a,**k:pytest.fail('SMTP receipts invoked'))
+        monkeypatch.setattr(mailer,'send_mail_outcome',lambda *a,**k:pytest.fail('SMTP invoked'))
+        calls=[]
+        monkeypatch.setattr(nh,'send',lambda *a:calls.append(a) or ('ACCEPTED',200,None))
+        out=m.alert_lifecycle.process_notifications(now=t+1)
+        assert out[0]['state']=='SENT' and len(calls)==1 and calls[0][0]=='slack', out
+        assert nh.independent_marker(m.db.conn,out[0]['id'])['alias']=='S'
+        assert not policy._tracked_sent(m.db.conn,out[0])
+        m.alert_lifecycle.process_notifications(now=t+2)
+        assert len(calls)==1
+    finally:m.close()
+
+
+def test_native_email_action_ack_once_and_revoke(isolated_schema,tmp_path,monkeypatch):
+    import re
+    from netconfig import notification_email_actions as ea
+    m,t,alert,mail=_pg_https_case(isolated_schema,tmp_path,monkeypatch,(),actions=True)
+    try:
+        m.users.create('tester','tester-password-1',role='admin')
+        sess={'username':'tester','role':'admin'}
+        m.alert_lifecycle.process_notifications(now=t+1)
+        tokens=re.findall(r'/email-action#([0-9a-f]{64})',mail[-1])
+        assert len(tokens)==2, mail
+        ack,pause=tokens
+        assert ea.inspect(m,ack,sess)[0]['action']=='ack'
+        assert m.alert_lifecycle.get(alert['id'])['state']=='OPEN'      # inspecting changes nothing
+        assert ea.execute(m,ack,sess)=='ack'
+        assert m.alert_lifecycle.get(alert['id'])['state']=='ACKNOWLEDGED'
+        with pytest.raises(ValueError):
+            ea.execute(m,ack,sess)                                    # single use
+        delivery=m.db.conn.execute("SELECT delivery_id FROM notification_email_actions LIMIT 1").fetchone()['delivery_id']
+        ea.revoke(m,delivery,sess)
+        assert m.db.conn.execute('SELECT COUNT(*) AS n FROM notification_email_actions WHERE revoked_ts IS NULL AND consumed_ts IS NULL').fetchone()['n']==0
+    finally:m.close()
+
+
+def test_native_email_action_pause_exact_sensor(isolated_schema,tmp_path,monkeypatch):
+    import re
+    from netconfig import notification_email_actions as ea
+    m,t,alert,mail=_pg_https_case(isolated_schema,tmp_path,monkeypatch,(),actions=True)
+    try:
+        m.users.create('tester','tester-password-1',role='admin')
+        m.alert_lifecycle.process_notifications(now=t+1)
+        _,pause=re.findall(r'/email-action#([0-9a-f]{64})',mail[-1])
+        assert ea.execute(m,pause,{'username':'tester','role':'admin'})=='pause'
+        row=m.db.conn.execute('SELECT sensor_key,start_ts,end_ts FROM monitor_notification_pauses').fetchone()
+        assert row['sensor_key']==alert['correlation_key'][7:] and row['end_ts']-row['start_ts']==300
+        assert m.alert_lifecycle.get(alert['id'])['state']=='OPEN'
+    finally:m.close()

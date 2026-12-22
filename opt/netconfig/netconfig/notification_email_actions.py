@@ -179,7 +179,7 @@ def execute(manager,token,sess):
 
 
 def revoke(manager,delivery,sess):
-    if _role(manager,sess)!='admin' or getattr(manager.db.conn,'dialect','sqlite')!='sqlite' or type(delivery) is not int or not 1<=delivery<=2147483647:
+    if _role(manager,sess)!='admin' or getattr(manager.db.conn,'dialect','sqlite') not in {'sqlite','postgres'} or type(delivery) is not int or not 1<=delivery<=2147483647:
         raise ValueError('Action unavailable')
     with write_transaction(manager.db.conn):
         count=manager.db.conn.execute('UPDATE notification_email_actions SET revoked_ts=? WHERE delivery_id=? AND revoked_ts IS NULL AND consumed_ts IS NULL',(time.time(),delivery)).rowcount

@@ -25,7 +25,7 @@ class WebNotificationPolicyMixin:
         headers=[("Cache-Control","no-store")]
         body='<div class=panel><h2>Notification policy preview</h2><p>Preview does not send mail or change policy. Editing requires explicit OS delegation.</p><form method=get action="/notification-policy"><label>Existing alert ID</label><input type=number name=id min=1 max=2147483647 required><button>Preview effective policy</button></form></div>'
         body+='<div class=panel><h2>HTTPS companion delivery and email actions</h2><p>Companion delivery follows confirmed tracked SMTP. Explicit OS independent HTTPS routing uses a fixed alias or reviewed scope-inherited route plan without SMTP. No automatic replay of UNKNOWN.</p><form method=post action="/notification-policy">'+self._csrf_field()+'<label>Delivery ID</label><input type=number name=delivery min=1 max=2147483647 required><button name=action value=revoke_email_actions>Revoke unused email actions</button></form></div>'
-        if getattr(self.manager.db.conn,'dialect','sqlite')=='sqlite':
+        if getattr(self.manager.db.conn,'dialect','sqlite') in {'sqlite','postgres'}:
             delivery_id=(q.get('delivery') or [''])[0]
             if delivery_id.isascii() and delivery_id.isdigit() and len(delivery_id)<=10:
                 records=self.manager.db.conn.execute('SELECT alias,kind,state,attempts FROM notification_https_deliveries WHERE delivery_id=? ORDER BY alias LIMIT 3',(int(delivery_id),)).fetchall()
@@ -54,7 +54,7 @@ class WebNotificationPolicyMixin:
 
         try:
             config=policy.read(self.manager.settings,self.manager.db.conn)
-            if policy.web_enabled() and getattr(self.manager.db.conn,"dialect","sqlite")=="sqlite":
+            if policy.web_enabled() and getattr(self.manager.db.conn,"dialect","sqlite") in {"sqlite","postgres"}:
                 raw,revision=policy._authority(self.manager.settings,self.manager.db.conn)
                 body+=('<div class=panel><h2>Review and edit notification policy</h2>'
                     '<p>OS administrator has delegated policy editing. SMTP allow-list remains authoritative. No mail is sent by this form.</p>'
@@ -81,7 +81,7 @@ class WebNotificationPolicyMixin:
                 body+='<div class=panel><h2>Recent policy revisions</h2><table><tr><th>Revision</th><th>Actor</th><th>Saved</th><th>Digest</th></tr>'+''.join(f'<tr><td>{r["revision"]}</td><td>{html.escape(r["actor"])}</td><td>{_fmt_ts(r["created_ts"])}</td><td>{html.escape(r["body_digest"])}</td></tr>' for r in revisions)+'</table></div>' 
             if config is None:
                 body+='<p>Optional policy is off; legacy routing remains active.</p>' 
-            elif getattr(self.manager.db.conn,"dialect","sqlite")!="sqlite":
+            elif getattr(self.manager.db.conn,"dialect","sqlite") not in {"sqlite","postgres"}:
                 body+='<p>Optional policy unsupported on this database; delivery deferred.</p>'
             else:
                 body+=f'<p>Timezone: {html.escape(config["timezone"])}; weekly shifts: {len(config["shifts"])}; holiday overrides: {len(config["holidays"])}; scoped overrides: {len(config["scoped"])}.</p>'

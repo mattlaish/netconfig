@@ -1,3 +1,26 @@
+## PATCH-20261222-10 — HTTPS channel and email action links on PostgreSQL
+
+- `notification_https.enabled_here` accepts SQLite and PostgreSQL, which turns
+  on the HTTPS companion and independent routes and email action links on
+  PostgreSQL. Email-action revoke, HTTPS reconciliation records, the
+  delivery-loop independent-route checks and the notification-policy web page
+  (editor, summary, HTTPS history) now also accept PostgreSQL. The HTTPS worker
+  and staging lock their row (`FOR UPDATE`) on PostgreSQL.
+- Real PostgreSQL bug fixed in `PostgresConn.execute`: with parameters, a
+  literal '%' (e.g. LIKE 'vendor.%') was read by the driver as a placeholder
+  and the query failed. Literal '%' is now escaped before qmark conversion.
+  This broke notification-only pause previews on PostgreSQL.
+- Notification-only pauses now bind DNS/NTP/SQL/vCenter/Hyper-V/Azure/Cloud
+  sensors on PostgreSQL (same shared adapter rule). Site/SNMP/vendor pause
+  bindings stay SQLite-only.
+- Native PostgreSQL 16 tests: companion HTTPS sent once to two endpoints;
+  HTTPS unknown never replayed; independent HTTPS route with no SMTP at all;
+  email action acknowledge works once then refused, revoke works; pause link
+  creates an exact 5-minute sensor pause; literal '%' with parameters. All
+  fail on the previous code.
+- PostgreSQL tier 63 passed (2 need CI SSH/SNMP services). Unit suite 6,018
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
 ## PATCH-20261222-09 — Per-recipient receipts on PostgreSQL
 
 - Recipient receipts (claim, completion, terminal recovery, suppression) and

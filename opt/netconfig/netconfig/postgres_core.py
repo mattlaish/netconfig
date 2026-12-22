@@ -191,7 +191,9 @@ class PostgresConn:
         return True
 
     def execute(self, sql, params=()):
-        q = translate_sql(sql)
+        # With parameters the driver reads every '%' as a placeholder marker;
+        # escape literal ones (e.g. LIKE 'vendor.%') before qmark conversion.
+        q = translate_sql(sql.replace("%", "%%") if params else sql)
         table = None
         im = re.match(r"\s*INSERT\s+INTO\s+([A-Za-z_][A-Za-z0-9_]*)", q, re.I)
         if im:
