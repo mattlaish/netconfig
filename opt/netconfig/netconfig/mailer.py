@@ -53,7 +53,7 @@ def resolve_auth(manager):
     return pw, None
 
 
-def _send_message(cfg, subject, body, password, oauth_token, timeout, factory):
+def _send_message(cfg, subject, body, password, oauth_token, timeout, factory, progress=None):
     to = _recipients(cfg)
     msg = EmailMessage()
     msg["Subject"] = subject
@@ -72,6 +72,8 @@ def _send_message(cfg, subject, body, password, oauth_token, timeout, factory):
             server.auth("XOAUTH2",lambda: oauth.xoauth2_string(cfg["user"], oauth_token))
         elif cfg["user"] and password:
             server.login(cfg["user"], password)
+        if progress is not None:
+            progress["submitting"] = True
         return server.send_message(msg)
     finally:
         try:
@@ -96,6 +98,54 @@ def send_mail(settings, subject, body, password=None, oauth_token=None,
         return True, f"sent to {', '.join(to)}"
     except Exception as e:
         return False, f"{type(e).__name__}: {e}"
+
+
+ACCEPTED, NOT_SENT, REJECTED, UNKNOWN, PARTIAL = "ACCEPTED", "NOT_SENT", "REJECTED", "UNKNOWN", "PARTIAL"
+
+
+def _code(exc):
+    code = getattr(exc, "smtp_code", None)
+    return code if type(code) is int else None
+
+
+def send_mail_outcome(settings, subject, body, password=None, oauth_token=None,
+                      timeout=10, _smtp=smtplib.SMTP):
+    """Whole-envelope send with a retry-safety classification.
+
+    NOT_SENT: definitely not submitted (failure before the message handover,
+    sender or every recipient refused, or an explicit temporary rejection of
+    the message) -- safe to retry. REJECTED: explicit permanent refusal.
+    UNKNOWN: failure during the handover -- never retry. PARTIAL: some
+    recipients accepted -- never retry the whole envelope.
+    """
+    cfg = smtp_config(settings)
+    if not cfg["host"]:
+        return NOT_SENT, "no SMTP host configured"
+    to = _recipients(cfg)
+    if not to:
+        return NOT_SENT, "no recipients configured"
+    progress = {"submitting": False}
+    try:
+        refused = _send_message(cfg, subject, body, password, oauth_token, timeout, _smtp, progress)
+    except smtplib.SMTPRecipientsRefused as exc:
+        codes = [v[0] if isinstance(v, (list, tuple)) and v and type(v[0]) is int else None
+                 for v in (exc.recipients or {}).values()]
+        permanent = bool(codes) and all(c is not None and c >= 500 for c in codes)
+        return (REJECTED if permanent else NOT_SENT), "SMTPRecipientsRefused"
+    except (smtplib.SMTPSenderRefused, smtplib.SMTPDataError) as exc:
+        code = _code(exc)
+        if code is not None and 400 <= code < 500:
+            return NOT_SENT, f"{type(exc).__name__}: {code}"
+        if code is not None and 500 <= code < 600:
+            return REJECTED, f"{type(exc).__name__}: {code}"
+        return UNKNOWN, type(exc).__name__
+    except Exception as exc:
+        if not progress["submitting"]:
+            return NOT_SENT, f"{type(exc).__name__}: {exc}"
+        return UNKNOWN, type(exc).__name__
+    if refused:
+        return PARTIAL, PARTIAL_ACCEPTANCE
+    return ACCEPTED, f"sent to {', '.join(to)}"
 
 
 def send_mail_receipts(settings,subject,body,password=None,oauth_token=None,

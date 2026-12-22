@@ -13,8 +13,9 @@ actions, SMTP retry. PATCH-20261222-06: cross-node
 authority verified natively (primary-only sender, duplicate node session
 refused, scheduler failover fencing, cross-Vault intent cancelled). Finding
 fixed in PATCH-20261222-07 (bounded deferral until the new leader observes).
-Remaining PostgreSQL gaps: recipient receipts, independent HTTPS, email
-actions and SMTP retry are SQLite-only; HA failover between real machines,
+PATCH-20261222-08: safe SMTP retry on PostgreSQL
+(retry only when known not submitted). Remaining PostgreSQL gaps: recipient
+receipts, independent HTTPS and email actions are SQLite-only; HA failover between real machines,
 devices, AlmaLinux and RPM not run.
 
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)

@@ -1,3 +1,23 @@
+## PATCH-20261222-08 — Safe alert email retries on PostgreSQL
+
+- `mailer.send_mail_outcome()` classifies a whole-envelope send by whether
+  the message handover had started: NOT_SENT (failure before handover,
+  sender or all recipients refused, explicit 4xx message rejection) is safe
+  to retry; REJECTED (explicit 5xx) is final; UNKNOWN (failure during
+  handover) and PARTIAL are never retried. `send_mail` is unchanged.
+- PostgreSQL delivery uses it. `complete_legacy` records RETRY with the same
+  backoff settings as SQLite for NOT_SENT while attempts remain, else FAILED;
+  `claim_legacy` re-admits only a RETRY row whose last attempt is marked
+  not submitted. Crash mid-send still leaves FAILED/admitted, never resent.
+- Every PostgreSQL alert attempt (with or without a policy) records its route
+  intent with the real attempt number, so revision cleanup stays unblocked.
+- Tests: 13 classification unit cases; native PostgreSQL 16: not-submitted
+  failure retried after backoff then sent (intents for attempts 1 and 2, no
+  retention block), unknown outcome never retried, retries stop at the limit.
+  Native tests that fake SMTP use tests/integration/pg_mail.py.
+- PostgreSQL tier 53 passed (2 need CI SSH/SNMP services). Unit suite 6,018
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
 ## PATCH-20261222-07 — Queued alert email waits for the new leader's observation
 
 - Fixes the PATCH-20261222-06 finding. On PostgreSQL, when the only reason a

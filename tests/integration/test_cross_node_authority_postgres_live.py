@@ -54,6 +54,7 @@ def test_only_primary_sends_and_duplicate_node_session_refused(isolated_schema, 
         t = time.time() - 300
         az.record(a, t=t - 10); az.record(a, 'Unavailable', t)
         calls = fx.transport(monkeypatch)
+        __import__('pg_mail').route_outcome_through_send_mail(monkeypatch)
         a.alert_lifecycle.process_notifications(now=t + 1)
         assert not a.alert_lifecycle.process_notifications(now=t + 2)
         rows = [dict(r) for r in a.db.conn.execute('SELECT state,attempts FROM notification_deliveries')]
@@ -164,6 +165,7 @@ def test_queued_email_waits_for_new_leaders_observation(isolated_schema, tmp_pat
         b = _node(tmp_path, monkeypatch, params, schema, 'node-b')
         b.settings.update(dict(a.settings))
         calls = fx.transport(monkeypatch)
+        __import__('pg_mail').route_outcome_through_send_mail(monkeypatch)
         b.alert_lifecycle.process_notifications(now=t + 1)
         row = dict(b.db.conn.execute("SELECT state,attempts,last_error FROM notification_deliveries WHERE kind='ALERT_OPEN'").fetchone())
         assert calls == [] and row['state'] != 'SUPPRESSED' and row['attempts'] == 0, row
@@ -192,6 +194,7 @@ def test_foreign_result_wait_is_bounded(isolated_schema, tmp_path, monkeypatch):
         b = _node(tmp_path, monkeypatch, params, schema, 'node-b')
         b.settings.update(dict(a.settings))
         calls = fx.transport(monkeypatch)
+        __import__('pg_mail').route_outcome_through_send_mail(monkeypatch)
         late = t + b.alert_lifecycle.FOREIGN_SOURCE_WAIT_SECONDS + 600
         b.db.conn.execute("UPDATE notification_deliveries SET next_attempt_ts=? WHERE kind='ALERT_OPEN'", (t,))
         b.alert_lifecycle.process_notifications(now=late)

@@ -725,7 +725,9 @@ class OperationalAlertLifecycle:
                 try:
                     subject,body=self._delivery_message(row,now=now)
                     route=None
-                    if row["kind"] in policy.ALERT_KINDS and configured is not None:
+                    if row["kind"] in policy.ALERT_KINDS:
+                        # With or without a policy, as on SQLite: every alert
+                        # attempt records its route intent (retention evidence).
                         route={"raw":raw_authority,"revision":authority_revision,"settings":delivery_settings,
                                "effective":effective_policy,"label":route_label}
                     admitted,terminal=receipts.claim_legacy(self,row,now,alert_before=alert,route=route)
@@ -739,10 +741,12 @@ class OperationalAlertLifecycle:
                 if not admitted:
                     continue
                 try:
-                    accepted,_=mailer.send_mail(delivery_settings,subject,body,password=password,oauth_token=oauth_token)
+                    outcome,detail=mailer.send_mail_outcome(delivery_settings,subject,body,password=password,oauth_token=oauth_token)
                 except Exception:
-                    accepted=False
-                updated=receipts.complete_legacy(self.db,admitted,accepted,time.time())
+                    outcome,detail=mailer.UNKNOWN,''
+                updated=receipts.complete_legacy(self.db,admitted,outcome==mailer.ACCEPTED,time.time(),
+                                                 outcome=outcome,detail=_clean(detail,400),
+                                                 max_attempts=max_attempts,base=base,cap=cap)
                 if updated:
                     out.append(updated)
                 continue

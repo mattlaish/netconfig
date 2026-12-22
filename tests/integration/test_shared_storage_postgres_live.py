@@ -160,6 +160,7 @@ def test_native_legacy_delivery_interrupted_after_admission(isolated_schema,tmp_
             assert m.db.due_notifications(now+1)==[]
             calls.append(True);return True,''
         monkeypatch.setattr(mailer,'send_mail',transport)
+        __import__('pg_mail').route_outcome_through_send_mail(monkeypatch)
         def interrupted(*a,**kw):
             raise RuntimeError('completion interrupted')
         monkeypatch.setattr(receipts,'complete_legacy',interrupted)
@@ -391,6 +392,7 @@ def test_native_policy_routed_reminder_escalation_and_ack(isolated_schema,tmp_pa
         alert=m.db.active_operational_alert_for_correlation(az.KEY)
         assert alert
         calls=fx.transport(monkeypatch)
+        __import__('pg_mail').route_outcome_through_send_mail(monkeypatch)
         # The PostgreSQL send path stamps completion with the wall clock; drive
         # it from the same simulated clock as the delivery ticks.
         from netconfig import operational_alerts as oa
@@ -436,6 +438,7 @@ def test_native_policy_change_before_admission_is_not_sent(isolated_schema,tmp_p
         t=time.time()-300
         az.record(m,t=t-10); az.record(m,'Unavailable',t)
         calls=fx.transport(monkeypatch)
+        __import__('pg_mail').route_outcome_through_send_mail(monkeypatch)
         original=receipts.claim_legacy
         def changed(lifecycle,row,now,**kw):
             # Another administrator's OS seed change lands after routing.
@@ -446,4 +449,79 @@ def test_native_policy_change_before_admission_is_not_sent(isolated_schema,tmp_p
         assert calls==[]
         assert m.db.conn.execute("SELECT COUNT(*) AS n FROM audit WHERE action='notification_legacy_route_intent'").fetchone()['n']==0
         assert m.db.conn.execute("SELECT state,attempts FROM notification_deliveries WHERE kind='ALERT_OPEN'").fetchone()['attempts']==0
+    finally:m.close()
+
+
+def _retry_case(isolated_schema,tmp_path,monkeypatch,outcomes,max_attempts=5):
+    """Alert email on PostgreSQL with a scripted sequence of classified outcomes."""
+    from netconfig.manager import Manager
+    from netconfig import mailer, operational_alerts as oa
+    import test_parity04_azure_health as az
+    params,schema=isolated_schema
+    monkeypatch.setattr('netconfig.postgres_core.build_core_database',lambda *a,**k:_db_in_schema(params,schema))
+    monkeypatch.setenv('NETCONFIG_NODE_ID','retry-fixture')
+    m=Manager(str(tmp_path/'home'))
+    try:
+        az.setup(m,monkeypatch)
+        m.settings.update(smtp_to='ops@example.test',operational_notifications_enabled=True,
+                          operational_notification_max_attempts=max_attempts,
+                          operational_notification_backoff_base_seconds=60)
+        t=time.time()-300
+        az.record(m,t=t-10); az.record(m,'Unavailable',t)
+    except BaseException:
+        m.close(); raise
+    monkeypatch.setattr(mailer,'resolve_auth',lambda *_:(None,None))
+    sent=[]
+    script=list(outcomes)
+    def outcome(settings,subject,body,**kw):
+        sent.append(settings['smtp_to'])
+        return script.pop(0)
+    monkeypatch.setattr(mailer,'send_mail_outcome',outcome)
+    clock=[0.0]
+    monkeypatch.setattr(oa,'time',SimpleNamespace(time=lambda: clock[0]))
+    def tick(offset):
+        clock[0]=t+offset
+        return m.alert_lifecycle.process_notifications(now=t+offset)
+    row=lambda: dict(m.db.conn.execute("SELECT state,attempts,next_attempt_ts,last_error FROM notification_deliveries WHERE kind='ALERT_OPEN'").fetchone())
+    return m,t,tick,row,sent
+
+
+def test_native_not_submitted_email_is_retried_then_sent(isolated_schema,tmp_path,monkeypatch):
+    from netconfig import mailer, notification_receipts as receipts
+    m,t,tick,row,sent=_retry_case(isolated_schema,tmp_path,monkeypatch,
+        [(mailer.NOT_SENT,'ConnectionRefusedError: refused'),(mailer.ACCEPTED,'sent')])
+    try:
+        tick(1)
+        r=row(); assert r['state']=='RETRY' and r['attempts']==1 and r['last_error'].startswith(receipts.LEGACY_NOT_SENT), r
+        assert r['next_attempt_ts']==t+1+60
+        assert not tick(30) and len(sent)==1          # backoff respected
+        tick(61)
+        r=row(); assert r['state']=='SENT' and r['attempts']==2 and len(sent)==2, r
+        assert not tick(200) and len(sent)==2         # never resent after success
+        intents=[json.loads(x['detail'])['attempt'] for x in m.db.conn.execute(
+            "SELECT detail FROM audit WHERE action='notification_legacy_route_intent' ORDER BY id")]
+        assert intents==[1,2]
+        from netconfig import notification_policy as policy
+        assert policy._retention_references(m.db.conn)==set()
+    finally:m.close()
+
+
+def test_native_unknown_outcome_is_never_retried(isolated_schema,tmp_path,monkeypatch):
+    from netconfig import mailer, notification_receipts as receipts
+    m,t,tick,row,sent=_retry_case(isolated_schema,tmp_path,monkeypatch,[(mailer.UNKNOWN,'SMTPServerDisconnected')])
+    try:
+        tick(1)
+        r=row(); assert r['state']=='FAILED' and r['attempts']==1 and r['last_error']==receipts.LEGACY_UNKNOWN, r
+        assert not tick(600) and len(sent)==1
+    finally:m.close()
+
+
+def test_native_not_submitted_retries_stop_at_limit(isolated_schema,tmp_path,monkeypatch):
+    from netconfig import mailer
+    m,t,tick,row,sent=_retry_case(isolated_schema,tmp_path,monkeypatch,
+        [(mailer.NOT_SENT,'TimeoutError'),(mailer.NOT_SENT,'TimeoutError')],max_attempts=2)
+    try:
+        tick(1); tick(61)
+        r=row(); assert r['state']=='FAILED' and r['attempts']==2 and 'exhausted' in r['last_error'], r
+        assert not tick(1000) and len(sent)==2
     finally:m.close()
