@@ -106,15 +106,14 @@ def test_native_central_current_raw_and_rollback(isolated_schema,tmp_path,monkey
         from netconfig import monitor_persistence as persistence
         from test_parity04_dns_system_resolver import setup,result
         setup(m); dnsdev=m.inv.get('dns-test'); dnsrow=result(t=time.time()-5)
-        with pytest.raises(ValueError,match='local SQLite'):
-            monitor.persist_results(m,dnsdev,[copy.deepcopy(dnsrow)])
-        persistence._persist_storage(m,dnsdev,[dnsrow])
+        # DNS is verified on PostgreSQL: the public path saves it.
+        monitor.persist_results(m,dnsdev,[dnsrow])
         assert dnsrow['sample_disposition']=='saved'
         assert persistence._persist_storage(m,dnsdev,[copy.deepcopy(dnsrow)])==[]
         assert m.db.latest_monitor_results('dns-test',[('dns','dns/a')])[('dns','dns/a')]['status']=='match'
         assert m.channels.for_device('dns-test','application.dns_answer','dns/a')['values']['availability']=='up'
         from netconfig import service_channels
-        assert service_channels.current(m,'dns-test','application.dns_answer','dns/a')['state']=='unknown'
+        assert service_channels.current(m,'dns-test','application.dns_answer','dns/a')['state']=='up'
     finally:m.close()
 
 
@@ -177,4 +176,78 @@ def test_native_legacy_delivery_interrupted_after_admission(isolated_schema,tmp_
         assert policy._save_storage(m,body,stamp,'fixture')>0
         with pytest.raises(ValueError,match='review changed'):
             policy._save_storage(m,body,stamp,'fixture')
+    finally:m.close()
+
+
+@pytest.mark.parametrize('kind',['dns','ntp','sql_health'])
+def test_native_verified_adapter_saves_replays_and_goes_down(isolated_schema,tmp_path,monkeypatch,kind):
+    """DNS/NTP/SQL health use the normal save path and Channel state on PostgreSQL."""
+    from netconfig.manager import Manager
+    from netconfig import monitor, service_channels
+    params,schema=isolated_schema
+    monkeypatch.setattr('netconfig.postgres_core.build_core_database',lambda *a,**k:_db_in_schema(params,schema))
+    monkeypatch.setenv('NETCONFIG_NODE_ID','adapter-contract-fixture')
+    monkeypatch.setenv('NETCONFIG_SQL_HEALTH_BINDINGS','{"NC_HEALTH_TEST":"192.0.2.7"}')
+    if kind=='dns':
+        import test_parity04_dns_system_resolver as fx; name,up,down='dns-test',fx.result('match'),fx.result('mismatch')
+    elif kind=='ntp':
+        import test_parity04_ntp_adapter as fx; name,up,down='ntp-test',fx.result(20.),fx.result(500.)
+    else:
+        import test_parity04_sql_health_adapter as fx; name,up,down='sql-test',fx.result('normal'),fx.result('abnormal')
+    m=Manager(str(tmp_path/'home'))
+    try:
+        fx.setup(m); dev=m.inv.get(name)
+        parent=service_channels.PARENTS[kind]; target=up['target']
+        stamp=time.time()-10
+        up['observed_at']=stamp
+        monitor.persist_results(m,dev,[up])
+        assert up['sample_disposition']=='saved'
+        assert service_channels.current(m,name,parent,target)['state']=='up'
+        assert monitor.persist_results(m,dev,[copy.deepcopy(up)])==[]
+        raw=lambda: m.db.conn.execute('SELECT COUNT(*) AS n FROM monitor_results WHERE device=?',(name,)).fetchone()['n']
+        assert raw()==1
+        down['observed_at']=stamp+5
+        monitor.persist_results(m,dev,[down])
+        assert down['sample_disposition']=='saved' and raw()==2
+        assert service_channels.current(m,name,parent,target)['state']=='down'
+        assert m.db.latest_monitor_results(name,[(kind,target)])[(kind,target)]['status']==down['status']
+        # Credential/Vault/quota-bound adapters stay refused on PostgreSQL.
+        with pytest.raises(ValueError,match='local SQLite'):
+            monitor.persist_results(m,dev,[dict(kind='vcenter',target='vcenter/x',status='unknown',value=None,observed_at=stamp)])
+    finally:m.close()
+
+
+def test_native_scheduler_dispatches_and_saves_verified_adapter(isolated_schema,tmp_path,monkeypatch):
+    """A PostgreSQL scheduler round runs a DNS check and saves its result."""
+    from netconfig.manager import Manager
+    from netconfig import monitor_schedule, service_channels
+    import test_parity04_dns_system_resolver as fx
+    params,schema=isolated_schema
+    monkeypatch.setattr('netconfig.postgres_core.build_core_database',lambda *a,**k:_db_in_schema(params,schema))
+    monkeypatch.setenv('NETCONFIG_NODE_ID','adapter-scheduler-fixture')
+    m=Manager(str(tmp_path/'home'))
+    calls=[]
+    class Worker:
+        expired=False
+        def __init__(self,job):
+            self.job=job;self.finished=False;calls.append(job)
+        def done(self):
+            return self.finished
+        def result(self):
+            return [fx.result('match')]
+        def stop(self):
+            self.finished=True
+    try:
+        fx.setup(m)
+        assert m.scheduler_leader('monitor-poller')
+        schedule=monitor_schedule.MonitorSchedule(m,60,process_factory=Worker)
+        try:
+            schedule.bind_postgres_leadership()
+            schedule.tick()
+            assert [c['kind'] for c in calls]==['dns'], schedule.status
+            next(iter(schedule.active.values()))[1].finished=True
+            schedule.tick()
+            assert schedule.status['completed']==1, schedule.status
+        finally:schedule.close()
+        assert service_channels.current(m,'dns-test',fx.KIND,fx.TARGET)['state']=='up'
     finally:m.close()

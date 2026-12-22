@@ -125,9 +125,28 @@ def test_common_current_raw_identity_and_projection_rollback(tmp_path,monkeypatc
 
 def test_unsupported_pg_adapter_guard_remains():
     m=SimpleNamespace(db=SimpleNamespace(dialect='postgres'))
-    for kind in ('dns','ntp','sql_health','vcenter','hyperv','azure_health','cloud_read'):
+    # Not yet verified on native PostgreSQL: refused before any storage work.
+    for kind in ('vcenter','hyperv','azure_health','cloud_read'):
         with pytest.raises(ValueError,match='local SQLite'):
             persistence.persist(m,{},[{'kind':kind}])
+    # Verified on native PostgreSQL (tests/integration): pass the guard and
+    # reach storage, which this stand-in manager cannot provide.
+    for kind in ('dns','ntp','sql_health'):
+        with pytest.raises(AttributeError):
+            persistence.persist(m,{},[{'kind':kind}])
+
+
+def test_adapter_backend_rule():
+    from netconfig import service_channels as svc
+    pg=SimpleNamespace(db=SimpleNamespace(dialect='postgres'))
+    lite=SimpleNamespace(db=SimpleNamespace(dialect='sqlite'))
+    other=SimpleNamespace(db=SimpleNamespace(dialect='mysql'))
+    assert svc.POSTGRES_ADAPTER_KINDS <= svc.ADAPTER_KINDS
+    for kind in svc.ADAPTER_KINDS:
+        assert svc.adapter_backend_allowed(lite,kind)
+        assert svc.adapter_backend_allowed(pg,kind)==(kind in {'dns','ntp','sql_health'})
+        assert not svc.adapter_backend_allowed(other,kind)
+    assert svc.adapter_backend_allowed(pg,'port') and svc.adapter_backend_allowed(pg,'http')
 
 
 def test_migration_copies_shared_summary_and_non_id_highwater(tmp_path):

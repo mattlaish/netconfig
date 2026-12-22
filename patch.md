@@ -1,3 +1,20 @@
+## PATCH-20261222-02 — DNS, NTP and SQL health checks run and save on PostgreSQL
+
+- One shared rule (`service_channels.ADAPTER_KINDS`, `POSTGRES_ADAPTER_KINDS`,
+  `adapter_backend_allowed`) replaces seven copies of the adapter list at the
+  backend gates: persist(), Channel projection, Channel current state and the
+  scheduler's due-job and result filters.
+- DNS, NTP and SQL health (database-free workers, no Vault or cloud quota) are
+  allowed on PostgreSQL; vCenter, Hyper-V, Azure and Cloud reads remain
+  SQLite-only until each is verified the same way. Site-assigned devices
+  still refuse all adapter checks.
+- Native PostgreSQL 16 tests: each of the three saves through the normal
+  path, a replay writes nothing, a failing result turns the Channel down,
+  vCenter is still refused; one scheduler round on PostgreSQL dispatches the
+  DNS check and saves its result. All five fail on the previous code.
+- PostgreSQL tier 36 passed (2 need CI SSH/SNMP services). Unit suite 6,004
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
 ## PATCH-20261222-01 — Capability status refresh; first native PostgreSQL run and fix
 
 - PRODUCT_CAPABILITIES.json: 35 items planned -> partial, each with code and

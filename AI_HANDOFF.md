@@ -2,10 +2,11 @@
 
 See `patch.md` PATCH-20261222-01. Register now 19/125/14/2. The four native
 PG cases and the PG integration tier pass on a disposable PostgreSQL 16
-(one real transaction-abort defect fixed). Next per roadmap: Adapter
-persistence on PostgreSQL (monitor_persistence still refuses non-SQLite
-DNS/NTP/SQL/vCenter/Hyper-V/Azure/Cloud), then notification policy CAS,
-Cloud fair quota and cross-node authority, each verified on native PG.
+(one real transaction-abort defect fixed). PATCH-20261222-02:
+DNS/NTP/SQL health now run and save on PostgreSQL (native tests). Next per
+roadmap: vCenter, Hyper-V, Azure and Cloud reads on PostgreSQL (Vault guard
+and cloud quota/waiters are still SQLite-only), then notification policy
+CAS and cross-node authority, each verified on native PG.
 
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)
 

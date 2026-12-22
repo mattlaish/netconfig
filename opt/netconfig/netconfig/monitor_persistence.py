@@ -292,9 +292,9 @@ def persist(manager, dev, results):
         return []
     if not isinstance(results,list):
         raise ValueError("Invalid central monitor result batch.")
-    if getattr(manager.db,"dialect","sqlite") != "sqlite" and any(
-            isinstance(row,dict) and row.get("kind") in {"dns","ntp","sql_health","vcenter","hyperv","azure_health","cloud_read"} for row in results):
-        raise ValueError("DNS/NTP/SQL/vCenter/Hyper-V observations require the local SQLite controller.")
+    from .service_channels import adapter_backend_allowed
+    if any(isinstance(row,dict) and not adapter_backend_allowed(manager,row.get("kind")) for row in results):
+        raise ValueError("vCenter/Hyper-V/Azure/Cloud observations require the local SQLite controller.")
     return _persist_storage(manager, dev, results)
 
 
@@ -428,9 +428,9 @@ def _persist_storage(manager, dev, results):
             rows = [row for _, _, row in prepared]
             if getattr(conn, "dialect", "sqlite") == "postgres" and any(
                     row["kind"] in {"dns","ntp","sql_health","vcenter","hyperv","azure_health","cloud_read"} for row in rows):
-                # Internal native qualification of the complete storage path.
-                # Public persist() and normalize_results() still refuse these
-                # unqualified runtime paths; no provider or scheduler grant.
+                # Complete storage path inside this strict transaction. Public
+                # persist() and normalize_results() refuse adapters not yet
+                # verified on PostgreSQL (service_channels.POSTGRES_ADAPTER_KINDS).
                 events = monitor._normalize_results(manager, current, rows, source_key=source,
                                                     target_only=True, projector=service_channels._project_storage)
             else:

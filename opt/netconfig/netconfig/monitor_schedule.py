@@ -473,7 +473,8 @@ class MonitorSchedule:
             available = [job_for(dev,self.manager.ping.config(dev["name"]))] if self.manager.ping.active(dev["name"]) else []
         else:
             available = jobs_for(dev)
-        if job["kind"] in {"dns","ntp","sql_health","vcenter","hyperv","azure_health","cloud_read"} and getattr(self.manager.db,"dialect","sqlite") != "sqlite":
+        from .service_channels import adapter_backend_allowed
+        if not adapter_backend_allowed(self.manager, job["kind"]):
             return
         if dev["name"] in assigned_devices(self.manager) or job["key"] not in {j["key"] for j in available}:
             return
@@ -531,6 +532,7 @@ class MonitorSchedule:
         self.interval = max(1, int(self.manager.settings.get("monitor_poll_interval") or self.interval))
         workers, deadline = self._settings()
         from .site_collectors import assigned_devices
+        from .service_channels import adapter_backend_allowed
         remote=assigned_devices(self.manager)
         from .monitor_inheritance import effective_map
         policies = effective_map(self.manager) if legacy else {}
@@ -542,7 +544,7 @@ class MonitorSchedule:
                    for dev in devices.values()
                    if (dev["name"] not in policies or policies[dev["name"]]["seconds"]>0)
                    for job in (jobs_for(dev) if legacy else [])
-                   if job["kind"] not in {"dns","ntp","sql_health","vcenter","hyperv","azure_health","cloud_read"} or getattr(self.manager.db,"dialect","sqlite") == "sqlite"}
+                   if adapter_backend_allowed(self.manager, job["kind"])}
         # One explicit Azure resource per configured device, scheduled no faster than 60s.
         for job in current.values():
             if job["kind"] in {"azure_health","cloud_read"}:
