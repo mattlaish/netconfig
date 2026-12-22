@@ -1,3 +1,23 @@
+## PATCH-20261222-03 — vCenter, Hyper-V, Azure and Cloud read checks on PostgreSQL
+
+- All seven adapter kinds are now allowed on PostgreSQL
+  (`service_channels.POSTGRES_ADAPTER_KINDS = ADAPTER_KINDS`); backends other
+  than SQLite/PostgreSQL are still refused. Site-assigned devices still refuse
+  adapter checks.
+- Cloud/Azure reservation, durable manual-intent reconciliation, pending-intent
+  selection and the poller's queued-work check no longer require SQLite: the
+  quota and intent rows are shared database rows under the existing write
+  fence (PostgreSQL advisory lock).
+- Known boundary (cross-node authority, next roadmap item): credentials come
+  from the local Vault of the node holding scheduler leadership; an intent
+  bound to another node's credential revision is cancelled, never replayed.
+- Native PostgreSQL 16 tests: vCenter, Hyper-V (real snapshot reader) and
+  Azure save/replay/down; a queued manual cloud read survives a manager
+  restart, runs once, saves and clears the queue; an expired intent is
+  cancelled without a sample. New tests fail on the previous code.
+- PostgreSQL tier 41 passed (2 need CI SSH/SNMP services). Unit suite 6,004
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
 ## PATCH-20261222-02 — DNS, NTP and SQL health checks run and save on PostgreSQL
 
 - One shared rule (`service_channels.ADAPTER_KINDS`, `POSTGRES_ADAPTER_KINDS`,

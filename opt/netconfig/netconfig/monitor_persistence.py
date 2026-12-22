@@ -294,7 +294,7 @@ def persist(manager, dev, results):
         raise ValueError("Invalid central monitor result batch.")
     from .service_channels import adapter_backend_allowed
     if any(isinstance(row,dict) and not adapter_backend_allowed(manager,row.get("kind")) for row in results):
-        raise ValueError("vCenter/Hyper-V/Azure/Cloud observations require the local SQLite controller.")
+        raise ValueError("Adapter observations are not supported on this storage backend.")
     return _persist_storage(manager, dev, results)
 
 

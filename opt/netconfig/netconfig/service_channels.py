@@ -10,10 +10,11 @@ from . import monitor
 
 # Typed adapter checks that never fall back to a legacy scalar.
 ADAPTER_KINDS = frozenset({"dns","ntp","sql_health","vcenter","hyperv","azure_health","cloud_read"})
-# Adapters verified end to end on native PostgreSQL storage. Credential-,
-# Vault- or cloud-quota-bound adapters stay on the local SQLite controller
-# until they are verified the same way.
-POSTGRES_ADAPTER_KINDS = frozenset({"dns","ntp","sql_health"})
+# Adapters verified end to end on native PostgreSQL storage. Cloud quota and
+# queued manual intents are shared database rows; credentials come from the
+# local Vault of the node that holds scheduler leadership, so a queued intent
+# bound to another node's credential revision is cancelled, never replayed.
+POSTGRES_ADAPTER_KINDS = ADAPTER_KINDS
 
 
 def adapter_backend_allowed(manager, kind):

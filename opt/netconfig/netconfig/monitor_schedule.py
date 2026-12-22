@@ -570,7 +570,8 @@ class MonitorSchedule:
         current = {key:job for key,job in current.items() if key not in held}
         periodic=set(current)
         manual_keys=set()
-        if getattr(self.manager.db,"dialect","sqlite")=="sqlite":
+        # Durable cloud intents live in the shared database on both backends.
+        if adapter_backend_allowed(self.manager,"cloud_read") or adapter_backend_allowed(self.manager,"azure_health"):
             from .cloud_read_adapter import reconcile_waiters, waiter_identity
             manual_jobs={key:job for key,job in reconcile_waiters(self.manager,periodic,now=time.time()).items()
                          if job["device"] in devices and waiter_identity(job,devices[job["device"]])==job["manual_intent"]}
@@ -669,8 +670,7 @@ class MonitorSchedule:
         for key in current:
             self.due.setdefault(key, now)
         queued=set()
-        if getattr(self.manager.db,"dialect","sqlite")=="sqlite" and any(
-                job["kind"] in {"cloud_read","azure_health"} for job in current.values()):
+        if any(job["kind"] in {"cloud_read","azure_health"} for job in current.values()):
             from .cloud_read_adapter import pending_waiter_keys
             queued=pending_waiter_keys(self.manager.db.conn,current,devices,time.time())
         waiting = sorted((min(when,now), key) for key, when in self.due.items()
@@ -801,7 +801,7 @@ def poller(manager, interval, stop):
                 observe_site = (feature_enabled(manager,"site_collectors") and
                                 feature_enabled(manager,"availability_reports"))
                 # Explicit durable manual work may run with periodic checks off.
-                queued_work = (getattr(getattr(manager,"db",None),"dialect",None)=="sqlite"
+                queued_work = (getattr(getattr(manager,"db",None),"dialect",None) in {"sqlite","postgres"}
                                and manager.db.conn.execute("SELECT 1 FROM cloud_budget_waiters LIMIT 1").fetchone() is not None)
                 if (enabled or feature_enabled(manager,"icmp_checks") or observe_snmp or observe_site or queued_work or schedule.active) and manager.scheduler_leader("monitor-poller"):
                     schedule.bind_postgres_leadership()
