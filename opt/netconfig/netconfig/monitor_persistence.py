@@ -24,6 +24,10 @@ MAX_PROJECTION_GAPS = 65_536
 HISTORY_RESERVE_BYTES = 2 * 1024**3
 
 
+# Durable central SNMP evidence cycle storage backends. On PostgreSQL each
+# save runs in the shared write fence (advisory lock), nested as savepoints.
+CENTRAL_SNMP_BACKENDS = frozenset({"sqlite", "postgres"})
+
 # Portable on SQLite and PostgreSQL (no two-argument MIN/MAX).
 GAP_OVERFLOW_UPSERT=(
     "INSERT INTO monitor_projection_gap_overflow(id,first_ts,last_ts,scalar_skipped,channel_skipped) VALUES(1,?,?,?,?) "
@@ -630,7 +634,7 @@ def _prepare_snmp_raw(manager, dev, category, payload, *, observed_at, sample_to
     """Validate and canonicalize one existing local acquisition; no writes."""
     from .interface_channels import context
     now=time.time()
-    if (getattr(manager.db,"dialect",None)!="sqlite" or category not in {"system","interfaces","vendor","topology","network_tables","lldp","cdp"}
+    if (getattr(manager.db,"dialect",None) not in CENTRAL_SNMP_BACKENDS or category not in {"system","interfaces","vendor","topology","network_tables","lldp","cdp"}
             or not numeric(observed_at) or not now-HISTORY_SECONDS<=observed_at<=now
             or not isinstance(sample_token,str) or not sample_token or len(sample_token)>256
             or (category not in {"interfaces","lldp","cdp"} and not isinstance(payload,dict))
@@ -957,7 +961,7 @@ def persist_snmp_bundle(manager, dev, snapshots, *, begin_cycle=False):
     partial replay is refused (never fill an ambiguous previously saved set).
     This is not a durable acquisition spool or a Site snapshot authority.
     """
-    if (getattr(manager.db,"dialect",None)!="sqlite" or not isinstance(snapshots,list)
+    if (getattr(manager.db,"dialect",None) not in CENTRAL_SNMP_BACKENDS or not isinstance(snapshots,list)
             or not 1<=len(snapshots)<=7):
         raise ValueError("Invalid central SNMP bundle.")
     categories=set(); tokens=set()
@@ -1013,8 +1017,8 @@ def complete_snmp_cycle(manager, dev, sample_token, callback, *, credential_proo
     A crash or error retains the marker. An interrupted cycle requires fresh
     acquisition; there is no hidden replay of incomplete old raw data.
     """
-    if getattr(manager.db,"dialect",None)!="sqlite":
-        raise ValueError("Central SNMP cycle requires local SQLite.")
+    if getattr(manager.db,"dialect",None) not in CENTRAL_SNMP_BACKENDS:
+        raise ValueError("Central SNMP cycle requires SQLite or PostgreSQL storage.")
     if dev.get("snmp_ref") and (not credential_proof or tuple(field for field,_ in credential_proof)!=("snmp_ref",)):
         raise ValueError("Central cycle acquisition credential proof required.")
     token=hashlib.sha256(sample_token.encode()).hexdigest()
@@ -1055,8 +1059,8 @@ def persist_complete_snmp_cycle(manager, dev, snapshots, callback):
     reacquires data instead of trying to reconstruct lost sample contents.
     The old pending marker, if any, survives rollback until a fresh commit.
     """
-    if (getattr(manager.db,"dialect",None)!="sqlite" or not snapshots or snapshots[0][0]!="system"):
-        raise ValueError("Central SNMP full commit requires a System snapshot and local SQLite.")
+    if (getattr(manager.db,"dialect",None) not in CENTRAL_SNMP_BACKENDS or not snapshots or snapshots[0][0]!="system"):
+        raise ValueError("Central SNMP full commit requires a System snapshot and SQLite or PostgreSQL storage.")
     conn=manager.db.conn
     with conn.lock, ExitStack() as stack:
         if any(any(value is not None for _,value in proof) for _,_,_,_,proof in snapshots if proof is not None):
@@ -1075,7 +1079,7 @@ def persist_complete_snmp_cycle(manager, dev, snapshots, callback):
 
 def pending_snmp_cycle(manager, device):
     """Read-only presentation without token, credential, or inferred verdict."""
-    if getattr(manager.db,"dialect",None)!="sqlite":
+    if getattr(manager.db,"dialect",None) not in CENTRAL_SNMP_BACKENDS:
         return None
     from .site_snmp_controller import ownership
     if ownership(manager,device):
@@ -1092,7 +1096,7 @@ def central_network_current(manager, rows, category=None):
     observation time, nor use a central marker to override Site ownership.
     Pre-increment central rows with no watermark retain legacy behavior.
     """
-    if getattr(manager.db,"dialect",None)!="sqlite":
+    if getattr(manager.db,"dialect",None) not in CENTRAL_SNMP_BACKENDS:
         return list(rows)
     from .site_snmp_controller import ownership, marker
     scopes={}

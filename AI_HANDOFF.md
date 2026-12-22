@@ -22,8 +22,9 @@ PATCH-20261222-11: central Stop-check on PostgreSQL
 PostgreSQL (needs the SITE-04 fence). PATCH-20261222-13: Site/SNMP
 notification pauses and observed policy time on PostgreSQL (plus SAVEPOINT
 and two-argument MIN fixes). PATCH-20261222-14: manual Ping now on
-PostgreSQL. Still SQLite-only: central SNMP evidence cycle (large, staged
-plan needed), duty planning/drafts, Channel batch recovery, support
+PostgreSQL. SNMP evidence cycle: stage 1 (atomic full-cycle
+save on PostgreSQL) done in PATCH-20261222-15; stages 2-4 (pending markers,
+cross-node crash recovery, switch PG polling over) remain. Still SQLite-only: duty planning/drafts, Channel batch recovery, support
 lifecycle, grouped enrollment, Local IPAM; HA failover between real machines,
 devices, AlmaLinux and RPM not run.
 

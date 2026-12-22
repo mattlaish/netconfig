@@ -1,3 +1,23 @@
+## PATCH-20261222-15 — SNMP evidence cycle stage 1: atomic full-cycle save on PostgreSQL
+
+- `monitor_persistence.CENTRAL_SNMP_BACKENDS` = {sqlite, postgres} replaces six
+  SQLite-only gates: raw-sample preparation, bundle save, cycle completion,
+  full-cycle save, pending-cycle presentation and the central network
+  watermark filter. On PostgreSQL the outer save holds the shared write fence
+  (advisory lock) and inner saves nest as savepoints.
+- Not yet switched on: live SNMP polling on PostgreSQL still uses the older
+  non-durable path (`manager._snmp_poll_admitted` local branches) until
+  stage 4. Rows without the new watermarks keep legacy behaviour.
+- Native PostgreSQL 16 tests: full cycle commits and projects once, clears the
+  pending marker; exact replays are no-ops; a never-saved older cycle is
+  refused; a projection failure rolls the whole cycle back (no facts, receipts
+  or pending marker) and a fresh attempt commits; a cycle with interface data
+  (real poll order) saves counter state. All fail on the previous code.
+- Next stages: 2 pending markers / crash forces fresh poll; 3 crash recovery
+  on the cluster-wide device claim; 4 switch PostgreSQL polling over.
+- PostgreSQL tier 77 passed (2 need CI SSH/SNMP services). Unit suite 6,018
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
 ## PATCH-20261222-14 — Manual "Ping now" on PostgreSQL
 
 - `MonitorSchedule.save_manual(job, rows, claim_key)` saves a manual run under

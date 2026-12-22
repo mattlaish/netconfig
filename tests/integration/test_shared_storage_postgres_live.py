@@ -948,3 +948,78 @@ def test_native_observed_policy_time_from_leader_scheduler(isolated_schema,tmp_p
             assert policy.capture(m,jobs,set(jobs),s._policy_time_observation,now=base+30,monotonic=130)[2]=={}
         finally:s.close()
     finally:m.close()
+
+
+def _snmp_snapshots(m,dev,stamp):
+    from netconfig import monitor_persistence as mp
+    proof=mp.central_credential_proof(m,dev,('snmp_ref',))
+    return [mp.bound_snmp_snapshot(m,dev,'system',{'reachable':True,'sysname':'captured','sysdescr':'fixture','uptime':'1'},stamp,proof),
+            mp.bound_snmp_snapshot(m,dev,'topology',{'identity':{'sys_name':'captured'},'interfaces':None},stamp,proof)]
+
+
+def test_native_snmp_cycle_commit_replay_and_order(isolated_schema,tmp_path,monkeypatch):
+    """Stage 1: a full central SNMP cycle commits atomically on PostgreSQL."""
+    from netconfig import monitor_persistence as mp
+    from test_web_ux import _device
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'snmp-cycle-fixture')
+    try:
+        _device(m,'sw','192.0.2.1',snmp_version='v2c'); dev=m.inv.get('sw')
+        old=_snmp_snapshots(m,dev,time.time()-10); new=_snmp_snapshots(m,dev,time.time()-1)
+        projected=[]
+        mp.persist_complete_snmp_cycle(m,dev,old,lambda:projected.append('old'))
+        result=mp.persist_complete_snmp_cycle(m,dev,new,lambda:projected.append('new'))
+        assert projected==['old','new'] and all(r is not None for r in result)
+        assert m.inv.get_facts('sw')['last_polled']==new[0][2]
+        assert m.db.conn.execute("SELECT COUNT(*) AS n FROM topology_device_identity WHERE device='sw'").fetchone()['n']>=1
+        assert mp.pending_snmp_cycle(m,'sw') is None                       # cycle completed, marker cleared
+        # Exact replay is a no-op and never reprojects.
+        assert mp.persist_complete_snmp_cycle(m,dev,new,lambda:pytest.fail('duplicate projection'))==[None,None]
+        # A replay of the earlier committed cycle is also a no-op.
+        assert mp.persist_complete_snmp_cycle(m,dev,old,lambda:pytest.fail('stale projection'))==[None,None]
+        # A never-saved older cycle cannot overwrite newer evidence.
+        older=_snmp_snapshots(m,dev,time.time()-20)
+        with pytest.raises(ValueError,match='Older'):
+            mp.persist_complete_snmp_cycle(m,dev,older,lambda:pytest.fail('stale projection'))
+        assert m.inv.get_facts('sw')['last_polled']==new[0][2]
+    finally:m.close()
+
+
+def test_native_snmp_cycle_projection_failure_rolls_back(isolated_schema,tmp_path,monkeypatch):
+    from netconfig import monitor_persistence as mp
+    from test_web_ux import _device
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'snmp-rollback-fixture')
+    try:
+        _device(m,'sw','192.0.2.1',snmp_version='v2c'); dev=m.inv.get('sw')
+        first=_snmp_snapshots(m,dev,time.time()-10)
+        mp.persist_complete_snmp_cycle(m,dev,first,lambda:None)
+        count=lambda: m.db.conn.execute('SELECT COUNT(*) AS n FROM monitor_skipped_receipts').fetchone()['n']
+        before=(m.inv.get_facts('sw')['last_polled'],count())
+        second=_snmp_snapshots(m,dev,time.time()-1)
+        def fail():
+            raise RuntimeError('projection failure')
+        with pytest.raises(RuntimeError,match='projection failure'):
+            mp.persist_complete_snmp_cycle(m,dev,second,fail)
+        assert (m.inv.get_facts('sw')['last_polled'],count())==before   # nothing from the failed cycle
+        assert mp.pending_snmp_cycle(m,'sw') is None                       # no half-written marker
+        mp.persist_complete_snmp_cycle(m,dev,second,lambda:None)            # a fresh attempt commits
+        assert m.inv.get_facts('sw')['last_polled']==second[0][2]
+    finally:m.close()
+
+
+def test_native_snmp_cycle_with_interfaces(isolated_schema,tmp_path,monkeypatch):
+    from netconfig import monitor_persistence as mp
+    from test_web_ux import _device
+    from test_interface_channels import row
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'snmp-iface-fixture')
+    try:
+        _device(m,'sw','192.0.2.1',snmp_version='v2c'); dev=m.inv.get('sw')
+        stamp=time.time()-1
+        proof=mp.central_credential_proof(m,dev,('snmp_ref',))
+        system,topology=_snmp_snapshots(m,dev,stamp)
+        # Same order as the real poll: interfaces are saved before topology.
+        batch=[system,mp.bound_snmp_snapshot(m,dev,'interfaces',[row()],stamp,proof),topology]
+        result=mp.persist_complete_snmp_cycle(m,dev,batch,lambda:None)
+        assert all(r is not None for r in result), result
+        assert m.db.conn.execute("SELECT COUNT(*) AS n FROM interface_counter_state WHERE device='sw'").fetchone()['n']==1
+        assert mp.pending_snmp_cycle(m,'sw') is None
+    finally:m.close()
