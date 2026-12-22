@@ -1,5 +1,6 @@
 """Original Group 3 native contracts, only in the existing disposable PG tier."""
 import copy
+import json
 import multiprocessing as mp
 import os
 import time
@@ -170,12 +171,11 @@ def test_native_legacy_delivery_interrupted_after_admission(isolated_schema,tmp_
         from test_problem3_shared_authority import _policy_config
         raw,settings=_policy_config(monkeypatch)
         m.settings.update(settings)
-        body,stamp,*_=policy._review_storage(m,raw)
-        with pytest.raises(ValueError,match='requires SQLite'):
-            policy.save(m,body,stamp,'fixture')
-        assert policy._save_storage(m,body,stamp,'fixture')>0
+        body,stamp,*_=policy.review(m,raw)
+        assert policy.save(m,body,stamp,'fixture')>0
         with pytest.raises(ValueError,match='review changed'):
-            policy._save_storage(m,body,stamp,'fixture')
+            policy.save(m,body,stamp,'fixture')
+        assert policy.read(m.settings,m.db.conn)==policy.parse(m.settings,body)
     finally:m.close()
 
 
@@ -308,4 +308,94 @@ def test_native_cloud_expired_intent_is_cancelled(isolated_schema,tmp_path,monke
         assert cloud.reconcile_waiters(m,set(),now=row['expires_ts']+1)=={}
         assert m.db.conn.execute('SELECT COUNT(*) AS n FROM cloud_budget_waiters').fetchone()['n']==0
         assert m.db.conn.execute('SELECT COUNT(*) AS n FROM monitor_results').fetchone()['n']==0
+    finally:m.close()
+
+
+def _policy_save_race(params,schema,seed,body,settings,stamp,barrier,queue):
+    import os
+    from netconfig import notification_policy as policy
+    from netconfig.postgres_core import PostgresConn
+    from netconfig.db import Database
+    import psycopg
+    from psycopg.rows import dict_row
+    os.environ[policy.ENV]=seed; os.environ[policy.WEB_ENV]='1'
+    conn=psycopg.connect(**params,options=f'-c search_path={schema}',autocommit=True,row_factory=dict_row)
+    db=object.__new__(Database);db.conn=PostgresConn(conn)
+    try:
+        barrier.wait(timeout=10)
+        try:
+            queue.put(('saved',policy.save(SimpleNamespace(db=db,settings=settings),body,stamp,'racer')))
+        except ValueError as exc:
+            queue.put(('refused',str(exc)))
+    finally:conn.close()
+
+
+def test_native_policy_two_processes_same_review_one_save(isolated_schema,monkeypatch):
+    """Compare-and-save across two PostgreSQL connections: exactly one revision."""
+    from netconfig import notification_policy as policy
+    from test_problem3_shared_authority import _policy_config
+    params,schema=isolated_schema
+    raw,settings=_policy_config(monkeypatch)
+    db=_db_in_schema(params,schema)
+    try:
+        body,stamp,*_=policy.review(SimpleNamespace(db=db,settings=settings),raw)
+    finally:db.close()
+    ctx=mp.get_context('spawn'); barrier=ctx.Barrier(2); queue=ctx.Queue()
+    procs=[ctx.Process(target=_policy_save_race,args=(params,schema,raw,body,settings,stamp,barrier,queue)) for _ in range(2)]
+    for p in procs:
+        p.start()
+    results=[queue.get(timeout=30) for _ in procs]
+    for p in procs:
+        p.join(timeout=30)
+    assert sorted(r[0] for r in results)==['refused','saved'], results
+    assert 'review changed' in next(r[1] for r in results if r[0]=='refused')
+    db=_db_in_schema(params,schema)
+    try:
+        assert db.conn.execute('SELECT COUNT(*) AS n FROM notification_policy_revisions').fetchone()['n']==1
+    finally:db.close()
+
+
+def test_native_policy_revisions_pruned_past_window(isolated_schema,monkeypatch):
+    """PostgreSQL no longer stops at 128 revisions; old unpinned ones are pruned."""
+    from netconfig import notification_policy as policy
+    from test_problem3_shared_authority import _policy_config
+    params,schema=isolated_schema
+    raw,settings=_policy_config(monkeypatch)
+    db=_db_in_schema(params,schema)
+    try:
+        m=SimpleNamespace(db=db,settings=settings)
+        base=json.loads(raw)
+        for i in range(policy.REVISION_WINDOW+3):
+            body,stamp,*_=policy.review(m,json.dumps(dict(base,repeat_seconds=60+i)))
+            policy.save(m,body,stamp,'fixture')
+        n=db.conn.execute('SELECT COUNT(*) AS n FROM notification_policy_revisions').fetchone()['n']
+        assert n<=policy.REVISION_WINDOW, n
+        assert db.conn.execute("SELECT COUNT(*) AS n FROM audit WHERE action='notification_policy_prune'").fetchone()['n']>=1
+        assert policy.read(settings,db.conn)['repeat_seconds']==60+policy.REVISION_WINDOW+2
+    finally:db.close()
+
+
+def test_native_policy_routed_delivery_still_held(isolated_schema,tmp_path,monkeypatch):
+    """Boundary: a saved policy on PostgreSQL does not yet route alert email.
+
+    Policy-routed delivery (on-call routes, reminders, escalation, receipts)
+    remains SQLite-only; the PostgreSQL worker holds the email and sends nothing.
+    """
+    from netconfig.manager import Manager
+    from netconfig import notification_policy as policy
+    import test_parity05_notification_policy as fx
+    import test_parity04_azure_health as az
+    params,schema=isolated_schema
+    monkeypatch.setattr('netconfig.postgres_core.build_core_database',lambda *a,**k:_db_in_schema(params,schema))
+    monkeypatch.setenv('NETCONFIG_NODE_ID','policy-delivery-fixture')
+    m=Manager(str(tmp_path/'home'))
+    try:
+        az.setup(m,monkeypatch); data=fx.config(m,monkeypatch)
+        assert policy.queue_due(m.alert_lifecycle,policy.read(m.settings,m.db.conn),time.time())==[]
+        t=time.time()-300
+        az.record(m,t=t-10); az.record(m,'Unavailable',t)
+        assert m.db.active_operational_alert_for_correlation(az.KEY)
+        calls=fx.transport(monkeypatch)
+        rows=m.alert_lifecycle.process_notifications(now=t+1)
+        assert calls==[] and all(r['state']!='SENT' for r in rows)
     finally:m.close()

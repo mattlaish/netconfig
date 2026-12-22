@@ -5,8 +5,11 @@ PG cases and the PG integration tier pass on a disposable PostgreSQL 16
 (one real transaction-abort defect fixed). PATCH-20261222-02/03:
 all seven adapter checks (DNS/NTP/SQL/vCenter/Hyper-V/Azure/Cloud) run and
 save on PostgreSQL, cloud quota and queued manual intents included (native
-tests). Next per roadmap: notification policy CAS on PostgreSQL, then
-cross-node authority (per-node Vault credentials vs. shared intents).
+tests). PATCH-20261222-04: notification
+policy compare-and-save, cleanup and read work on PostgreSQL. Next:
+policy-routed alert delivery on PostgreSQL (worker still holds email under
+a policy) and cross-node authority (per-node Vault credentials vs. shared
+intents), each verified on native PG.
 
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)
 

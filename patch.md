@@ -1,3 +1,23 @@
+## PATCH-20261222-04 — Notification policy compare-and-save on PostgreSQL
+
+- Web notification policy read/review/save now work on PostgreSQL (other
+  backends still refused). The save stays a reviewed compare-and-save inside
+  the shared write fence (PostgreSQL advisory lock).
+- Revision cleanup now runs on PostgreSQL too (it previously stopped saving
+  after 128 revisions). The retention check's SQLite json_* query is replaced
+  by a paged, backend-neutral Python check; invalid JSON, duplicate keys,
+  non-finite or non-integer attempts count as "no reference" and can only
+  block cleanup, never allow it. Existing SQLite retention tests unchanged.
+- Boundary kept: policy-routed alert delivery (on-call routes, reminders,
+  escalation, receipts) and follow-up queuing remain SQLite-only; the
+  PostgreSQL delivery worker still holds alert email under a policy.
+- Native PostgreSQL 16 tests: save then same-review refusal and read-back;
+  two processes saving the same review -> exactly one revision (3/3 runs);
+  131 saves -> pruned to <=128 with a prune audit; policy-routed delivery on
+  PostgreSQL sends nothing. New tests fail on the previous code.
+- PostgreSQL tier 44 passed (2 need CI SSH/SNMP services). Unit suite 6,004
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
 ## PATCH-20261222-03 — vCenter, Hyper-V, Azure and Cloud read checks on PostgreSQL
 
 - All seven adapter kinds are now allowed on PostgreSQL
