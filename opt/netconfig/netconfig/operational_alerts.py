@@ -518,8 +518,6 @@ class OperationalAlertLifecycle:
         invalid=False
         try:
             configured=policy.read(self.manager.settings,self.db.conn)
-            if configured is not None and getattr(self.db.conn,"dialect","sqlite")!="sqlite":
-                invalid=True
         except (ValueError,TypeError,RecursionError,OverflowError):
             invalid=True
         if configured is not None and not invalid:
@@ -561,8 +559,6 @@ class OperationalAlertLifecycle:
                 try:
                     raw_authority,authority_revision=policy._authority(self.manager.settings,self.db.conn)
                     configured=policy.parse(self.manager.settings,raw_authority) if raw_authority is not None else None
-                    if configured is not None and getattr(self.db.conn,"dialect","sqlite")!="sqlite":
-                        invalid=True
                 except (ValueError,TypeError,RecursionError,OverflowError):
                     invalid=True
             effective_policy=configured
@@ -642,6 +638,12 @@ class OperationalAlertLifecycle:
                     delivery_settings=dict(self.manager.settings,smtp_to=",".join(recipients))
             tracked=bool(receipts.records(self.db.conn,row["id"]))
             receipt_enabled=bool(effective_policy and effective_policy.get("recipient_receipts") and row["kind"] in policy.ALERT_KINDS)
+            if receipt_enabled and getattr(self.db.conn,"dialect","sqlite")=="postgres":
+                # Per-recipient receipts are SQLite-only; never fall back to a whole-batch send.
+                held=self.db.defer_notification(row["id"],now,now+60,"Recipient receipts require the local SQLite controller; delivery deferred")
+                if held:
+                    out.append(held)
+                continue
             if tracked or receipt_enabled:
                 # The fixed route can never fall back to legacy whole-batch retry.
                 if not receipt_enabled or route_label is None:
@@ -679,7 +681,11 @@ class OperationalAlertLifecycle:
                 # before network I/O; a lost commit or SMTP receipt is not replayed.
                 try:
                     subject,body=self._delivery_message(row,now=now)
-                    admitted,terminal=receipts.claim_legacy(self,row,now,alert_before=alert)
+                    route=None
+                    if row["kind"] in policy.ALERT_KINDS and configured is not None:
+                        route={"raw":raw_authority,"revision":authority_revision,"settings":delivery_settings,
+                               "effective":effective_policy,"label":route_label}
+                    admitted,terminal=receipts.claim_legacy(self,row,now,alert_before=alert,route=route)
                 except (ValueError,TypeError,RecursionError,OverflowError):
                     held=self.db.defer_notification(row['id'],now,now+60,'Legacy notification authority unavailable')
                     if held:

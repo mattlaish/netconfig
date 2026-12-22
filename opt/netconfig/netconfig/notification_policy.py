@@ -731,9 +731,7 @@ def followup_current(lifecycle,row,alert,now,policy):
 def queue_due(lifecycle,policy,now):
     """One follow-up per alert/tick, at most 32 candidates; no missed-day replay."""
     conn=lifecycle.db.conn
-    # Policy-routed delivery (and so follow-up queuing) stays SQLite-only;
-    # on PostgreSQL the delivery worker holds alert email under a policy.
-    if getattr(conn,"dialect","sqlite")!="sqlite" or not policy:
+    if getattr(conn,"dialect","sqlite") not in {"sqlite","postgres"} or not policy:
         return []
     if not policy["scoped"] and not policy["max_repeats"] and not policy["escalation_seconds"] and not policy.get("https_escalation_seconds"):
         return []

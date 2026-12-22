@@ -1,3 +1,24 @@
+## PATCH-20261222-05 — Policy-routed alert email on PostgreSQL
+
+- On PostgreSQL a configured notification policy is no longer treated as
+  invalid: on-call/holiday/rotation routing, down and recovery delays,
+  reminders and escalations apply (follow-up queuing re-enabled).
+- Delivery keeps the PostgreSQL one-shot admission (committed before SMTP,
+  never automatically resent). `claim_legacy` now takes the routing context:
+  inside its transaction it re-reads the policy and refuses unless the exact
+  revision used for routing is still current, then writes the route-intent
+  audit (attempt 1, revision pin) in the same transaction. This also keeps
+  revision cleanup unblocked for PostgreSQL alert history.
+- Still SQLite-only (held on PostgreSQL, never a whole-batch fallback):
+  per-recipient receipts, the independent HTTPS channel, email action links.
+  PostgreSQL alert email is still one attempt (no SMTP retry/backoff).
+- Native PostgreSQL 16 tests: on-call email, 60 s reminder, 120 s escalation,
+  acknowledgement stops email, one route intent per sent row and no
+  retention block; a policy change after routing prevents the send (shown
+  to fail without the revision check).
+- PostgreSQL tier 45 passed (2 need CI SSH/SNMP services). Unit suite 6,004
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
 ## PATCH-20261222-04 — Notification policy compare-and-save on PostgreSQL
 
 - Web notification policy read/review/save now work on PostgreSQL (other

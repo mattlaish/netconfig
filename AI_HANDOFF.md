@@ -6,10 +6,11 @@ PG cases and the PG integration tier pass on a disposable PostgreSQL 16
 all seven adapter checks (DNS/NTP/SQL/vCenter/Hyper-V/Azure/Cloud) run and
 save on PostgreSQL, cloud quota and queued manual intents included (native
 tests). PATCH-20261222-04: notification
-policy compare-and-save, cleanup and read work on PostgreSQL. Next:
-policy-routed alert delivery on PostgreSQL (worker still holds email under
-a policy) and cross-node authority (per-node Vault credentials vs. shared
-intents), each verified on native PG.
+policy compare-and-save, cleanup and read work on PostgreSQL. PATCH-20261222-05: policy-routed
+alert email works on PostgreSQL (one-shot admission, exact revision, route
+intent). Still SQLite-only: recipient receipts, independent HTTPS, email
+actions, SMTP retry. Next: cross-node authority (per-node Vault credentials
+vs. shared intents), verified on native PG.
 
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)
 

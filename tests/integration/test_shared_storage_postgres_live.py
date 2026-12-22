@@ -375,27 +375,75 @@ def test_native_policy_revisions_pruned_past_window(isolated_schema,monkeypatch)
     finally:db.close()
 
 
-def test_native_policy_routed_delivery_still_held(isolated_schema,tmp_path,monkeypatch):
-    """Boundary: a saved policy on PostgreSQL does not yet route alert email.
-
-    Policy-routed delivery (on-call routes, reminders, escalation, receipts)
-    remains SQLite-only; the PostgreSQL worker holds the email and sends nothing.
-    """
+def test_native_policy_routed_reminder_escalation_and_ack(isolated_schema,tmp_path,monkeypatch):
+    """On-call email, reminder, escalation and acknowledgement on PostgreSQL."""
     from netconfig.manager import Manager
-    from netconfig import notification_policy as policy
     import test_parity05_notification_policy as fx
     import test_parity04_azure_health as az
     params,schema=isolated_schema
     monkeypatch.setattr('netconfig.postgres_core.build_core_database',lambda *a,**k:_db_in_schema(params,schema))
-    monkeypatch.setenv('NETCONFIG_NODE_ID','policy-delivery-fixture')
+    monkeypatch.setenv('NETCONFIG_NODE_ID','policy-followup-fixture')
+    m=Manager(str(tmp_path/'home'))
+    try:
+        az.setup(m,monkeypatch); fx.config(m,monkeypatch)
+        t=time.time()-300
+        az.record(m,t=t-10); az.record(m,'Unavailable',t)
+        alert=m.db.active_operational_alert_for_correlation(az.KEY)
+        assert alert
+        calls=fx.transport(monkeypatch)
+        # The PostgreSQL send path stamps completion with the wall clock; drive
+        # it from the same simulated clock as the delivery ticks.
+        from netconfig import operational_alerts as oa
+        clock=[0.0]
+        monkeypatch.setattr(oa,'time',SimpleNamespace(time=lambda: clock[0]))
+        def tick(offset):
+            clock[0]=t+offset
+            return m.alert_lifecycle.process_notifications(now=t+offset)
+        rows=tick(1)
+        assert rows[0]['state']=='SENT' and calls[0][0]==fx.A, rows
+        assert not tick(60)
+        rows=tick(61)
+        assert rows[0]['kind']=='ALERT_REMINDER' and rows[0]['state']=='SENT', rows
+        assert not tick(61)
+        rows=tick(121)
+        assert rows[0]['kind']=='ALERT_ESCALATION' and rows[0]['state']=='SENT', rows
+        assert [x[0] for x in calls]==[fx.A,fx.A,fx.E]
+        m.alert_lifecycle.acknowledge(alert['id'],'admin',now=t+122)
+        assert not tick(240)
+        assert len(calls)==3
+        # Every sent attempt has its route intent, so revision cleanup is not blocked.
+        intents=m.db.conn.execute("SELECT target,detail FROM audit WHERE action='notification_legacy_route_intent' ORDER BY id").fetchall()
+        sent=m.db.conn.execute("SELECT id FROM notification_deliveries WHERE state='SENT' ORDER BY id").fetchall()
+        assert [i['target'] for i in intents]==[str(r['id']) for r in sent]
+        assert all(json.loads(i['detail'])['attempt']==1 for i in intents)
+        from netconfig import notification_policy as policy
+        assert policy._retention_references(m.db.conn)==set()
+    finally:m.close()
+
+
+def test_native_policy_change_before_admission_is_not_sent(isolated_schema,tmp_path,monkeypatch):
+    """A route chosen under an older policy revision is re-evaluated, not sent."""
+    from netconfig.manager import Manager
+    from netconfig import notification_receipts as receipts
+    import test_parity05_notification_policy as fx
+    import test_parity04_azure_health as az
+    params,schema=isolated_schema
+    monkeypatch.setattr('netconfig.postgres_core.build_core_database',lambda *a,**k:_db_in_schema(params,schema))
+    monkeypatch.setenv('NETCONFIG_NODE_ID','policy-race-fixture')
     m=Manager(str(tmp_path/'home'))
     try:
         az.setup(m,monkeypatch); data=fx.config(m,monkeypatch)
-        assert policy.queue_due(m.alert_lifecycle,policy.read(m.settings,m.db.conn),time.time())==[]
         t=time.time()-300
         az.record(m,t=t-10); az.record(m,'Unavailable',t)
-        assert m.db.active_operational_alert_for_correlation(az.KEY)
         calls=fx.transport(monkeypatch)
-        rows=m.alert_lifecycle.process_notifications(now=t+1)
-        assert calls==[] and all(r['state']!='SENT' for r in rows)
+        original=receipts.claim_legacy
+        def changed(lifecycle,row,now,**kw):
+            # Another administrator's OS seed change lands after routing.
+            monkeypatch.setenv(fx.np.ENV,json.dumps(dict(data,fallback=[fx.E])))
+            return original(lifecycle,row,now,**kw)
+        monkeypatch.setattr(receipts,'claim_legacy',changed)
+        m.alert_lifecycle.process_notifications(now=t+1)
+        assert calls==[]
+        assert m.db.conn.execute("SELECT COUNT(*) AS n FROM audit WHERE action='notification_legacy_route_intent'").fetchone()['n']==0
+        assert m.db.conn.execute("SELECT state,attempts FROM notification_deliveries WHERE kind='ALERT_OPEN'").fetchone()['attempts']==0
     finally:m.close()

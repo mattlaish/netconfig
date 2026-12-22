@@ -1,6 +1,9 @@
 """Opt-in fixed SMTP route, durable claim and per-recipient submission outcome.
 
-SQLite only. Never repeat an uncertain in-flight send after a crash. A known
+Per-recipient receipts are SQLite only. PostgreSQL uses the one-shot legacy
+admission (claim_legacy), policy-routed under an exact policy revision with
+its route intent written in the admission transaction. Never repeat an
+uncertain in-flight send after a crash. A known
 4xx RCPT rejection is retryable; accepted recipients never re-enter the envelope.
 No SMTP operation occurs in a DB transaction. Not final mailbox delivery.
 """
@@ -23,7 +26,7 @@ LEGACY_UNKNOWN = 'Legacy SMTP submission outcome unknown; no automatic replay'
 LEGACY_ADMITTED = 'Legacy SMTP attempt admitted; submission outcome unknown until receipt'
 
 
-def claim_legacy(lifecycle, row, now, *, alert_before=None):
+def claim_legacy(lifecycle, row, now, *, alert_before=None, route=None):
     """Root DB-only admission; returns (admitted, terminal/deferred row).
 
     Cooperating callers share the existing transaction fence. This is not a
@@ -48,9 +51,14 @@ def claim_legacy(lifecycle, row, now, *, alert_before=None):
         if live['kind'] in policy.ALERT_KINDS:
             from .notification_https import INDEPENDENT_ENV
             import os
-            raw,_=policy._authority(lifecycle.manager.settings,conn)
-            if raw is not None or INDEPENDENT_ENV in os.environ:
+            raw,revision=policy._authority(lifecycle.manager.settings,conn)
+            if INDEPENDENT_ENV in os.environ:
                 return None,db.defer_notification(live['id'],now,now+60,'Notification policy unavailable on legacy transport')
+            if raw is not None and (route is None or route['raw']!=raw or route['revision']!=revision):
+                # The route was chosen under another policy revision; re-evaluate.
+                return None,None
+            if raw is None and route is not None and route.get('raw') is not None:
+                return None,None
             alert=db.get_operational_alert(live['alert_id']) if live['alert_id'] else None
             if not alert or alert!=alert_before:
                 return None,None
@@ -78,6 +86,11 @@ def claim_legacy(lifecycle, row, now, *, alert_before=None):
                              (now,now,LEGACY_ADMITTED,live['id'],now))
         if changed.rowcount!=1:
             return None,None
+        if live['kind'] in policy.ALERT_KINDS and route is not None:
+            # Same transaction as the admission: route intent and revision pin.
+            from . import notification_reconciliation as reconciliation
+            reconciliation.legacy_intent(lifecycle.manager,live,1,route['settings'],route['raw'],
+                                         route['revision'],route['effective'],route['label'])
         return dict(conn.execute('SELECT * FROM notification_deliveries WHERE id=?',(live['id'],)).fetchone()),None
 
 
