@@ -1066,8 +1066,8 @@ def system_state(manager, device):
     owner = ownership(manager, device)
     facts = manager.inv.get_facts(device)
     if not owner:
-        from .stop_checks import presentation, SNMP_BUNDLE_KEY, local
-        if local(manager) and presentation(manager,device,facts["last_polled"] if facts else 0,key=SNMP_BUNDLE_KEY):
+        from .stop_checks import presentation, SNMP_BUNDLE_KEY, central
+        if central(manager) and presentation(manager,device,facts["last_polled"] if facts else 0,key=SNMP_BUNDLE_KEY):
             return "unknown"
         if facts and marker(manager, device, "system") and observation_source(manager, {"name":device}, "system", facts["last_polled"]) is None:
             return "unknown"

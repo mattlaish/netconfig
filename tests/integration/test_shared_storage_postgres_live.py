@@ -727,3 +727,78 @@ def test_native_email_action_pause_exact_sensor(isolated_schema,tmp_path,monkeyp
         assert row['sensor_key']==alert['correlation_key'][7:] and row['end_ts']-row['start_ts']==300
         assert m.alert_lifecycle.get(alert['id'])['state']=='OPEN'
     finally:m.close()
+
+
+def _pg_stop_case(isolated_schema,tmp_path,monkeypatch):
+    from netconfig.manager import Manager
+    import test_parity04_availability_cadence as fx
+    params,schema=isolated_schema
+    monkeypatch.setattr('netconfig.postgres_core.build_core_database',lambda *a,**k:_db_in_schema(params,schema))
+    monkeypatch.setenv('NETCONFIG_NODE_ID','stop-fixture')
+    m=Manager(str(tmp_path/'home'))
+    try:
+        fx.setup(m)
+    except BaseException:
+        m.close(); raise
+    return m,fx
+
+
+def test_native_scheduler_skips_held_device(isolated_schema,tmp_path,monkeypatch):
+    from netconfig import stop_checks as stop, monitor_schedule
+    from test_web_ux import _device
+    m,fx=_pg_stop_case(isolated_schema,tmp_path,monkeypatch)
+    launched=[]
+    class Worker:
+        expired=False
+        def __init__(self,job):
+            self.job=job;self.finished=False;launched.append(job)
+        def done(self):
+            return self.finished
+        def result(self):
+            return []
+        def stop(self):
+            self.finished=True
+    try:
+        _device(m,'b','192.0.2.9',device_type='system',monitor_ports='tcp/25')
+        fx.check(m,time.time()-1)
+        batch=stop.pause(m,stop.preview(m,'a'),5,'change','admin')
+        assert m.scheduler_leader('monitor-poller')
+        s=monitor_schedule.MonitorSchedule(m,60,process_factory=Worker)
+        try:
+            s.bind_postgres_leadership(); s.tick()
+            assert {j['device'] for j in launched}=={'b'}, launched
+            stop.resume(m,'a',batch,'admin')
+            for p in [x[1] for x in s.active.values()]:
+                p.finished=True
+            s.tick(); s.tick()
+            assert 'a' in {j['device'] for j in launched}
+        finally:s.close()
+    finally:m.close()
+
+
+def test_native_snmp_poll_respects_hold(isolated_schema,tmp_path,monkeypatch):
+    from netconfig import stop_checks as stop
+    m,fx=_pg_stop_case(isolated_schema,tmp_path,monkeypatch)
+    try:
+        m.inv.upsert(name='a',snmp_version='v2c')
+        m.db.conn.execute("UPDATE devices SET created=?,updated=? WHERE name='a'",(time.time()-3600,time.time()-3600))
+        batch=stop.pause(m,stop.preview(m,'a'),5,'change','admin')
+        monkeypatch.setattr(m,'_snmp_poll_admitted',lambda *a,**k:pytest.fail('held device was polled'))
+        result=m.snmp_poll('a')
+        assert result.get('skipped')=='monitor-admission', result
+        stop.resume(m,'a',batch,'admin')
+    finally:m.close()
+
+
+def test_native_scoped_sensor_hold(isolated_schema,tmp_path,monkeypatch):
+    from netconfig import stop_checks as stop, service_channels as svc
+    m,fx=_pg_stop_case(isolated_schema,tmp_path,monkeypatch)
+    try:
+        item=fx.check(m,time.time()-1)
+        approved=stop.scoped_preview(m,'sensor',item['id'])
+        batch=stop.scoped_pause(m,approved,5,'change','admin')
+        assert svc.current(m,'a','service.port_state','tcp/25')['state']=='paused'
+        assert stop.blocked_keys(m,'a',[j['key'] for j in approved['jobs']])=={j['key'] for j in approved['jobs']}
+        stop.scoped_resume(m,'sensor',item['id'],batch,'admin')
+        assert svc.current(m,'a','service.port_state','tcp/25')['state']=='unknown'
+    finally:m.close()

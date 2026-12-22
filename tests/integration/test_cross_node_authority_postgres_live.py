@@ -204,3 +204,36 @@ def test_foreign_result_wait_is_bounded(isolated_schema, tmp_path, monkeypatch):
         for node in (b, a):
             if node is not None:
                 node.close()
+
+
+def test_stop_check_drain_is_cluster_wide(isolated_schema, tmp_path, monkeypatch):
+    """A check running on node A blocks a Stop-check from node B; a hold blocks A."""
+    from netconfig import stop_checks as stop
+    from netconfig.monitor_schedule import claim_check, release_check
+    import test_parity04_availability_cadence as fx
+    params, schema = isolated_schema
+    a = _node(tmp_path, monkeypatch, params, schema, 'node-a')
+    b = None
+    try:
+        fx.setup(a); fx.check(a, time.time() - 1)
+        b = _node(tmp_path, monkeypatch, params, schema, 'node-b')
+        b.settings.update(dict(a.settings))
+        approved = stop.preview(b, 'a')
+        assert len(approved['jobs']) == 2
+        assert claim_check(a, 'a', '*')                    # a check in flight on node A
+        try:
+            with pytest.raises(ValueError, match='drained'):
+                stop.pause(b, approved, 5, 'change', 'admin')
+            assert not stop.history(b, 'a')
+        finally:
+            release_check(a, 'a', '*')
+        batch = stop.pause(b, approved, 5, 'change', 'admin')
+        assert stop.active(a, 'a', key='*')                # node A sees the hold
+        assert not claim_check(a, 'a', '*')                # and cannot start a check
+        stop.resume(b, 'a', batch, 'admin')
+        assert claim_check(a, 'a', '*')
+        release_check(a, 'a', '*')
+    finally:
+        for node in (b, a):
+            if node is not None:
+                node.close()

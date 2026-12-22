@@ -1,3 +1,27 @@
+## PATCH-20261222-11 — Central Stop-check on PostgreSQL with a cluster-wide drain
+
+- `stop_checks.central()` (SQLite or PostgreSQL) replaces `local()` inside
+  central Stop-check: preview, device and scoped holds, resume, history,
+  continuity markers, recovery boundary, presentation and scheduler
+  filtering. `local()` (SQLite-only) is unchanged for Site Stop-check, Site
+  policy history and observed policy time.
+- Drain on PostgreSQL: `pause`/`scoped_pause` take each device's cluster-wide
+  monitor claim (`acquire_monitor_device`, held by every running central
+  check on any node) while writing the hold; if it cannot be taken the hold
+  is refused as not drained. A check admitted later re-reads holds after
+  taking the claim, so it sees the hold.
+- SNMP polling and neighbour discovery on PostgreSQL now go through the same
+  admission (`claim_check`) instead of the old unadmitted path, so a held
+  device is not polled; SNMP status presentation honours holds.
+- Native PostgreSQL 16 tests: a check running on node A refuses node B's
+  hold, then B's hold blocks A, resume re-admits; scheduler skips the held
+  device; SNMP poll of a held device is refused; scoped sensor hold pauses
+  and resumes the Channel. All fail on the previous code.
+- PostgreSQL tier 67 passed (2 need CI SSH/SNMP services). Unit suite 6,017
+  passed: 4 sandbox-only failures plus one parallel-shard lock contention
+  (test_actual_http_and_restored_pairing_refused, passes 3/3 alone).
+  Release metadata regenerated.
+
 ## PATCH-20261222-10 — HTTPS channel and email action links on PostgreSQL
 
 - `notification_https.enabled_here` accepts SQLite and PostgreSQL, which turns

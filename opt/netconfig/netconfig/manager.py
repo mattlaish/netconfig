@@ -497,11 +497,11 @@ class Manager:
 
     def discover_neighbors(self, device_name):
         """Existing read-only discovery under the central SNMP admission claim."""
-        from .stop_checks import local, SNMP_BUNDLE_KEY
+        from .stop_checks import central, SNMP_BUNDLE_KEY
         from .site_snmp_controller import ownership
         if ownership(self,device_name):
             return self.topology(device_name)
-        if not local(self):
+        if not central(self):
             return self._discover_neighbors_legacy(device_name)
         from .monitor_schedule import claim_check, release_check
         if not claim_check(self,device_name,SNMP_BUNDLE_KEY):
@@ -1308,10 +1308,10 @@ class Manager:
 
     def snmp_poll(self, device_name, interfaces=True, vendor_force=False, *, refresh_aggregate=True):
         # Both scheduled and explicit monitoring polls use the same admission
-        # claim; a reviewed Stop-check cannot activate during this bundle.
-        # Retain the previous nonlocal execution path (not qualified for holds).
-        from .stop_checks import local, SNMP_BUNDLE_KEY
-        if not local(self):
+        # claim on SQLite and PostgreSQL; a reviewed Stop-check cannot activate
+        # during this bundle, and a held device is not polled.
+        from .stop_checks import central, SNMP_BUNDLE_KEY
+        if not central(self):
             return self._snmp_poll_admitted(device_name, interfaces, vendor_force,
                                             refresh_aggregate=refresh_aggregate)
         from .monitor_schedule import claim_check, release_check
