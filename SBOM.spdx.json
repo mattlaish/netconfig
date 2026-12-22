@@ -7,7 +7,7 @@
     ]
   },
   "dataLicense": "CC0-1.0",
-  "documentNamespace": "https://netconfig.local/spdx/2.0.0-67.16/fd1551e0807f16dc5df41f2d8d423e2c8356b900",
+  "documentNamespace": "https://netconfig.local/spdx/2.0.0-67.16/59649eab59ca8122c78f708aa8045f00b58afda2",
   "files": [
     {
       "SPDXID": "SPDXRef-File-618cd5b83d62060ba3d027e3",
@@ -94,11 +94,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "e9199dc2b41a2d64843e3ce3e2499fe159f5fab3"
+          "checksumValue": "bd7f3363c144baf7212bd2c7958f7320cb77fee0"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "7822b821c509f8cb78d6fc1418a572779c5161431ba0e3bf23becc2cc0c636d9"
+          "checksumValue": "9bee60cfd05f32c76fa366350e2869c1ee29852d06b119dfd11b0730181fe133"
         }
       ],
       "copyrightText": "NOASSERTION",
@@ -7134,11 +7134,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "a1ee8697ce98d534cb3779875f2cf94f0f8d2ad9"
+          "checksumValue": "2b6c6a4f5685eb19b01af14ca65d2e9781fe7b8c"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "b2feeeae886c3d805b3bce6de34d6a1649117863eff110205672180dc9380c9e"
+          "checksumValue": "0eaea4f6eae0c43654c3a31ab15883f019be64aa498e73d1d98614ca37f6b8d7"
         }
       ],
       "copyrightText": "NOASSERTION",
@@ -9735,6 +9735,22 @@
       ],
       "copyrightText": "NOASSERTION",
       "fileName": "./tests/integration/fake_device_shell.py",
+      "licenseConcluded": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-e766726a7600b504a5ec28c8",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "dff52e70b39e6d8c031a9ef202249140c6b1ebcd"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "c3d9243dfb95e309555f67b5cf9912ec68766f47a69bb2fed6759b2ce4d4e6ae"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "./tests/integration/test_cross_node_authority_postgres_live.py",
       "licenseConcluded": "NOASSERTION"
     },
     {
@@ -15004,7 +15020,7 @@
       "licenseDeclared": "LicenseRef-Proprietary",
       "name": "netconfig",
       "packageVerificationCode": {
-        "packageVerificationCodeValue": "fd1551e0807f16dc5df41f2d8d423e2c8356b900"
+        "packageVerificationCodeValue": "59649eab59ca8122c78f708aa8045f00b58afda2"
       },
       "versionInfo": "2.0.0-67.16"
     }
@@ -18052,6 +18068,11 @@
     },
     {
       "relatedSpdxElement": "SPDXRef-File-9155015d70e9ea44f55f2c4d",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Package-NetConfig"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-File-e766726a7600b504a5ec28c8",
       "relationshipType": "CONTAINS",
       "spdxElementId": "SPDXRef-Package-NetConfig"
     },

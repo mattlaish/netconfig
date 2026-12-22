@@ -1,3 +1,26 @@
+## PATCH-20261222-06 — Cross-node work authority verified on native PostgreSQL
+
+- Verification only; no product code changed. New
+  tests/integration/test_cross_node_authority_postgres_live.py runs two
+  managers (separate home, Vault and DB session) on one PostgreSQL schema:
+  1. The published primary (`optional_ha_owner`) owns the notification sender;
+     the other node cannot lead it; a second live session with the primary's
+     node id is refused; the primary sends the alert email exactly once.
+  2. Scheduler failover: after the leader's database session is terminated
+     the other node takes leadership; the old leader's in-flight result is
+     refused (no row written); the new leader re-runs and saves the check.
+  3. A manual cloud intent queued under node A's Vault is cancelled on node B
+     (different credential revision, same material) and never dispatched.
+- Finding, not changed (owner decision): results are stamped with the writing
+  node id and other nodes treat them as not current. With no primary
+  published yet (fresh install before a settings save), any node can lead;
+  after leadership moves, alert email queued under the old node's results is
+  SUPPRESSED (terminal) by the new node rather than deferred until it
+  re-observes. Proposed follow-up: defer instead of suppress when the only
+  reason is another node's source, or publish the primary at startup.
+- PostgreSQL tier 48 passed (2 need CI SSH/SNMP services). 5/5 repeated runs
+  of the cross-node tests passed. Release metadata regenerated.
+
 ## PATCH-20261222-05 — Policy-routed alert email on PostgreSQL
 
 - On PostgreSQL a configured notification policy is no longer treated as

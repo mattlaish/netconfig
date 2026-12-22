@@ -9,8 +9,11 @@ tests). PATCH-20261222-04: notification
 policy compare-and-save, cleanup and read work on PostgreSQL. PATCH-20261222-05: policy-routed
 alert email works on PostgreSQL (one-shot admission, exact revision, route
 intent). Still SQLite-only: recipient receipts, independent HTTPS, email
-actions, SMTP retry. Next: cross-node authority (per-node Vault credentials
-vs. shared intents), verified on native PG.
+actions, SMTP retry. PATCH-20261222-06: cross-node
+authority verified natively (primary-only sender, duplicate node session
+refused, scheduler failover fencing, cross-Vault intent cancelled). Open
+finding: queued alert email suppressed after leadership moves when no primary
+is published (proposed: defer, or publish primary at startup).
 
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)
 
