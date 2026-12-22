@@ -198,7 +198,7 @@ def test_real_postgres_backup_restore_drill(tmp_path):
             revision = check.execute(
                 "SELECT value FROM storage_meta WHERE key='schema_revision'"
             ).fetchone()
-            assert revision and revision[0] == "ph3-1"
+            assert revision and revision[0] == PostgresDatabase.schema_revision
         finally:
             check.close()
     finally:

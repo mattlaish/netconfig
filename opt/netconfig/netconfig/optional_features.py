@@ -25,7 +25,12 @@ def enabled(manager, feature):
         manager._optional_policy_lookup_failed=entry[2]
         return entry[1]
     try:
-        row=manager.db.conn.execute("SELECT enabled FROM optional_feature_controls WHERE feature=?",(feature,)).fetchone()
+        from .storage_transactions import table_present
+        conn=manager.db.conn
+        # On PostgreSQL a failed statement aborts the caller's open
+        # transaction, so check for the table instead of letting the read fail.
+        row=(conn.execute("SELECT enabled FROM optional_feature_controls WHERE feature=?",(feature,)).fetchone()
+             if table_present(conn,"optional_feature_controls") else None)
         state=bool(row and row["enabled"])
         failed=False
         if row:

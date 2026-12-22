@@ -1,3 +1,23 @@
+## PATCH-20261222-01 — Capability status refresh; first native PostgreSQL run and fix
+
+- PRODUCT_CAPABILITIES.json: 35 items planned -> partial, each with code and
+  test evidence (D-series work); none promoted to source_present. Now 19
+  source_present / 125 partial / 14 planned / 2 review_required. Summary notes
+  and the optional-switch list (9 switches) updated; Markdown regenerated and
+  `tools/product_capabilities.py --check` passes. The dated D-series notes that
+  sat above the generated table moved verbatim to PRODUCT_CAPABILITIES_HISTORY.md.
+- Roadmap next step executed: native PostgreSQL 16.15 (disposable local
+  server) + psycopg 3.3.10. The four Group 3 native cases ran for the first
+  time; one real defect found: `optional_features.enabled()` queried
+  optional_feature_controls before the table existed; on PostgreSQL the caught
+  error aborted the caller's transaction, so monitor persistence failed. Fixed
+  by checking table presence first; unit test added (fails without the fix).
+- Integration tier (tests/integration, all PG switches on): 32 passed, 2 not
+  runnable here (need the CI OpenSSH shell on :2222 and snmpd on :1161).
+  Backup/restore drill test now compares with the current schema revision.
+- Full unit suite: 6,003 passed, 4 sandbox-only failures. HA, real devices,
+  AlmaLinux and RPM remain NOT_RUN; status otherwise unchanged.
+
 ## PATCH-20261218-02 — Clear D09 housekeeping test failures before merge
 
 - Stale tests updated to current behaviour (no product change): SQL health
