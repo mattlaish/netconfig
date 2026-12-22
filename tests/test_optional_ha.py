@@ -170,3 +170,11 @@ def test_postgres_switch_lookup_before_table_exists_keeps_transaction_usable():
     assert optional_features.enabled(manager, "ipam") is False
     assert manager._optional_policy_lookup_failed is False
     assert not any("FROM optional_feature_controls" in sql for sql in issued)
+
+
+def test_foreign_source_wait_never_applies_on_sqlite():
+    # SQLite is single-node: an unconfirmed result is still suppressed as before.
+    from netconfig.operational_alerts import OperationalAlertLifecycle
+    lifecycle = object.__new__(OperationalAlertLifecycle)
+    lifecycle.db = SimpleNamespace(conn=SimpleNamespace(dialect="sqlite"))
+    assert lifecycle._awaiting_own_observation("sensor:x|dev|r", "dev", {"created_ts": 0}, 1.0) is False

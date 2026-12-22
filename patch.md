@@ -1,3 +1,20 @@
+## PATCH-20261222-07 — Queued alert email waits for the new leader's observation
+
+- Fixes the PATCH-20261222-06 finding. On PostgreSQL, when the only reason a
+  queued alert email fails the "result current" check is that the latest
+  central result was saved by another node (leadership moved, no primary
+  published), delivery now defers 60 s instead of suppressing permanently.
+  Once this node observes the device itself the email is sent.
+- Bounded: only for an enabled, non-Site device whose check is still
+  configured, never for ping or Site results, and only within
+  `FOREIGN_SOURCE_WAIT_SECONDS` (3600 s) of queuing; afterwards it is
+  suppressed as before. SQLite (single node) is unchanged.
+- Native PostgreSQL 16 tests: node B defers node A's queued email, then sends
+  after its own observation; the wait expires to SUPPRESSED after the bound.
+  Both fail on the previous code. Unit test: never applies on SQLite.
+- PostgreSQL tier 50 passed (2 need CI SSH/SNMP services). Unit suite 6,005
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
 ## PATCH-20261222-06 — Cross-node work authority verified on native PostgreSQL
 
 - Verification only; no product code changed. New

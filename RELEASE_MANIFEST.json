@@ -42,7 +42,7 @@
     "artifact": "SBOM.spdx.json",
     "files_analyzed": 937,
     "format": "SPDX-2.3",
-    "package_verification_code": "59649eab59ca8122c78f708aa8045f00b58afda2"
+    "package_verification_code": "d9653ae14f06135b97aeeea6e4c2ea9cd320608f"
   },
   "schema_revision": "mc11-topology-change-planning-1",
   "source_update": {

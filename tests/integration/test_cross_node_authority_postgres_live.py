@@ -147,3 +147,57 @@ def test_cloud_intent_not_replayed_with_another_nodes_vault(isolated_schema, tmp
         assert b.db.conn.execute('SELECT COUNT(*) AS n FROM monitor_results').fetchone()['n'] == 0
     finally:
         b.close()
+
+
+def test_queued_email_waits_for_new_leaders_observation(isolated_schema, tmp_path, monkeypatch):
+    """No primary published: after leadership moves, the queued alert email waits
+    for the new node's own observation instead of being dropped; then it is sent."""
+    import test_parity05_notification_policy as fx
+    import test_parity04_azure_health as az
+    params, schema = isolated_schema
+    a = _node(tmp_path, monkeypatch, params, schema, 'node-a')
+    b = None
+    try:
+        az.setup(a, monkeypatch); fx.config(a, monkeypatch)
+        t = time.time() - 300
+        az.record(a, t=t - 10); az.record(a, 'Unavailable', t)
+        b = _node(tmp_path, monkeypatch, params, schema, 'node-b')
+        b.settings.update(dict(a.settings))
+        calls = fx.transport(monkeypatch)
+        b.alert_lifecycle.process_notifications(now=t + 1)
+        row = dict(b.db.conn.execute("SELECT state,attempts,last_error FROM notification_deliveries WHERE kind='ALERT_OPEN'").fetchone())
+        assert calls == [] and row['state'] != 'SUPPRESSED' and row['attempts'] == 0, row
+        assert 'own observation' in row['last_error']
+        # Node B observes the device itself; the waiting email is now sent.
+        az.record(b, 'Unavailable', t + 30)
+        b.alert_lifecycle.process_notifications(now=t + 62)
+        row = dict(b.db.conn.execute("SELECT state,attempts FROM notification_deliveries WHERE kind='ALERT_OPEN'").fetchone())
+        assert len(calls) == 1 and calls[0][0] == fx.A and row == {'state': 'SENT', 'attempts': 1}, (calls, row)
+    finally:
+        for node in (b, a):
+            if node is not None:
+                node.close()
+
+
+def test_foreign_result_wait_is_bounded(isolated_schema, tmp_path, monkeypatch):
+    import test_parity05_notification_policy as fx
+    import test_parity04_azure_health as az
+    params, schema = isolated_schema
+    a = _node(tmp_path, monkeypatch, params, schema, 'node-a')
+    b = None
+    try:
+        az.setup(a, monkeypatch); fx.config(a, monkeypatch)
+        t = time.time() - 300
+        az.record(a, t=t - 10); az.record(a, 'Unavailable', t)
+        b = _node(tmp_path, monkeypatch, params, schema, 'node-b')
+        b.settings.update(dict(a.settings))
+        calls = fx.transport(monkeypatch)
+        late = t + b.alert_lifecycle.FOREIGN_SOURCE_WAIT_SECONDS + 600
+        b.db.conn.execute("UPDATE notification_deliveries SET next_attempt_ts=? WHERE kind='ALERT_OPEN'", (t,))
+        b.alert_lifecycle.process_notifications(now=late)
+        row = dict(b.db.conn.execute("SELECT state FROM notification_deliveries WHERE kind='ALERT_OPEN'").fetchone())
+        assert calls == [] and row['state'] == 'SUPPRESSED', row
+    finally:
+        for node in (b, a):
+            if node is not None:
+                node.close()

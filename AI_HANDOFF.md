@@ -11,9 +11,11 @@ alert email works on PostgreSQL (one-shot admission, exact revision, route
 intent). Still SQLite-only: recipient receipts, independent HTTPS, email
 actions, SMTP retry. PATCH-20261222-06: cross-node
 authority verified natively (primary-only sender, duplicate node session
-refused, scheduler failover fencing, cross-Vault intent cancelled). Open
-finding: queued alert email suppressed after leadership moves when no primary
-is published (proposed: defer, or publish primary at startup).
+refused, scheduler failover fencing, cross-Vault intent cancelled). Finding
+fixed in PATCH-20261222-07 (bounded deferral until the new leader observes).
+Remaining PostgreSQL gaps: recipient receipts, independent HTTPS, email
+actions and SMTP retry are SQLite-only; HA failover between real machines,
+devices, AlmaLinux and RPM not run.
 
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)
 
