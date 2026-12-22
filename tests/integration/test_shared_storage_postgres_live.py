@@ -802,3 +802,49 @@ def test_native_scoped_sensor_hold(isolated_schema,tmp_path,monkeypatch):
         stop.scoped_resume(m,'sensor',item['id'],batch,'admin')
         assert svc.current(m,'a','service.port_state','tcp/25')['state']=='unknown'
     finally:m.close()
+
+
+def test_native_site_stop_check_lease_receipt_resume(isolated_schema,tmp_path,monkeypatch):
+    """Paired Site hold on PostgreSQL: no work dispatched, challenge receipt, resume."""
+    from netconfig.manager import Manager
+    from netconfig import optional_features, site_stop_checks as stop
+    from netconfig.site_collectors import Sites, assigned_devices
+    from test_web_ux import _device
+    params,schema=isolated_schema
+    monkeypatch.setattr('netconfig.postgres_core.build_core_database',lambda *a,**k:_db_in_schema(params,schema))
+    monkeypatch.setenv('NETCONFIG_NODE_ID','site-stop-fixture')
+    monkeypatch.setenv('NETCONFIG_SITE04_DB_FENCE','1')   # PostgreSQL Site guard, as deployed
+    m=Manager(str(tmp_path/'home'))
+    try:
+        m.settings['optional_site_collectors']=True
+        optional_features.publish(m,m.settings)
+        _device(m,'remote','127.0.0.1',device_type='system',monitor_ports='tcp/25')
+        site=Sites(m)
+        cfg={**site.configure('branch','Branch',['remote'],'tester'),'instance':'a'*32,'controller':'http://127.0.0.1'}
+        assignment=lambda: site.assignment(cfg['site'],cfg['token'],cfg['instance'])
+        ack=lambda receipt: site.ingest(cfg['site'],cfg['token'],cfg['instance'],
+                                        {'generation':cfg['generation'],'samples':[],'stop_check_ack':receipt})
+        assert len(assignment()['jobs'])==1
+        _,digest=site.stop_preview('branch',5,'maintenance')
+        hold=site.stop_pause('branch',5,'maintenance',digest,'tester')
+        assert stop.history(m,'branch')[0]['state']=='WAITING_CONFIRMATION'
+        assert assigned_devices(m)=={'remote'}
+        first=assignment()
+        assert first['jobs']==[] and first['stop_check']['id']==hold
+        with pytest.raises(ValueError,match='Stale or unissued'):
+            ack(dict(first['stop_check'],challenge='a'*64))
+        assert ack(first['stop_check'])['stop_check_ack']==first['stop_check']
+        assert stop.history(m,'branch')[0]['state']=='DRAIN_REPORTED'
+        gate=stop.current_gate(m,'remote',time.time()-1)
+        assert gate['state']=='paused', gate
+        second=assignment()
+        assert second['stop_check']!=first['stop_check']
+        with pytest.raises(ValueError,match='Stale or unissued'):
+            ack(first['stop_check'])
+        site.stop_resume('branch',hold,'tester')
+        assert stop.history(m,'branch')[0]['state']=='RESUMED'
+        assert len(assignment()['jobs'])==1
+        assert stop.current_gate(m,'remote',time.time()-1)['state']=='unknown'   # needs a fresh post-hold sample
+        with pytest.raises(ValueError,match='Stale or unissued'):
+            ack(second['stop_check'])
+    finally:m.close()

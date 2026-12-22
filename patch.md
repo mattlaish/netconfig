@@ -1,3 +1,22 @@
+## PATCH-20261222-12 — Site Stop-check on PostgreSQL
+
+- `site_stop_checks` uses `stop_checks.central()` (SQLite or PostgreSQL) for
+  preview, hold, resume, challenge issue, receipt, history, sample continuity
+  and the current-state gate; the Sites web page offers the controls on both.
+  The pairing check is the same `pair_current` the collector's own
+  authentication already uses, so no new cross-node assumption is added.
+- PostgreSQL fix in the module: three `COUNT(*)` reads used `fetchone()[0]`,
+  which fails with PostgreSQL's named rows; they now read a named column.
+- On PostgreSQL the Site roster checkpoint (required for a hold) is only
+  written once the existing SITE-04 database fence is installed
+  (`NETCONFIG_SITE04_DB_FENCE=1`), as for other Site PostgreSQL features.
+- Native PostgreSQL 16 test: review, hold, no work dispatched, wrong challenge
+  refused, receipt reports drain (gate Paused), rotating challenge, resume
+  re-admits work, post-hold gate Unknown until a fresh sample, old receipts
+  refused. Fails on the previous code. One unit test now patches `central`.
+- PostgreSQL tier 68 passed (2 need CI SSH/SNMP services). Unit suite 6,018
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
 ## PATCH-20261222-11 — Central Stop-check on PostgreSQL with a cluster-wide drain
 
 - `stop_checks.central()` (SQLite or PostgreSQL) replaces `local()` inside

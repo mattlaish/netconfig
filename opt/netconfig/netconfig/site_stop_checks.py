@@ -1,7 +1,7 @@
 """Prospective, paired Site read-only check admission hold.
 
-Local SQLite only. Existing Collector authentication and R8 guards remain the
-authority. A receipt is a point observation of tracked workers, never a
+SQLite or PostgreSQL. Existing Collector authentication (including its
+pairing check) and R8 guards remain the authority. A receipt is a point observation of tracked workers, never a
 physical stop attestation, a new credential or SLA exclusion.
 """
 import hashlib
@@ -14,7 +14,7 @@ import time
 from .restore_fence import pair_current
 from .site_snmp_controller import write_transaction
 from .topology_snapshot import snapshot
-from .stop_checks import local
+from .stop_checks import central
 from .notification_pauses import DURATIONS
 
 MAX_HISTORY=4096
@@ -50,8 +50,8 @@ def _active(conn,state,now):
 
 
 def _preview(manager,site,minutes,reason):
-    if not local(manager):
-        raise ValueError('Remote Site Stop-check requires the local SQLite controller.')
+    if not central(manager):
+        raise ValueError('Remote Site Stop-check requires SQLite or PostgreSQL storage.')
     if (type(minutes) is not int or minutes not in DURATIONS or not isinstance(reason,str)
             or not reason.strip() or len(reason)>500 or '\\x00' in reason):
         raise ValueError('Choose a quick duration and nonempty reason (max 500 characters).')
@@ -88,7 +88,7 @@ def pause(manager,site,minutes,reason,review,actor):
         obj,digest=_preview(manager,site,minutes,reason)
         if not secrets.compare_digest(digest,review):
             raise ValueError('Reviewed Site scope changed; preview again.')
-        if conn.execute('SELECT COUNT(*) FROM site_stop_holds WHERE site=?',(site,)).fetchone()[0]>=MAX_HISTORY:
+        if conn.execute('SELECT COUNT(*) AS n FROM site_stop_holds WHERE site=?',(site,)).fetchone()['n']>=MAX_HISTORY:
             raise ValueError('Site hold history budget reached; preserve existing evidence.')
         now=_clock();ident=secrets.token_hex(16)
         conn.execute('INSERT INTO site_stop_holds(id,site,generation,instance,start_ts,end_ts,reason,actor,review_digest) '
@@ -98,8 +98,8 @@ def pause(manager,site,minutes,reason,review,actor):
 
 
 def resume(manager,site,ident,actor):
-    if not local(manager):
-        raise ValueError('Remote Site Stop-check requires the local SQLite controller.')
+    if not central(manager):
+        raise ValueError('Remote Site Stop-check requires SQLite or PostgreSQL storage.')
     conn=manager.db.conn
     with write_transaction(conn):
         now=_clock();state=_state(manager,site)
@@ -112,7 +112,7 @@ def resume(manager,site,ident,actor):
 
 def issue(manager,conn,state):
     """Inside existing authenticated assignment transaction; no jobs admitted."""
-    if not local(manager):
+    if not central(manager):
         return None
     now=_clock()
     hold=_active(conn,state,now)
@@ -130,7 +130,7 @@ def issue(manager,conn,state):
 
 def acknowledge(manager,state,receipt):
     """Authenticate in Sites.ingest first. Never accept a result-bearing ACK."""
-    if (not local(manager) or not isinstance(receipt,dict) or set(receipt)!={'id','challenge'}
+    if (not central(manager) or not isinstance(receipt,dict) or set(receipt)!={'id','challenge'}
             or not isinstance(receipt['id'],str) or not re.fullmatch(r'[a-f0-9]{32}',receipt['id'])
             or not isinstance(receipt['challenge'],str) or not re.fullmatch(r'[a-f0-9]{64}',receipt['challenge'])):
         raise ValueError('Invalid paired Site stop receipt.')
@@ -144,7 +144,7 @@ def acknowledge(manager,state,receipt):
                 or hold['issued_at'] is None or not hold['start_ts']<=hold['issued_at']<=now<hold['issued_at']+LEASE):
             raise ValueError('Stale or unissued Site stop receipt.')
         if hold['ack_challenge']!=receipt['challenge']:
-            if conn.execute('SELECT COUNT(*) FROM site_stop_receipts WHERE hold_id=?',(hold['id'],)).fetchone()[0]>=4096:
+            if conn.execute('SELECT COUNT(*) AS n FROM site_stop_receipts WHERE hold_id=?',(hold['id'],)).fetchone()['n']>=4096:
                 raise ValueError('Site stop receipt budget reached; work remains withheld.')
             conn.execute('INSERT INTO site_stop_receipts(hold_id,challenge,issued_at,observed_at) VALUES(?,?,?,?)',
                          (hold['id'],receipt['challenge'],hold['issued_at'],now))
@@ -157,7 +157,7 @@ def acknowledge(manager,state,receipt):
 
 
 def history(manager,site):
-    if not local(manager):
+    if not central(manager):
         return []
     conn=manager.db.conn;now=_clock()
     state=_state(manager,site)
@@ -176,7 +176,7 @@ def history(manager,site):
             status='DRAIN_REPORTED'
         else:
             status='WAITING_CONFIRMATION'
-        count=conn.execute('SELECT COUNT(*) FROM site_stop_receipts WHERE hold_id=?',(row['id'],)).fetchone()[0]
+        count=conn.execute('SELECT COUNT(*) AS n FROM site_stop_receipts WHERE hold_id=?',(row['id'],)).fetchone()['n']
         result.append({k:v for k,v in row.items() if k not in ('challenge','ack_challenge')}|{'state':status,'receipt_count':count})
     return result
 
@@ -186,7 +186,7 @@ def sample_continuity(manager,site,source,observed_at):
     The raw observation is still retained by the existing ingest path.
     Return (held, marker); never alter a historic sample or its site scope.
     """
-    if not local(manager):
+    if not central(manager):
         return False,''
     conn=manager.db.conn
     state=_state(manager,site)
@@ -210,7 +210,7 @@ def current_gate(manager, device, observed_at, now=None):
     must still validate their own adapter's source, membership and freshness.
     No history, alert, lease or SLA denominator is mutated.
     """
-    if not local(manager):
+    if not central(manager):
         return None
     from .site_snmp_controller import table_present
     conn = manager.db.conn

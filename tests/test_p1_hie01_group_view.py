@@ -133,7 +133,7 @@ def test_existing_site_page_admin_and_feature_boundary(monkeypatch):
     calls = []
     site = {'site': 's', 'label': 'Site S', 'devices': ['a'], 'status': 'Off', 'dropped': 0, 'enabled': False}
     monkeypatch.setattr(site_collectors, 'Sites', lambda manager: SimpleNamespace(all=lambda: calls.append('roster') or [site]))
-    monkeypatch.setattr(site_stop_checks, 'local', lambda manager: False)
+    monkeypatch.setattr(site_stop_checks, 'central', lambda manager: False)
 
     class Page(web_optional.WebOptionalMixin):
         manager = SimpleNamespace(settings={'workspace_alerts': 'off', 'optional_site_collectors': True},

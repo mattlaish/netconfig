@@ -350,7 +350,7 @@ class WebOptionalMixin:
                    '<button class=ghost name=action value=release>Return checks to this server</button></form></td></tr>')
         from . import site_stop_checks as site_stop
         stop_controls=''
-        if site_stop.local(self.manager):
+        if site_stop.central(self.manager):
             stop_controls='<div class=panel><h2>Site Stop-check (paired collectors)</h2><p>Withhold all new read-only check work for the reviewed pairing. The collector reports whether its tracked workers drained; this is not physical stop proof or SLA exclusion. Existing lease work may continue until the collector contacts this server. Existing Site disable/return operations remain separate.</p>'
             for site in sites:
                 holds=site_stop.history(self.manager,site['site'])

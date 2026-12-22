@@ -18,9 +18,9 @@ PATCH-20261222-08: safe SMTP retry on PostgreSQL
 PostgreSQL. PATCH-20261222-10: HTTPS channel, email actions
 and adapter notification pauses on PostgreSQL; literal-% driver bug fixed.
 PATCH-20261222-11: central Stop-check on PostgreSQL
-(cluster-wide drain; SNMP polling admitted). Remaining PostgreSQL gaps:
-Site Stop-check, Site/SNMP/vendor notification-pause bindings, observed
-policy time; HA failover between real machines,
+(cluster-wide drain; SNMP polling admitted). PATCH-20261222-12: Site Stop-check on
+PostgreSQL (needs the SITE-04 fence). Remaining PostgreSQL gaps:
+Site/SNMP/vendor notification-pause bindings, observed policy time; HA failover between real machines,
 devices, AlmaLinux and RPM not run.
 
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)
