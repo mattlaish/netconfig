@@ -31,8 +31,9 @@ SNMP save path was removed in PATCH-20261223-02. PATCH-20261223-03: all local
 admin tools (Local IPAM, duty planning and its policy-draft review, Channel
 batches, support lifecycle, policy drafts, resource associations, grouped
 enrollment) run on PostgreSQL with a catalog contract and migrate from SQLite.
-Still SQLite-only: the saved monitor-check catalog (`monitor_checks`; migration
-refuses it). HA failover between real machines, devices, AlmaLinux and RPM not
+PATCH-20261223-04: the saved monitor-check catalog (`monitor_checks`) runs on
+PostgreSQL and migrates with its stable IDs. Still SQLite-only: saved Site SLA
+contracts (`site_sla_contracts._ready`). HA failover between real machines, devices, AlmaLinux and RPM not
 run.
 
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)

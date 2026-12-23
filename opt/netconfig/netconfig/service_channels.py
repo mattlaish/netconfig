@@ -189,7 +189,7 @@ def current(manager, device, sensor_type, resource, now=None):
     remote = device in assigned_devices(manager)
     if kind in ADAPTER_KINDS and (remote or not adapter_backend_allowed(manager, kind)):
         return {"state":"unknown","item":item,"observed_at":item["observed_at"],
-                "reason":"Azure adapter requires the local SQLite controller" if kind=="azure_health" else "Hyper-V adapter requires the local SQLite controller" if kind=="hyperv" else "vCenter adapter requires the local SQLite controller" if kind=="vcenter" else "DNS/NTP/SQL adapter requires the local SQLite controller"}
+                "reason":"Azure adapter runs only on the central controller" if kind=="azure_health" else "Hyper-V adapter runs only on the central controller" if kind=="hyperv" else "vCenter adapter runs only on the central controller" if kind=="vcenter" else "DNS/NTP/SQL adapter runs only on the central controller"}
     if kind == "cloud_read":
         from .cloud_read_adapter import context as cloud_context
         if item["context_key"]!=cloud_context(manager,dev,resource):

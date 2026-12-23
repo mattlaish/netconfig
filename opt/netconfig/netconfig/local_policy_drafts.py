@@ -1,4 +1,4 @@
-"""SQLite-only, non-executable proposal journal; never a configuration source."""
+"""Non-executable proposal journal (SQLite or PostgreSQL); never a configuration source."""
 from datetime import datetime, timezone
 import hashlib
 import json

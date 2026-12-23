@@ -236,10 +236,9 @@ def test_all_journals_migrate_from_sqlite_and_keep_working(isolated_schema, tmp_
         keys = _populate(source)
         expected = _views(source, keys)
         path = source.db.path
-        # The saved monitor-check catalog is a separate SQLite-only subsystem the
-        # migration still refuses; clear it so the journal copy itself is tested.
-        source.db.conn.execute('DELETE FROM monitor_checks')
-        source.db.conn.commit()
+        catalog = sorted(tuple(r) for r in source.db.conn.execute(
+            'SELECT id,device,kind,target,expected_json,host_digest,revision FROM monitor_checks').fetchall())
+        assert catalog  # Channel batches always come with saved checks
     finally:
         source.close()
     target = _db_in_schema(params, schema)
@@ -250,6 +249,10 @@ def test_all_journals_migrate_from_sqlite_and_keep_working(isolated_schema, tmp_
                          'duty_local_revisions': 1, 'ipam_local_subnets': 1, 'ipam_local_records': 2,
                          'local_channel_policy_batches': 1}.items():
             assert result['tables'][table] == n, (table, result['tables'].get(table))
+        assert result['tables']['monitor_checks'] == len(catalog)
+        moved = sorted(tuple(r.values()) for r in target.conn.execute(
+            'SELECT id,device,kind,target,expected_json,host_digest,revision FROM monitor_checks').fetchall())
+        assert moved == catalog  # stable configuration IDs preserved
     finally:
         target.close()
     m = _pg_manager(isolated_schema, tmp_path, monkeypatch)
@@ -305,3 +308,95 @@ def test_ipam_concurrent_capacity_serializes(isolated_schema):
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         results = list(pool.map(add, ['198.51.100.0/24', '198.51.100.0/25']))
     assert sorted(r == 'refused' for r in results) == [False, True]
+
+
+# ---- saved monitor-check catalog (Problem 6) ----
+
+def _rows(db, device):
+    return {(r['kind'], r['target']): (r['id'], r['revision']) for r in db.conn.execute(
+        'SELECT id,kind,target,revision FROM monitor_checks WHERE device=?', (device,)).fetchall()}
+
+
+def test_monitor_catalog_follows_inventory_on_postgres(isolated_schema):
+    from netconfig import monitor_checks
+    from netconfig.inventory import Inventory
+    params, schema = isolated_schema
+    db = _db_in_schema(params, schema)
+    try:
+        inv = Inventory(db.conn)
+        inv.upsert(name='srv', host='192.0.2.30', device_type='system', monitor_ports='tcp/22,tcp/443')
+        first = _rows(db, 'srv')
+        assert set(first) == {('port', 'tcp/22'), ('port', 'tcp/443')}
+        inv.upsert(name='srv', host='192.0.2.30', device_type='system', monitor_ports='tcp/443,tcp/8443')
+        second = _rows(db, 'srv')
+        assert second[('port', 'tcp/443')] == first[('port', 'tcp/443')]  # unchanged check keeps its ID
+        assert ('port', 'tcp/22') not in second and ('port', 'tcp/8443') in second
+        summary = monitor_checks.stored_config_summary(db.conn, 'srv')
+        assert summary['state'] == 'CONSISTENT' and summary['groups']['port']['configured'] == 2
+        inv.rename('srv', 'srv2')
+        assert _rows(db, 'srv2') == second and _rows(db, 'srv') == {}
+        transitions = [r['detail'] for r in db.conn.execute(
+            "SELECT detail FROM audit WHERE action='monitor_config_identity' ORDER BY id").fetchall()]
+        assert any('"renamed"' in t for t in transitions) and any('"retired"' in t for t in transitions)
+        inv.delete('srv2')
+        assert db.conn.execute('SELECT COUNT(*) AS n FROM monitor_checks').fetchone()['n'] == 0
+    finally:
+        db.close()
+
+
+def test_monitor_catalog_editor_guard_on_postgres(isolated_schema):
+    from netconfig import monitor_checks
+    from netconfig.inventory import Inventory
+    params, schema = isolated_schema
+    a = _db_in_schema(params, schema)
+    b = _db_in_schema(params, schema)
+    try:
+        Inventory(a.conn).upsert(name='srv', host='192.0.2.31', device_type='system', monitor_ports='tcp/22')
+        token, original = monitor_checks.editor_snapshot(a.conn, 'srv', 'k' * 64, validate=True)
+        assert original['host'] == '192.0.2.31'
+        # Another node changes the saved checks; the stale editor must be refused.
+        Inventory(b.conn).upsert(name='srv', host='192.0.2.31', device_type='system', monitor_ports='tcp/23')
+        with pytest.raises(monitor_checks.EditorConflict):
+            Inventory(a.conn).upsert(name='srv', host='192.0.2.31', device_type='system', monitor_ports='tcp/24',
+                                     _editor_guard=('srv', 'k' * 64, token))
+        assert set(_rows(a, 'srv')) == {('port', 'tcp/23')}
+    finally:
+        a.close()
+        b.close()
+
+
+def test_monitor_catalog_refuses_lost_table_with_retained_audit(isolated_schema):
+    from netconfig.inventory import Inventory
+    params, schema = isolated_schema
+    db = _db_in_schema(params, schema)
+    try:
+        Inventory(db.conn).upsert(name='kept', host='192.0.2.33', device_type='system', monitor_ports='tcp/22')
+        db.conn.execute('DROP TABLE monitor_checks')
+        db.conn.execute("DELETE FROM storage_meta WHERE key LIKE 'monitor_checks_config_migration%'")
+    finally:
+        db.close()
+    with pytest.raises(RuntimeError, match='inconsistent'):
+        _db_in_schema(params, schema)  # audit proves the catalog existed: no silent rebuild
+
+
+def test_monitor_catalog_backfills_on_upgrade_and_refuses_drift(isolated_schema):
+    from netconfig.inventory import Inventory
+    params, schema = isolated_schema
+    db = _db_in_schema(params, schema)
+    try:
+        Inventory(db.conn).upsert(name='old', host='192.0.2.32', device_type='system', monitor_ports='tcp/22')
+        # Simulate an install from before the catalog existed on PostgreSQL.
+        db.conn.execute('DROP TABLE monitor_checks')
+        db.conn.execute("DELETE FROM storage_meta WHERE key LIKE 'monitor_checks_config_migration%'")
+        # Older PostgreSQL installs never wrote catalog identity audit either.
+        db.conn.execute("DELETE FROM audit WHERE action='monitor_config_identity'")
+    finally:
+        db.close()
+    db = _db_in_schema(params, schema)
+    try:
+        assert set(_rows(db, 'old')) == {('port', 'tcp/22')}  # backfilled at open
+        db.conn.execute('ALTER TABLE monitor_checks ADD COLUMN note TEXT')
+    finally:
+        db.close()
+    with pytest.raises(RuntimeError, match='inconsistent'):
+        _db_in_schema(params, schema)

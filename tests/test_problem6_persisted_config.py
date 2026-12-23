@@ -152,24 +152,23 @@ def test_preview_permission_gate():
     assert save_device(Handler(),{'preview_checks':['1']},{'role':'viewer'})=='Not permitted.'
 
 
-def test_postgres_configuration_storage_remains_unqualified():
-    conn=SimpleNamespace(dialect='postgres')
-    assert monitor_checks.stored_config_summary(conn,'local')['state']=='NOT_QUALIFIED'
+def test_unknown_backend_configuration_storage_refused():
+    # SQLite and PostgreSQL both carry the catalog now (native tests cover PG).
     with pytest.raises(ValueError,match='not qualified'):
-        monitor_checks.migrate_config(conn)
-    assert monitor_checks.sync_inventory_config(conn,None,{'name':'local'}) is None
+        monitor_checks.migrate_config(SimpleNamespace(dialect='mysql'))
 
 
-def test_unqualified_portable_copy_refuses_before_target_access(tmp_path):
+def test_damaged_catalog_refuses_portable_copy_before_target_access(tmp_path):
     from netconfig.postgres_core import migrate_sqlite_to_postgres
     path=tmp_path/'core.db'; db=Database(str(path))
     Inventory(db.conn).upsert(name='local',host='a.example.test',device_type='system',monitor_ports='25')
+    db.conn.execute("UPDATE storage_meta SET value='other' WHERE key='monitor_checks_config_migration'"); db.conn.commit()
     db.close()
     class NoTarget:
         @property
         def conn(self):
-            raise AssertionError('unqualified copy accessed target')
-    with pytest.raises(RuntimeError,match='not qualified'):
+            raise AssertionError('damaged copy accessed target')
+    with pytest.raises(RuntimeError,match='marker'):
         migrate_sqlite_to_postgres(str(path),NoTarget())
 
 

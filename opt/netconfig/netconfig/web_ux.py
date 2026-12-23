@@ -1382,7 +1382,7 @@ class WebUxMixin:
                                   "<table><thead><tr><th>Kind</th><th>Configuration ID</th><th>Revision</th></tr></thead><tbody>"
                                   + identity_rows + "</tbody></table></details>")
         from .monitor_checks import EDITOR_GROUPS, editor_snapshot, editor_session_key, http_expectation_options, ntp_expectation_option
-        structured = getattr(self.manager.db.conn, 'dialect', 'sqlite') == 'sqlite'
+        structured = True  # the saved-check catalog exists on SQLite and PostgreSQL
         editor_marker = ""
         if structured:
             token, editor_original = editor_snapshot(self.manager.db.conn, name if editing else copy_name, editor_session_key(sess, create=True))

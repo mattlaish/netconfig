@@ -175,6 +175,8 @@ def test_migration_copies_shared_summary_and_non_id_highwater(tmp_path):
     class CursorResult:
         def fetchone(self):
             return {'n':0}
+        def fetchall(self):
+            return []
     target=Target();result=migrate_sqlite_to_postgres(path,SimpleNamespace(conn=target))
     assert result['tables']['monitor_receipt_overflow']==1
     assert 'monitor_snmp_staged' not in result['tables']

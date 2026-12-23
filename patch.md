@@ -1,3 +1,31 @@
+## PATCH-20261223-04 — Saved monitor-check catalog on PostgreSQL
+
+- `monitor_checks` (Problem 6 saved-check catalog with stable configuration
+  IDs) now exists on PostgreSQL. `PostgresDatabase` bootstraps it at open
+  under the shared catalog contract (`local_storage.pg_initialize`, now with
+  `shadow=('devices',)` so the code-derived contract can include the FK to
+  `devices`, and an `on_create` backfill from existing devices for upgrades).
+  A lost table with retained identity audit refuses instead of rebuilding.
+- Inventory edits keep it in sync on PostgreSQL (same `_sync_config`, under
+  the existing shared write fence): unchanged checks keep their IDs, renames
+  cascade and are audited, deletes retire. Stored summary, the structured
+  editor and its stale-editor guard work on PostgreSQL (`NOT_QUALIFIED`
+  state and the SQLite-only editor gate removed).
+- `migrate_sqlite_to_postgres` no longer refuses saved checks: the catalog is
+  copied verbatim (IDs kept) after the devices and then proven to match every
+  copied device; a damaged source catalog refuses before any target access.
+  Channel batch history therefore migrates in practice too.
+- Tests: 4 new native PostgreSQL 16 tests (inventory lifecycle and audit,
+  cross-node stale-editor refusal, upgrade backfill and drift refusal, lost
+  table with retained audit refused) and the migration test now carries the
+  real catalog with identical IDs. Two Problem 6 unit tests rewritten to the
+  new contract. Stale "SQLite only" texts corrected (IPAM feature text,
+  drafts/vCenter docstrings, central-only adapter reason). Still SQLite-only:
+  saved Site SLA contracts. SQL-recording test doubles extended for the
+  catalog bootstrap/verification. Unit suite 6,016 passed (4 sandbox-only
+  failures); PostgreSQL tier 97 passed (2 need CI SSH/SNMP services).
+  Release metadata regenerated.
+
 ## PATCH-20261223-03 — Local administrative tools on PostgreSQL
 
 - New `local_storage.py`: one storage contract for the local journals. SQLite

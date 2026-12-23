@@ -1416,7 +1416,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
                 "site_collectors":"Read-only remote TCP/UDP and HTTP/TLS checks, plus ICMP Ping when ICMP Ping is also enabled. Assigned checks pause when this feature is off.",
                 "site_snmp":"Opt-in site SNMP v2c/v3 collection with explicit assigned Vault credentials and HTTPS. Requires Site collectors. PostgreSQL source support requires uniform controller versions and the designated primary Vault authority; native qualification is deferred. Source candidate; not qualified for production.",
                 "high_availability":"Requires PostgreSQL Core and verified shared storage. Turning this on pauses scheduled work until ready; restart participating Web services.",
-                "ipam":"Local subnet and IP address records, reservations and conflict review for administrators. SQLite only; not qualified for PostgreSQL or HA."
+                "ipam":"Local subnet and IP address records, reservations and conflict review for administrators. SQLite or PostgreSQL; HA failover not qualified."
             }
             for feature, label in optional_features.LABELS.items():
                 active = optional_features.enabled(self.manager, feature)

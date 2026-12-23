@@ -343,9 +343,12 @@ class PostgresDatabase(Database):
             raw.execute(stmt)
         self._stamp_schema_revision()
         self._held_advisory = {}
-        # Local administrative journals keep their own verified contract.
+        # Saved monitor-check catalog, then the local administrative journals,
+        # each under its own verified contract.
         from .local_storage import initialize_all
+        from .monitor_checks import migrate_config
         try:
+            migrate_config(self.conn)
             initialize_all(self)
         except BaseException:
             self.conn.close()
@@ -1015,11 +1018,8 @@ def migrate_sqlite_to_postgres(sqlite_path, target, *, allow_nonempty=False):
     except BaseException:
         source.close()
         raise
-    # Problem 6: the local configuration catalog has stable IDs that cannot yet
-    # be preserved on PostgreSQL. Never silently omit them in a portable copy.
-    if "monitor_checks" in existing and source.execute("SELECT 1 FROM monitor_checks LIMIT 1").fetchone():
-        source.close()
-        raise RuntimeError("PostgreSQL migration of persisted monitor configuration is not qualified.")
+    # Problem 6: the saved monitor-check catalog now migrates with its stable
+    # IDs (local_storage.migratable), verified against every copied device.
     tables = [t for t in allowed if t in existing]
     if not allow_nonempty:
         dirty = []

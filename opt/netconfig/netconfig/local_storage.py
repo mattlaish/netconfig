@@ -109,11 +109,17 @@ def _pg_statement(ddl, *, temporary):
     return statement
 
 
-def _expected(conn, tables, ddls):
-    """Catalog the code's own DDL produces, without leaving any object behind."""
+def _expected(conn, tables, ddls, shadow=()):
+    """Catalog the code's own DDL produces, without leaving any object behind.
+
+    A temporary table may only reference temporary tables, so each core table
+    named in ``shadow`` is first copied (structure only) as a temporary table.
+    """
     result = {}
     try:
         with conn.transaction():
+            for name in shadow:
+                conn.execute(f'CREATE TEMPORARY TABLE {name} (LIKE {name} INCLUDING ALL)')
             for ddl in ddls:
                 conn.execute(_pg_statement(ddl, temporary=True))
             result['description'] = _describe(conn, tables, temporary=True)
@@ -142,12 +148,15 @@ def pg_verify(conn, *, key, version, tables, actions, message):
     return True
 
 
-def pg_initialize(db, *, key, version, tables, ddls, actions, message):
-    """Create, or re-verify against the code, one tool's PostgreSQL tables."""
+def pg_initialize(db, *, key, version, tables, ddls, actions, message, shadow=(), on_create=None):
+    """Create, or re-verify against the code, one tool's PostgreSQL tables.
+
+    ``on_create`` runs once, in the same transaction, right after creation.
+    """
     conn = db.conn
     with conn.transaction():
         serialize(conn, 'schema')
-        expected = _expected(conn, tables, ddls)
+        expected = _expected(conn, tables, ddls, shadow)
         mark = marker(conn, key)
         present = [t for t in tables if table_present(conn, t)]
         if mark is None and not present:
@@ -159,6 +168,8 @@ def pg_initialize(db, *, key, version, tables, ddls, actions, message):
             conn.execute('INSERT INTO storage_meta(key,value,updated_ts) VALUES(?,?,?)', (key, version, now))
             conn.execute('INSERT INTO storage_meta(key,value,updated_ts) VALUES(?,?,?)',
                          (_catalog_key(key), _digest(expected), now))
+            if on_create is not None:
+                on_create(conn)
         live = _describe(conn, tables, temporary=False) if len([t for t in tables if table_present(conn, t)]) == len(tables) else None
         if (marker(conn, key) != version or live != expected
                 or marker(conn, _catalog_key(key)) != _digest(expected)):
@@ -192,8 +203,9 @@ def initialize_all(db):
 # Journals whose SQLite rows migrate verbatim, in FK-safe order.
 def migratable():
     from . import device_templates, duty_planning_local, ipam_local, local_channel_batches, local_policy_drafts
+    from . import monitor_checks
     from . import local_resource_associations, local_support_lifecycle
-    return (device_templates, local_policy_drafts, local_resource_associations,
+    return (monitor_checks, device_templates, local_policy_drafts, local_resource_associations,
             local_support_lifecycle, local_channel_batches, duty_planning_local, ipam_local)
 
 
