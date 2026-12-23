@@ -7,7 +7,7 @@
     ]
   },
   "dataLicense": "CC0-1.0",
-  "documentNamespace": "https://netconfig.local/spdx/2.0.0-67.16/c68978090eb38966272701a0b88b613773c21ba8",
+  "documentNamespace": "https://netconfig.local/spdx/2.0.0-67.16/8f1a5bfe1995ead8e2d20d08b04ec7e7aacc67e7",
   "files": [
     {
       "SPDXID": "SPDXRef-File-618cd5b83d62060ba3d027e3",
@@ -94,11 +94,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "e3ed4eb928529ae720a77bef88d903a1e50051d1"
+          "checksumValue": "08a6daf76b98932a8555364633154de4fa2abf8d"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "60964568832c8fdcfae05aee60c3b9983e6bd5da947935908d8a85246936e1c2"
+          "checksumValue": "3acdff79366ee4bbf7092d711ace5329e5dc2afef7b67dfc855046bada20c752"
         }
       ],
       "copyrightText": "NOASSERTION",
@@ -3806,11 +3806,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "4d8064d5eb939962e95007c411ed03bc4f780132"
+          "checksumValue": "097f9cdafd07fc1a2aeeedc0a74e772df4721002"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "653fcf254338e2c7b868e237225622256b7898a0f67f2f1a3c8bb9067f2f4fb3"
+          "checksumValue": "da363fef2758756db8dad7f4b7360670dee75d2f991697546b08e6eee1bf04f0"
         }
       ],
       "copyrightText": "NOASSERTION",
@@ -7134,11 +7134,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "1b08c8def0c7cc91b3debf535aa4b349b3543394"
+          "checksumValue": "d3da1d903513a1fc940b0fca8a8a808890784263"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "546e2286a3f319c03c42af6911d94d741697a379f9d0c0df047dbad0763f2e90"
+          "checksumValue": "e0a5d8ec970543798dc27e94af21a0266082901360441dee998a1599aae82008"
         }
       ],
       "copyrightText": "NOASSERTION",
@@ -15052,7 +15052,7 @@
       "licenseDeclared": "LicenseRef-Proprietary",
       "name": "netconfig",
       "packageVerificationCode": {
-        "packageVerificationCodeValue": "c68978090eb38966272701a0b88b613773c21ba8"
+        "packageVerificationCodeValue": "8f1a5bfe1995ead8e2d20d08b04ec7e7aacc67e7"
       },
       "versionInfo": "2.0.0-67.16"
     }

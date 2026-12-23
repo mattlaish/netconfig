@@ -1,3 +1,18 @@
+## PATCH-20261223-02 — Remove the old non-durable central SNMP save path
+
+- `Manager._snmp_poll_admitted`: every `if local:` branch is now the only
+  path; the per-category direct-write `else` branches (facts, topology,
+  interfaces, network tables, discovery, projection and the failure
+  fallback) are removed. An unsupported backend gets an explicit
+  DEFERRED_AUTHORITY refusal instead of the old path.
+- `_refresh_topology_identity` and `_poll_vendor_mibs.save_vendor` always use
+  the bound raw-snapshot writer; their direct-write branches are removed.
+  Neighbour discovery keeps its legacy fallback for non-Database callers.
+- manager.py: 115 insertions, 208 deletions; unused imports removed.
+- Verification: unit suite 6,018 passed (4 sandbox-only failures);
+  PostgreSQL tier 85 passed (2 need CI SSH/SNMP services). Release metadata
+  regenerated.
+
 ## PATCH-20261223-01 — SNMP evidence cycle stage 4: live PostgreSQL polling uses the durable cycle
 
 - `Manager._durable_snmp()` (SQLite or PostgreSQL) now selects the durable

@@ -27,7 +27,7 @@ save on PostgreSQL) done in PATCH-20261222-15; stage 2 (pending markers) verifie
 PATCH-20261222-16; stage 3 in PATCH-20261222-17 (on PostgreSQL crash
 recovery is a fresh poll; staged payloads stay local by design); stage 4
 (live PG polling on the durable cycle) in PATCH-20261223-01; the old direct
-branches are unreachable (cleanup candidate). Still SQLite-only: duty planning/drafts, Channel batch recovery, support
+SNMP save path was removed in PATCH-20261223-02. Still SQLite-only: duty planning/drafts, Channel batch recovery, support
 lifecycle, grouped enrollment, Local IPAM; HA failover between real machines,
 devices, AlmaLinux and RPM not run.
 
