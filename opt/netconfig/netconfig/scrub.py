@@ -22,8 +22,9 @@ _MASK = "<scrubbed:{kind}>"
 # (compiled regex, kind) -- group 'secret' is what gets masked; everything else kept.
 _RULES = [
     (re.compile(r"(?im)^(?P<pre>\s*snmp-server community\s+)(?P<secret>\S+)"), "snmp"),
-    (re.compile(r"(?im)^(?P<pre>\s*(?:enable )?secret\s+\d+\s+)(?P<secret>\S+)"), "hash"),
-    (re.compile(r"(?im)^(?P<pre>\s*(?:enable )?password\s+\d+\s+)(?P<secret>\S+)"), "password"),
+    # Not line-anchored: also covers "username NAME secret|password N VALUE".
+    (re.compile(r"(?im)(?P<pre>\b(?:enable )?secret\s+\d+\s+)(?P<secret>\S+)"), "hash"),
+    (re.compile(r"(?im)(?P<pre>\b(?:enable )?password\s+\d+\s+)(?P<secret>\S+)"), "password"),
     (re.compile(r"(?im)(?P<pre>\bpassword\s+0\s+)(?P<secret>\S+)"), "password"),
     (re.compile(r"(?im)(?P<pre>\bpassword\s+7\s+)(?P<secret>\S+)"), "password7"),
     (re.compile(r"(?im)(?P<pre>\bmd5\s+\d+\s+)(?P<secret>\S+)"), "md5"),

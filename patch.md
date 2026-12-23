@@ -1,3 +1,23 @@
+## PATCH-20261223-06 — Mask saved configs in every web view for non-admins
+
+- Security fix: `/raw`, `/diff` and the device page (stored config, "Changes
+  in last backup", drift from baseline) showed saved configurations as stored
+  to every signed-in role, so viewers could read passwords and keys of any
+  device without per-device scrubbing. Now roles without `reveal_secrets`
+  (everyone but admin) get the masked view: `config_search.viewable_text`
+  (line-aligned, per-line `scrub` rules plus whole private-key blocks) and
+  `viewable_diff` (masks each side, keeps +/- markers, so a changed secret
+  still shows as a changed line without its value). Admins see the saved
+  text unchanged. The device page says when secrets are masked.
+- Redaction gap fixed in `scrub.py`: the `secret N` / `password N` rules were
+  line-anchored and missed `username NAME secret 5 HASH` (and `privilege 15
+  secret 9 ...`). They now match anywhere on the line. Devices with
+  collection-time scrubbing will store one new masked version on their next
+  changed collection.
+- Not changed: the CLI (OS-level access) and drift digest email.
+- Tests: `tests/test_raw_config_masking.py` (13). Unit suite 6,043 passed
+  (4 sandbox-only failures). Release metadata regenerated.
+
 ## PATCH-20261223-05 — CFG-02 config archive full-text search
 
 - New `config_search.py` + `/config-search` page (Compliance → Config search;

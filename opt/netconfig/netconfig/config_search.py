@@ -142,3 +142,29 @@ def search(manager, role, query, *, device='', since='', until='', history=False
             break
     return {'results': results, 'files_scanned': scanned, 'truncated': truncated,
             'notes': notes[:20], 'matched_redacted_only': not reveal}
+
+
+# ---- shared masked views for the web console ----
+
+def viewable_text(role, text):
+    """Saved config as a role may see it: as saved for reveal_secrets, else masked."""
+    if text is None or can(role, 'reveal_secrets'):
+        return text
+    masked = '\n'.join(redacted_lines(text.splitlines()))
+    return masked + '\n' if text.endswith('\n') else masked
+
+
+def viewable_diff(role, diff):
+    """Unified diff as a role may see it; masks each side's content, keeps +/- markers.
+
+    A changed secret still shows as a changed line, but never its value.
+    """
+    if not diff or can(role, 'reveal_secrets'):
+        return diff
+    lines = diff.splitlines()
+    body = [i for i, line in enumerate(lines)
+            if not line.startswith(('--- ', '+++ ', '@@')) and line[:1] in (' ', '+', '-')]
+    masked = redacted_lines([lines[i][1:] for i in body])
+    for i, text in zip(body, masked):
+        lines[i] = lines[i][:1] + text
+    return '\n'.join(lines) + ('\n' if diff.endswith('\n') else '')
