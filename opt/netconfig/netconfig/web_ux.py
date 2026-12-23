@@ -320,7 +320,7 @@ def nav_groups(role, manager):
     monitor = [("/traffic", "Traffic")]
     if workspaces.visible(manager, "alerts"):
         monitor.insert(0, ("/alerts", "Alerts"))
-        if role == "admin" and getattr(getattr(manager, "db", None), "dialect", None) == "sqlite":
+        if role == "admin" and getattr(getattr(manager, "db", None), "dialect", None) in ("sqlite", "postgres"):
             admin.append(("/duty-planning", "Local duty planning"))
     if workspaces.visible(manager, "incidents"):
         insert_at = 1 if monitor and monitor[0][0] == "/alerts" else 0
@@ -330,13 +330,13 @@ def nav_groups(role, manager):
         ("Monitor", monitor),
         ("Inventory", [("/", "Devices"), ("/groups", "Groups"), ("/endpoints", "Endpoints"),
                        ("/topology", "Topology"), ("/topology?view=l3", "Routing topology"), ("/dependencies", "Dependencies")]),
-        ("Compliance", [("/compliance", "Compliance & drift")]),
+        ("Compliance", [("/compliance", "Compliance & drift"), ("/config-search", "Config search")]),
         ("Collection", [("/operations", "Operations"), ("/snmp", "SNMP"), ("/runs", "Run Log"),
                         ("/diagnostics", "Diagnostics"), ("/traces", "Protocol Traces"), ("/collection-tasks", "Collection tasks")]),
         ("Administration", admin),
     ]
     from . import optional_features
-    if (role == "admin" and getattr(getattr(manager, "db", None), "dialect", None) == "sqlite"
+    if (role == "admin" and getattr(getattr(manager, "db", None), "dialect", None) in ("sqlite", "postgres")
             and optional_features.enabled(manager, "ipam")):
         groups[2][1].insert(3, ("/ipam", "Local IPAM"))
     if workspaces.visible(manager, "changes"):
@@ -1161,6 +1161,8 @@ class WebUxMixin:
             if groups:
                 sections.append(("Groups", "<ul>" + "".join(
                     f'<li><a href="/groups">{_e(g["name"])}</a></li>' for g in groups) + "</ul>"))
+            sections.append(("Saved configurations",
+                             f'<p><a href="/config-search?q={_q(query)}">Search saved configurations for “{_e(query)}”</a></p>'))
         form = ('<div class="panel"><form method=get action="/search" class="row">'
                 f'<div><label>Search</label><input name=q value="{_e(query)}" autofocus '
                 'placeholder="Device name, IP address, MAC address, tag, alert or incident text"></div>'

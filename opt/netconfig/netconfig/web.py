@@ -455,6 +455,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/audit": lambda s: self._audit_page(s, q),
             "/runs": lambda s: self._runs_page(s, q),
             "/search": lambda s: self._search_page(q, s),
+            "/config-search": lambda s: self._config_search_page(q, s),
             "/account": lambda s: self._account_page(s),
             "/device-import": lambda s: self._device_import_page(q, s),
             "/device-templates": lambda s: self._templates_page(s),
@@ -2483,6 +2484,10 @@ The client secret is stored in the vault.</p>
         if text is None:
             return self._send("no config", 404, "text/plain")
         self._send(text, ctype="text/plain; charset=utf-8")
+
+    def _config_search_page(self, query, sess):
+        from .web_config_search import page
+        return page(self, query, sess)
 
     def _hierarchy_review_page(self, query, sess):
         from .web_hierarchy_review import page

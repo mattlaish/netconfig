@@ -1,3 +1,25 @@
+## PATCH-20261223-05 — CFG-02 config archive full-text search
+
+- New `config_search.py` + `/config-search` page (Compliance → Config search;
+  also linked from the main Search results). Plain-text search (no regex)
+  across saved configurations, filtered by device and saved-date range (UTC,
+  inclusive), newest version per device by default or all retained versions.
+- Redaction and permissions: results are always shown masked, line-aligned
+  with the saved file (existing `scrub` rules per line plus whole private-key
+  blocks). Roles without `reveal_secrets` match only against the masked text,
+  so a search cannot confirm a secret value; admins match the saved text but
+  still see masked lines. Any signed-in role may search (same as viewing
+  configs today).
+- Bounded: 200 result lines, 20 per file, 2,000 files, 4 MiB per file and
+  64 MiB per search, with truncation and skipped files reported. Searching
+  never creates archive directories. Read-only, no new storage or authority.
+- Also fixed (missed in PATCH-20261223-03): the sidebar hid Local IPAM and
+  duty planning on PostgreSQL.
+- Capability register: CFG-02 planned → partial (19/126/13/2). Site SLA
+  contracts on PostgreSQL deferred by the owner.
+- Tests: `tests/test_cfg02_config_search.py` (14). Unit suite 6,030 passed
+  (4 sandbox-only failures). Release metadata regenerated.
+
 ## PATCH-20261223-04 — Saved monitor-check catalog on PostgreSQL
 
 - `monitor_checks` (Problem 6 saved-check catalog with stable configuration

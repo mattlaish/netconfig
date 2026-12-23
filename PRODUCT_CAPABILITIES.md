@@ -21,13 +21,13 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 | 狀態 | 項目數 | 定義 |
 | --- | ---: | --- |
 | 已有來源功能 | 19 | 已有來源功能，不等於全廠牌或實機資格驗證完成 |
-| 部分實作 | 125 | 已有部分能力或基礎，本列完整驗收尚未達成 |
-| 待實作 | 14 | 待實作，不是已提供功能 |
+| 部分實作 | 126 | 已有部分能力或基礎，本列完整驗收尚未達成 |
+| 待實作 | 13 | 待實作，不是已提供功能 |
 | 待核對 | 2 | 須重新核對來源，未認定完成 |
 
 ## 分段交付
 
-2026-12-22 狀態同步：D-series（PARITY-01～06、10）已有來源程式與測試的 35 項由「待實作」改為「部分實作」，各附程式與測試證據；沒有任何項目升為「已有來源功能」，完整驗收仍未達成。仍待實作 14 項：SITE-05/08/14、NOC-08、ADP-17/18/22/24、NET-07/09/10、FLW-06、CFG-02/08。原生 PostgreSQL／HA、實機與 AlmaLinux 均未執行；67.16 RPM 未重建。 現有資料庫增長、介面噪音、路由過期和 UI 缺陷也在清單中，不能用新增功能取代修正。
+2026-12-22 狀態同步：D-series（PARITY-01～06、10）已有來源程式與測試的 35 項由「待實作」改為「部分實作」，各附程式與測試證據；沒有任何項目升為「已有來源功能」，完整驗收仍未達成。仍待實作 13 項：SITE-05/08/14、NOC-08、ADP-17/18/22/24、NET-07/09/10、FLW-06、CFG-08（2026-12-23 CFG-02 設定檔全文搜尋改為部分實作）。原生 PostgreSQL／HA、實機與 AlmaLinux 均未執行；67.16 RPM 未重建。 現有資料庫增長、介面噪音、路由過期和 UI 缺陷也在清單中，不能用新增功能取代修正。
 
 | 分段 | 可操作結果 | 範圍 | 進度 |
 | --- | --- | --- | --- |
@@ -304,7 +304,7 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 | ID | 功能 | 現況 | 完整驗收要達到的結果 |
 | --- | --- | --- | --- |
 | CFG-01 | 備份、版本、Diff 及保留 | 已有來源功能 | 已有收集和 baseline，命令失敗不能存成正常設定。 |
-| CFG-02 | Config Archive 全文搜尋 | 待實作 | 按內容、設備和日期找，結果受權限及脫敏限制。 |
+| CFG-02 | Config Archive 全文搜尋 | 部分實作 | 按內容、設備和日期找，結果受權限及脫敏限制。 |
 | CFG-03 | 合規卡片、規則及修復說明 | 部分實作 | 三種設備用適當證據，沒資料不能 Pass。 |
 | CFG-04 | 標準設定、範本與 Drift | 部分實作 | 例外、基準來源、差異和影響可查。 |
 | CFG-05 | 審批、RBAC、分批套用及驗證 | 部分實作 | 沿用既有核准，不因分站繞過權限。 |
@@ -312,7 +312,7 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 | CFG-07 | 韌體／EOS／CVE 對照 | 待核對 | 先核對來源與型號對應，資料過期及適用性可查。 |
 | CFG-08 | 受控韌體更新工作流程 | 待實作 | 映像校驗、備份、審批、維護、重啟及復原整體驗收。 |
 
-已核對的來源入口：[campaigns.py](opt/netconfig/netconfig/campaigns.py)、[compliance.py](opt/netconfig/netconfig/compliance.py)、[store.py](opt/netconfig/netconfig/store.py)、[structured_changes.py](opt/netconfig/netconfig/structured_changes.py)、[workflow.py](opt/netconfig/netconfig/workflow.py)。
+已核對的來源入口：[campaigns.py](opt/netconfig/netconfig/campaigns.py)、[compliance.py](opt/netconfig/netconfig/compliance.py)、[config_search.py](opt/netconfig/netconfig/config_search.py)、[store.py](opt/netconfig/netconfig/store.py)、[structured_changes.py](opt/netconfig/netconfig/structured_changes.py)、[web_config_search.py](opt/netconfig/netconfig/web_config_search.py)、[workflow.py](opt/netconfig/netconfig/workflow.py)、[test_cfg02_config_search.py](tests/test_cfg02_config_search.py)。
 
 ### INV · 資產、IPAM 與端點
 
