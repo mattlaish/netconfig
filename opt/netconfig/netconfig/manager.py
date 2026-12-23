@@ -457,7 +457,7 @@ class Manager:
         if collect_only:
             return identity,observed_at
         from .monitor_persistence import central_raw_write, persist_snmp_raw
-        if getattr(self.db,"dialect","sqlite")=="sqlite":
+        if self._durable_snmp():
             from .monitor_persistence import bound_snmp_snapshot
             snapshot=bound_snmp_snapshot(self,dev,"topology",{"identity":identity,"interfaces":interfaces},observed_at,credential_proof)
             persist_snmp_raw(self,dev,snapshot[0],snapshot[1],observed_at=snapshot[2],sample_token=snapshot[3],credential_proof=snapshot[4])
@@ -524,9 +524,9 @@ class Manager:
             if snapshot_sink is not None:
                 raise SiteOwnershipChanged("SNMP ownership changed during collection")
             return self.topology(device_name)
-        if getattr(self.db,"dialect","sqlite")!="sqlite":
+        if not self._durable_snmp():
             if snapshot_sink is not None:
-                raise ValueError("Staged central discovery requires SQLite")
+                raise ValueError("Staged central discovery requires SQLite or PostgreSQL")
             return self._discover_neighbors_legacy(device_name)
         from .monitor_persistence import persist_snmp_bundle, central_credential_proof
         from .monitor_diagnostics import snmp_reason
@@ -1141,6 +1141,11 @@ class Manager:
         community = sec.get("community") or sec.get("snmp_community") or "public"
         return version, community, None, port
 
+    def _durable_snmp(self):
+        """Central SNMP polls use the durable evidence cycle on this backend."""
+        from .monitor_persistence import CENTRAL_SNMP_BACKENDS
+        return getattr(self.db,"dialect","sqlite") in CENTRAL_SNMP_BACKENDS
+
     def _central_snmp_params(self, dev):
         from .monitor_persistence import central_credential_proof
         from contextlib import nullcontext
@@ -1175,7 +1180,7 @@ class Manager:
         from .monitor_diagnostics import snmp_reason
         observed_at=time.time()
         def save_vendor(entries,roots,error=""):
-            if getattr(self.db,"dialect","sqlite")=="sqlite":
+            if self._durable_snmp():
                 import uuid
                 snapshot=("vendor",{"entries":entries,"roots":roots,"error":error},observed_at,uuid.uuid4().hex,credential_proof)
                 if snapshot_sink is not None:
@@ -1331,7 +1336,9 @@ class Manager:
         from .site_snmp_controller import ownership, central_write, SiteOwnershipChanged
         if ownership(self,device_name):
             return {"ok":False,"error":"SNMP is assigned to a site collector","skipped":"site-owned"}
-        local = getattr(self.db,"dialect","sqlite")=="sqlite"
+        # Durable evidence cycle (all categories saved and projected together)
+        # on SQLite and PostgreSQL; crash recovery is local-only by design.
+        local = self._durable_snmp()
         recovery_flags=(bool(interfaces),bool(vendor_force),bool(refresh_aggregate))
         if local:
             from . import snmp_recovery as recovery

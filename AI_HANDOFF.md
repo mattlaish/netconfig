@@ -26,7 +26,8 @@ PostgreSQL. SNMP evidence cycle: stage 1 (atomic full-cycle
 save on PostgreSQL) done in PATCH-20261222-15; stage 2 (pending markers) verified in
 PATCH-20261222-16; stage 3 in PATCH-20261222-17 (on PostgreSQL crash
 recovery is a fresh poll; staged payloads stay local by design); stage 4
-(switch PG polling over) remains. Still SQLite-only: duty planning/drafts, Channel batch recovery, support
+(live PG polling on the durable cycle) in PATCH-20261223-01; the old direct
+branches are unreachable (cleanup candidate). Still SQLite-only: duty planning/drafts, Channel batch recovery, support
 lifecycle, grouped enrollment, Local IPAM; HA failover between real machines,
 devices, AlmaLinux and RPM not run.
 

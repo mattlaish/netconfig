@@ -1023,3 +1023,59 @@ def test_native_snmp_cycle_with_interfaces(isolated_schema,tmp_path,monkeypatch)
         assert m.db.conn.execute("SELECT COUNT(*) AS n FROM interface_counter_state WHERE device='sw'").fetchone()['n']==1
         assert mp.pending_snmp_cycle(m,'sw') is None
     finally:m.close()
+
+
+def _pg_snmp_device(isolated_schema,tmp_path,monkeypatch,node):
+    from netconfig import snmp
+    from test_web_ux import _device
+    from test_interface_channels import row
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,node)
+    _device(m,'sw','192.0.2.1',device_type='system',snmp_version='v2c')
+    m.db.conn.execute("UPDATE devices SET created=?,updated=? WHERE name='sw'",(time.time()-3600,time.time()-3600))
+    calls=[]
+    monkeypatch.setattr(snmp,'poll_system',lambda *a,**kw:calls.append('system') or {'reachable':True,'sysname':'sw-live','sysobjectid':'1.3.6.1.4.1.9','uptime_ticks':103000})
+    monkeypatch.setattr(snmp,'poll_interfaces',lambda *a,**kw:calls.append('interfaces') or [row(oper='down')])
+    monkeypatch.setattr(m,'_refresh_topology_identity',lambda *a,**kw:None)
+    monkeypatch.setattr(m,'_poll_vendor_mibs',lambda *a,**kw:{'objects':0})
+    return m,calls
+
+
+def test_native_live_snmp_poll_uses_durable_cycle(isolated_schema,tmp_path,monkeypatch):
+    """Stage 4: a PostgreSQL SNMP poll saves all categories and projects once."""
+    from netconfig import monitor_persistence as mp
+    m,calls=_pg_snmp_device(isolated_schema,tmp_path,monkeypatch,'snmp-live-fixture')
+    try:
+        refreshed=[]
+        original=m._refresh_sensors_and_bridge_events
+        monkeypatch.setattr(m,'_refresh_sensors_and_bridge_events',lambda *a,**k: refreshed.append(1) or original(*a,**k))
+        result=m.snmp_poll('sw')
+        assert result['ok'] and result['interfaces']==1, result
+        assert calls==['system','interfaces'] and refreshed==[1]
+        assert m.inv.get_facts('sw')['sysname']=='sw-live'
+        assert m.inv.get_interfaces('sw')[0]['oper']=='down'
+        assert mp.pending_snmp_cycle(m,'sw') is None
+        assert m.db.conn.execute("SELECT COUNT(*) AS n FROM monitor_skipped_receipts").fetchone()['n']>=2   # durable receipts
+        assert m.interface_channels.current('sw','interface.status','1') is not None
+    finally:m.close()
+
+
+@pytest.mark.parametrize('failure',['raw_topology','projection'])
+def test_native_live_snmp_poll_failure_rolls_back(isolated_schema,tmp_path,monkeypatch,failure):
+    from netconfig import monitor_persistence as mp
+    m,calls=_pg_snmp_device(isolated_schema,tmp_path,monkeypatch,'snmp-fail-fixture')
+    try:
+        previous=m.inv.get_facts('sw')
+        count=lambda t: m.db.conn.execute('SELECT COUNT(*) AS n FROM '+t).fetchone()['n']
+        receipts=count('monitor_skipped_receipts')
+        def fail(*a,**kw):
+            raise RuntimeError('injected transaction error')
+        if failure=='raw_topology':
+            monkeypatch.setattr(m.db,'set_topology_interfaces',fail)
+        else:
+            monkeypatch.setattr(m.events,'record',fail)
+        result=m.snmp_poll('sw')
+        assert not result['ok'] and result['reason_code']=='PERSISTENCE_FAILED', result
+        assert m.inv.get_facts('sw')==previous and not m.inv.get_interfaces('sw')
+        assert count('monitor_skipped_receipts')==receipts
+        assert mp.pending_snmp_cycle(m,'sw') is None
+    finally:m.close()

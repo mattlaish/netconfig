@@ -1,3 +1,21 @@
+## PATCH-20261223-01 — SNMP evidence cycle stage 4: live PostgreSQL polling uses the durable cycle
+
+- `Manager._durable_snmp()` (SQLite or PostgreSQL) now selects the durable
+  central SNMP path in `_snmp_poll_admitted`, topology identity, vendor MIB
+  save and neighbour discovery. A PostgreSQL poll collects all categories in
+  memory and saves them with their projection in one atomic cycle; staging
+  stays local-only (stage 3), so a crash forces a fresh poll.
+- The old per-category direct-write branches remain in the code but are no
+  longer reached on SQLite or PostgreSQL (dead-code cleanup candidate).
+- Native PostgreSQL 16 tests through the real admission path: a poll saves
+  facts and interfaces, projects once, leaves no pending marker and writes
+  durable receipts; a raw-write or projection failure rolls back facts,
+  interfaces and receipts with PERSISTENCE_FAILED. All fail on the previous
+  code (the old path left partial writes).
+- SNMP evidence cycle on PostgreSQL complete: stages 1-4.
+- PostgreSQL tier 85 passed (2 need CI SSH/SNMP services). Unit suite 6,018
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
 ## PATCH-20261222-17 — SNMP evidence cycle stage 3: crash recovery on PostgreSQL is fresh acquisition
 
 - Design kept: staged raw SNMP acquisitions (`monitor_snmp_staged`) are local
