@@ -132,7 +132,7 @@ def test_stale_authority(case,monkeypatch,drift):
         run(case,ctx=ctx)
 
 
-@pytest.mark.parametrize('kind',['timezone','scope','multi_team','catalog','seed','backend'])
+@pytest.mark.parametrize('kind',['timezone','scope','multi_team','catalog','seed'])
 def test_unsupported_context(case,monkeypatch,kind):
     m,s,t,a,b,_=case
     if kind=='timezone':
@@ -145,7 +145,6 @@ def test_unsupported_context(case,monkeypatch,kind):
         configure(m,monkeypatch,roster_catalog={})
     elif kind=='seed':
         monkeypatch.delenv(policy.ENV)
-    else:m.settings['core_db_backend']='postgres'
     with pytest.raises(ValueError):
         bridge.form_context(m,'admin')
 
@@ -218,9 +217,9 @@ def test_existing_explicit_hold_not_changed(case,monkeypatch):
     r=run(case); assert r['blocked'] and 'hold' in r['rows'][0]['current'] and r['added']==0
 
 
-def test_not_sqlite_rejected_before_db_access():
-    m=SimpleNamespace(db=SimpleNamespace(dialect='postgres'),settings={})
-    with pytest.raises(ValueError,match='requires SQLite'):
+def test_unsupported_backend_rejected_before_db_access():
+    m=SimpleNamespace(db=SimpleNamespace(dialect='mysql'),settings={})
+    with pytest.raises(ValueError,match='requires SQLite or PostgreSQL'):
         bridge.form_context(m,'admin')
 
 

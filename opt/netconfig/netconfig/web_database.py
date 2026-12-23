@@ -114,24 +114,12 @@ these History settings are saved.</p>
                 return self._settings_page_v2(sess, q={"section": ["db"]},
                                               flash="Invalid Core Database backend.")
             if backend == "postgres":
-                from .ipam_local import file_contains_local_data
+                # Local journals now migrate; a changed or incomplete one still refuses.
+                from .local_storage import verify_source_file
                 try:
-                    if file_contains_local_data(self.manager.paths.inventory_db):
-                        return invalid("Local IPAM data cannot be moved to PostgreSQL; keep SQLite until a qualified recovery path exists.")
+                    verify_source_file(self.manager.paths.inventory_db)
                 except (OSError, RuntimeError, ValueError):
-                    return invalid("Local IPAM storage could not be verified; backend switch refused.")
-                from .duty_planning_local import file_contains_local_data as duty_data
-                try:
-                    if duty_data(self.manager.paths.inventory_db):
-                        return invalid("Local duty planning cannot be moved to PostgreSQL; keep SQLite until qualified recovery exists.")
-                except (OSError, RuntimeError, ValueError):
-                    return invalid("Local duty planning storage could not be verified; backend switch refused.")
-                from .device_templates import file_contains_local_data as template_data
-                try:
-                    if template_data(self.manager.paths.inventory_db):
-                        return invalid("Saved setup templates cannot be moved to PostgreSQL; keep SQLite until qualified recovery exists.")
-                except (OSError, RuntimeError, ValueError):
-                    return invalid("Saved template storage could not be verified; backend switch refused.")
+                    return invalid("Local administrative storage could not be verified; backend switch refused.")
                 from .credentials import postgres_core_password
                 from .postgres_core import preflight_core_postgres
                 try:

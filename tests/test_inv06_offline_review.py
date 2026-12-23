@@ -117,9 +117,5 @@ def test_web_review_admin_csrf_and_no_side_effect(console,monkeypatch):
     code,headers,body=console.request('POST','/ipam',form,token=token)
     assert code==200 and headers['Cache-Control']=='no-store' and 'a.example' in body and 'not saved' in body and 'Actual use' in body
     assert console.m.db.conn.total_changes==before
-    console.m.settings['core_db_backend']='postgres'
-    try:
-        assert console.request('POST','/ipam',form,token=token)[0]==403
-    finally:console.m.settings['core_db_backend']='sqlite'
     console.m.users.set_role('tester','viewer')
     assert console.request('POST','/ipam',form,token=token)[0] in (303,403)

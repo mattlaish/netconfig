@@ -1,3 +1,40 @@
+## PATCH-20261223-03 — Local administrative tools on PostgreSQL
+
+- New `local_storage.py`: one storage contract for the local journals. SQLite
+  keeps each tool's exact stored-DDL check. On PostgreSQL the contract is the
+  catalog (columns, constraints, indexes, triggers, policies) the tool's own
+  DDL produces: at bootstrap it is derived by creating that DDL as temporary
+  tables in a rolled-back savepoint, compared with the live tables and its
+  digest recorded in `storage_meta`; every later use compares the live catalog
+  with that record. Drift, a missing table or a wrong marker fails closed.
+- `PostgresDatabase` now bootstraps the journals at open (as SQLite already
+  did) under a schema advisory lock; `PostgresConn.read_transaction()` gives a
+  repeatable-read, read-only snapshot like the SQLite one. Writers take a
+  per-tool `pg_advisory_xact_lock` so revision checks and capacity limits
+  hold across nodes (drafts and associations share one lock).
+- Converted to SQLite or PostgreSQL: Local IPAM (+ asset review save),
+  duty planning, duty policy-draft review and its guarded Save, Channel batch
+  history/restore and rollout recording, support lifecycle, policy drafts,
+  resource associations, saved templates' grouped enrollment (and its
+  discovery binding). Positional row access, `GLOB`, and `sqlite3.Error`
+  catches replaced with portable forms.
+- `migrate_sqlite_to_postgres` verifies every source journal before writing,
+  then copies templates, drafts, associations, lifecycle, batches, duty
+  planning and IPAM in insertion order with the core rows in one transaction.
+  The startup and Settings refusals for local data are replaced by the same
+  contract check: data now moves, a damaged journal still refuses the switch.
+- Still refused: the saved monitor-check catalog (`monitor_checks`, separate
+  SQLite-only subsystem), so Channel batches migrate only once that moves.
+- Tests: 8 native PostgreSQL 16 tests (bootstrap, cross-node read, writer
+  serialization, catalog drift, every journal used natively on two nodes,
+  full SQLite migration with identical views and continued writes, damaged
+  source refused, concurrent IPAM overlap). Old "requires SQLite" unit tests
+  rewritten to the new contract (the "pending backend switch" fences are
+  gone because the data now migrates); SQL-recording fake-driver tests skip
+  the catalog bootstrap. Unit suite 6,016 passed (4 sandbox-only failures);
+  PostgreSQL tier 93 passed (2 need CI SSH/SNMP services). Release metadata
+  regenerated.
+
 ## PATCH-20261223-02 — Remove the old non-durable central SNMP save path
 
 - `Manager._snmp_poll_admitted`: every `if local:` branch is now the only

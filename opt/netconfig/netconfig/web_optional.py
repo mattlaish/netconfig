@@ -121,8 +121,6 @@ class WebOptionalMixin:
         return True
 
     def _template_classification_field(self):
-        if self.manager.db.dialect != 'sqlite':
-            return ''
         groups = self.manager.db.conn.execute('SELECT name FROM groups ORDER BY name').fetchall()
         choices = ''.join(f'<option value="{e(g["name"])}">{e(g["name"])}</option>' for g in groups)
         return ('<label>Optional existing classification group (disabled snapshots only)</label>'

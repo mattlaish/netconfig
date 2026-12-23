@@ -1,6 +1,6 @@
 """INV-04 local administrative registry. No device/network or address assignment authority.
 
-SQLite-only bounded namespace; no inference from discovery, silence or expiry.
+Bounded namespace on SQLite or PostgreSQL; no inference from discovery, silence or expiry.
 All mutations and their existing core audit records share one transaction.
 """
 from __future__ import annotations
@@ -12,6 +12,9 @@ import sqlite3
 from pathlib import Path
 import time
 import uuid
+
+from .local_storage import (DB_ERRORS, copy_rows, is_postgres, marker, pg_initialize, pg_verify,
+                            retained_audit, serialize, supported)
 
 MAX_SUBNETS = 128
 MAX_RECORDS = 2048  # includes history; no automatic purge
@@ -37,13 +40,17 @@ _DDL = (
 )
 
 
-def supported(db):
-    return getattr(db, 'dialect', None) == 'sqlite'
+_ACTIONS = ('ipam_local_subnet_create', 'ipam_local_subnet_archive', 'ipam_local_subnet_restore',
+            'ipam_local_record_create', 'ipam_local_record_restore', 'ipam_local_record_cancel')
+_MESSAGE = 'Local IPAM storage contract missing or changed; recover the database before use.'
 
 
 def initialize(db):
-    """Additive SQLite-only bootstrap, never create tables from GET or POST."""
-    if not supported(db):
+    """Additive bootstrap at database open, never create tables from GET or POST."""
+    if getattr(db, 'dialect', None) == 'postgres':
+        return pg_initialize(db, key=_SCHEMA_KEY, version=_SCHEMA_VERSION, tables=_TABLES, ddls=_DDL,
+                             actions=_ACTIONS, message=_MESSAGE)
+    if getattr(db, 'dialect', None) != 'sqlite':
         return
     conn = db.conn
     with conn.transaction():
@@ -64,12 +71,15 @@ def initialize(db):
 
 
 def _retained_audit(conn):
-    return bool(conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='audit'").fetchone()
-                and conn.execute("SELECT 1 FROM audit WHERE action IN ('ipam_local_subnet_create','ipam_local_subnet_archive','ipam_local_subnet_restore','ipam_local_record_create','ipam_local_record_restore','ipam_local_record_cancel') LIMIT 1").fetchone())
+    return retained_audit(conn, _ACTIONS)
 
 
 def contains_local_data(conn):
-    """Refuse portability when a local registry or incomplete schema exists."""
+    """Verify the registry contract; True when registry rows or its audit exist."""
+    if is_postgres(conn):
+        if not pg_verify(conn, key=_SCHEMA_KEY, version=_SCHEMA_VERSION, tables=_TABLES, actions=_ACTIONS, message=_MESSAGE):
+            return False
+        return any(conn.execute('SELECT 1 AS present FROM '+table+' LIMIT 1').fetchone() for table in _TABLES) or _retained_audit(conn)
     names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
     present = names.intersection(_TABLES)
     if not present:
@@ -85,6 +95,13 @@ def contains_local_data(conn):
     if not marker or marker[0] != _SCHEMA_VERSION or stored != set(_DDL):
         raise RuntimeError('Local IPAM storage contract missing or changed; recover before changing backend.')
     return any(conn.execute('SELECT 1 FROM '+table+' LIMIT 1').fetchone() for table in _TABLES) or _retained_audit(conn)
+
+
+def migrate(source, target):
+    """Copy a verified SQLite registry (subnets before records) into PostgreSQL."""
+    if not contains_local_data(source):
+        return {table: 0 for table in _TABLES}
+    return {table: copy_rows(source, target, table) for table in _TABLES}
 
 
 def file_contains_local_data(path):
@@ -164,8 +181,7 @@ def validate_saved_registry(conn):
     """Validate the bounded registry inside the caller's consistent transaction."""
     try:
         contains_local_data(conn)
-        marker = conn.execute('SELECT value FROM storage_meta WHERE key=?', (_SCHEMA_KEY,)).fetchone()
-        if not marker or marker[0] != _SCHEMA_VERSION:
+        if marker(conn, _SCHEMA_KEY) != _SCHEMA_VERSION:
             raise ValueError('Schema unavailable.')
         subnets = [dict(r) for r in conn.execute('SELECT * FROM ipam_local_subnets LIMIT ?', (MAX_SUBNETS+1,)).fetchall()]
         records = [dict(r) for r in conn.execute('SELECT * FROM ipam_local_records LIMIT ?', (MAX_RECORDS+1,)).fetchall()]
@@ -237,7 +253,7 @@ def validate_saved_registry(conn):
                     raise ValueError('Cyclic recovery lineage.')
                 chain.add(node); node=rec_by_id[node]['restored_from']
             checked.update(chain)
-    except (ValueError, RuntimeError, sqlite3.Error, KeyError, TypeError, OverflowError) as exc:
+    except (ValueError, RuntimeError, *DB_ERRORS, KeyError, TypeError, OverflowError) as exc:
         raise ValueError('Local IPAM data integrity unavailable; recover from verified backup.') from exc
 
 
@@ -280,11 +296,11 @@ class LocalIPAM:
 
     def _audit(self, actor, action, target, detail):
         # Audit is part of this existing write transaction, not a second commit.
-        before = self.conn.execute('SELECT COALESCE(MAX(id),0) FROM audit').fetchone()[0]
+        before = self.conn.execute('SELECT COALESCE(MAX(id),0) AS n FROM audit').fetchone()['n']
         action = 'ipam_local_'+action
         self.db.audit(actor, action, target, detail)
         received = self.conn.execute('SELECT actor,action,target,detail FROM audit WHERE id>? ORDER BY id LIMIT 2', (before,)).fetchall()
-        if [tuple(r) for r in received] != [(actor,action,target,detail)]:
+        if [(r['actor'],r['action'],r['target'],r['detail']) for r in received] != [(actor,action,target,detail)]:
             raise ValueError('Local IPAM audit publication not confirmed; rolled back.')
 
     def snapshot(self, actor, subnet_id='', page=1, address=''):
@@ -352,6 +368,7 @@ class LocalIPAM:
     def add_subnet(self, actor, cidr, label):
         net, label = _network(cidr), _label(label)
         with self.conn.transaction():
+            serialize(self.conn, 'ipam_local')
             self._authorize(actor)
             validate_saved_registry(self.conn)
             rows = self.conn.execute('SELECT cidr FROM ipam_local_subnets LIMIT ?', (MAX_SUBNETS+1,)).fetchall()
@@ -371,6 +388,7 @@ class LocalIPAM:
 
     def subnet_lifecycle(self, actor, sid, revision, archive):
         with self.conn.transaction():
+            serialize(self.conn, 'ipam_local')
             self._authorize(actor)
             validate_saved_registry(self.conn)
             row=self._subnet(sid); self._current(row,revision)
@@ -407,6 +425,7 @@ class LocalIPAM:
 
     def add_record(self, actor, sid, revision, address, kind, label, days):
         with self.conn.transaction():
+            serialize(self.conn, 'ipam_local')
             self._authorize(actor)
             validate_saved_registry(self.conn)
             subnet=self._subnet(sid); self._current(subnet,revision)
@@ -416,6 +435,7 @@ class LocalIPAM:
 
     def cancel_record(self, actor, rid, revision):
         with self.conn.transaction():
+            serialize(self.conn, 'ipam_local')
             self._authorize(actor)
             validate_saved_registry(self.conn)
             row=self._record(rid); self._current(row,revision)
@@ -435,6 +455,7 @@ class LocalIPAM:
         A replacement retains the exact address, label, kind and lineage.
         """
         with self.conn.transaction():
+            serialize(self.conn, 'ipam_local')
             self._authorize(actor)
             validate_saved_registry(self.conn)
             row = self._record(rid)
@@ -459,6 +480,7 @@ class LocalIPAM:
     def restore_record(self, actor, rid, revision, days):
         """Explicit recovery creates a new record, never erases cancelled history."""
         with self.conn.transaction():
+            serialize(self.conn, 'ipam_local')
             self._authorize(actor)
             validate_saved_registry(self.conn)
             row=self._record(rid); self._current(row,revision)

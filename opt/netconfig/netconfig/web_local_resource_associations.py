@@ -1,5 +1,5 @@
 """Existing administrator-only template action; no execution or policy export."""
-import sqlite3
+from .local_storage import DB_ERRORS
 from .local_resource_associations import Associations
 from .local_policy_drafts import _TYPES
 from .web_local_policy_drafts import _e,_form,_value,open_button
@@ -66,5 +66,5 @@ def page(handler,sess,form):
         return send('<p>Administrator required.</p>',403)
     except ValueError as exc:
         return send('<p class=err>'+_e(exc)+'</p><p><a href="/device-templates">Reopen saved templates</a></p>',400)
-    except (sqlite3.Error,RuntimeError):
+    except (*DB_ERRORS,RuntimeError):
         return send('<p class=err>Local association storage unavailable. No automatic repair; reopen or recover from verified backup.</p>',409)

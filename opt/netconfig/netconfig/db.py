@@ -1739,20 +1739,10 @@ class Database:
             self.conn.close()
             raise
         self._stamp_schema_revision()
-        # INV-04 local registry has its own additive SQLite schema contract.
-        from .ipam_local import initialize as initialize_ipam
+        # Local administrative journals keep their own verified contract.
+        from .local_storage import initialize_all
         try:
-            initialize_ipam(self)
-            from .duty_planning_local import initialize as initialize_duty_planning
-            initialize_duty_planning(self)
-            from .local_policy_drafts import initialize as initialize_policy_drafts
-            initialize_policy_drafts(self)
-            from .local_support_lifecycle import initialize as initialize_support_lifecycle
-            initialize_support_lifecycle(self)
-            from .local_resource_associations import initialize as initialize_resource_associations
-            initialize_resource_associations(self)
-            from .local_channel_batches import initialize as initialize_channel_batches
-            initialize_channel_batches(self)
+            initialize_all(self)
         except BaseException:
             self.conn.close()
             raise

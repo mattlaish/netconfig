@@ -225,7 +225,7 @@ def test_bootstrap_idempotence_and_missing_constraint_refused(local):
         ipam.initialize(db)
 
 
-def test_postgres_refuses_local_data_before_contact(local,monkeypatch,tmp_path):
+def test_postgres_carries_registry_but_refuses_damage(local,monkeypatch,tmp_path):
     db,svc=local
     assert not ipam.file_contains_local_data(db.path)
     assert not ipam.file_contains_local_data(tmp_path/'absent')
@@ -236,12 +236,17 @@ def test_postgres_refuses_local_data_before_contact(local,monkeypatch,tmp_path):
         pytest.fail('No PostgreSQL connection allowed')
     import netconfig.postgres_core as pg
     monkeypatch.setattr(pg,'PostgresDatabase',refuse)
+    # The registry migrates now; only a damaged registry refuses the switch.
+    monkeypatch.setattr(pg,'PostgresDatabase',lambda *a,**k:'pg')
+    assert build_core_database({'core_db_backend':'postgres','pg_host':'db.invalid','pg_dbname':'nc'},db.path)=='pg'
+    db.conn.execute('DROP INDEX ipam_local_records_page');db.conn.commit()
+    monkeypatch.setattr(pg,'PostgresDatabase',refuse)
     with pytest.raises(RuntimeError,match='Local IPAM'):
-        build_core_database({'core_db_backend':'postgres'},db.path)
-    with pytest.raises(RuntimeError,match='local IPAM'):
+        build_core_database({'core_db_backend':'postgres','pg_host':'db.invalid','pg_dbname':'nc'},db.path)
+    with pytest.raises(RuntimeError,match='Local IPAM'):
         migrate_sqlite_to_postgres(db.path,object())
     with pytest.raises(ValueError):
-        ipam.LocalIPAM(SimpleNamespace(dialect='postgres',conn=None))
+        ipam.LocalIPAM(SimpleNamespace(dialect='mysql',conn=None))
 
 
 def test_web_admin_only_csrf_and_saved_records(console,monkeypatch):
@@ -275,12 +280,12 @@ def test_web_admin_only_csrf_and_saved_records(console,monkeypatch):
     assert console.request('POST','/ipam',rec,token=token)[0] in (303,403)
 
 
-def test_no_creation_on_pending_backend_switch(console):
+def test_registry_stays_available_on_pending_backend_switch(console):
+    # The registry migrates with the core data, so a pending switch no longer hides it.
     token=console.session('admin')
     console.m.settings['core_db_backend']='postgres'
     try:
-        assert console.request('GET','/ipam',token=token)[0]==403
-        assert console.request('POST','/ipam',{'csrf':'ux-csrf','action':'subnet-create','cidr':'192.0.2.0/24','label':'fixture'},token=token)[0]==403
+        assert console.request('GET','/ipam',token=token)[0]!=403
     finally:console.m.settings['core_db_backend']='sqlite'
 
 
@@ -298,14 +303,18 @@ def test_exact_lookup_unknown_and_no_scope_expansion(local):
     assert db.conn.total_changes==before
 
 
-def test_web_backend_switch_with_registry_refused_before_preflight(console,monkeypatch):
+def test_web_backend_switch_with_registry_reaches_preflight_unless_damaged(console,monkeypatch):
     svc=ipam.LocalIPAM(console.m.db);svc.add_subnet('tester','192.0.2.0/24','fixture')
-    token=console.session('admin')
-    monkeypatch.setattr('netconfig.postgres_core.preflight_core_postgres',lambda *a,**k:pytest.fail('Unexpected external preflight'))
+    token=console.session('admin'); seen=[]
+    monkeypatch.setattr('netconfig.postgres_core.preflight_core_postgres',lambda *a,**k:seen.append(1) or {'ok':False,'stage':'connection','error':'fixture'})
     form={'csrf':'ux-csrf','section':'db','db_scope':'core','core_db_backend':'postgres','core_db_application_name':'fixture','pg_host':'db.example.test','pg_port':'5432','pg_dbname':'fixture','pg_user':'fixture','pg_sslmode':'require','cluster_node_id':'','cluster_failure_domain':'','cluster_stale_seconds':'90','distributed_task_lease_seconds':'60'}
     status,_,body=console.request('POST','/settings-save',form,token=token)
-    assert status==400 and 'Local IPAM data cannot be moved' in body
+    # Saved registry data migrates: the switch proceeds to the PostgreSQL preflight.
+    assert seen and 'Local IPAM data cannot be moved' not in body
     assert console.m.settings['core_db_backend']=='sqlite'
+    seen.clear(); console.m.db.conn.execute('DROP INDEX ipam_local_records_page'); console.m.db.conn.commit()
+    status,_,body=console.request('POST','/settings-save',form,token=token)
+    assert status==400 and 'could not be verified' in body and not seen
 
 
 def test_incomplete_registry_refuses_portability(local):

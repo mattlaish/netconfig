@@ -76,7 +76,7 @@ def test_no_ticket_for_blocked_or_no_change(console,monkeypatch,mode):
     assert post(console,sid,old)[0]==400
 
 
-@pytest.mark.parametrize('mode',['planning','seed','allowlist','delegation','backend','workspace','disabled'])
+@pytest.mark.parametrize('mode',['planning','seed','allowlist','delegation','workspace','disabled'])
 def test_drift_after_preview_refused(console,monkeypatch,mode):
     m,sid,planner,form=web_case(console,monkeypatch)
     ticket,_=preview(console,sid,form); assert ticket
@@ -88,8 +88,6 @@ def test_drift_after_preview_refused(console,monkeypatch,mode):
         m.settings['smtp_to']+=',c@example.test'
     elif mode=='delegation':
         monkeypatch.delenv(policy.WEB_ENV)
-    elif mode=='backend':
-        m.settings['core_db_backend']='postgres'
     elif mode=='workspace':
         m.settings['workspace_alerts']='off'
     else: m.users.set_disabled('tester',True)

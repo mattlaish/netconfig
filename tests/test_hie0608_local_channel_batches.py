@@ -11,7 +11,7 @@ from test_web_ux import console, _device
 from test_parity03_channel_rollout_scheduled_maintenance import rollout_setup, sample
 from test_parity03_inheritance_discovery import apply
 from netconfig import local_channel_batches as batches, monitor_inheritance as policy
-from netconfig.device_templates import contains_local_data
+from netconfig.local_channel_batches import contains_local_data
 
 
 def setup(console, multiple=False):
@@ -223,7 +223,7 @@ def test_restore_second_writer_excluded_until_commit(console,monkeypatch):
     finally: other.close()
 
 
-def test_backup_and_backend_guard(console,tmp_path):
+def test_backup_and_damage_guard(console,tmp_path):
     m,p,batch=saved(console); conn=m.db.conn
     assert contains_local_data(conn)
     path=m.db.conn.execute('PRAGMA database_list').fetchone()[2]

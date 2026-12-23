@@ -12,6 +12,7 @@ import uuid
 from .sensor_channels import LIMITS, numeric, validate_definitions, validate_limits
 from .users import can
 from .storage_transactions import write_transaction
+from .local_storage import copy_rows, is_postgres, pg_initialize, pg_verify, supported
 
 _TABLE = 'local_channel_policy_batches'
 _KEY = 'local_channel_policy_batch_schema'
@@ -31,6 +32,8 @@ def _digest(value):
 
 
 def _schema(conn):
+    if is_postgres(conn):
+        return pg_verify(conn, key=_KEY, version='1', tables=(_TABLE,), actions=(_ACTION, _LINK), message='Local Channel batch storage incomplete; verified recovery required.')
     marker = conn.execute('SELECT value FROM storage_meta WHERE key=?', (_KEY,)).fetchone() if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='storage_meta'").fetchone() else None
     objects = conn.execute('SELECT type,sql FROM sqlite_master WHERE name=? COLLATE NOCASE', (_TABLE,)).fetchall()
     retained = conn.execute('SELECT 1 FROM audit WHERE action IN (?,?) LIMIT 1', (_ACTION,_LINK)).fetchone() if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='audit'").fetchone() else None
@@ -42,6 +45,8 @@ def _schema(conn):
 
 
 def initialize(db):
+    if db.dialect == 'postgres':
+        return pg_initialize(db, key=_KEY, version='1', tables=(_TABLE,), ddls=(_DDL,), actions=(_ACTION, _LINK), message='Local Channel batch storage incomplete; verified recovery required.')
     if db.dialect != 'sqlite':
         return
     with db.conn.transaction():
@@ -50,14 +55,19 @@ def initialize(db):
             db.conn.execute('INSERT INTO storage_meta(key,value,updated_ts) VALUES(?,?,?)', (_KEY, '1', datetime.now(timezone.utc).timestamp()))
 
 
+def migrate(source, target):
+    """Copy a verified SQLite journal; the PostgreSQL side is re-verified on use."""
+    return copy_rows(source, target, _TABLE) if _schema(source) else 0
+
+
 def contains_local_data(conn):
     return bool(_schema(conn) and (conn.execute('SELECT 1 FROM '+_TABLE+' LIMIT 1').fetchone() or conn.execute('SELECT 1 FROM audit WHERE action IN (?,?) LIMIT 1', (_ACTION,_LINK)).fetchone()))
 
 
 def authorize(manager, actor):
     from .optional_features import require
-    if manager.db.dialect != 'sqlite':
-        raise ValueError('Local Channel batch recovery requires SQLite.')
+    if not supported(manager.db):
+        raise ValueError('Local Channel batch recovery requires SQLite or PostgreSQL.')
     conn = manager.db.conn
     row = conn.execute('SELECT role,disabled FROM users WHERE username=?', (actor,)).fetchone()
     if not row or row['disabled'] or not can(row['role'], 'settings'):
@@ -138,7 +148,7 @@ def _load(conn, batch):
         raise ValueError('No complete saved Channel batch; legacy audit cannot reconstruct prior settings.')
     row = dict(r)
     audit = conn.execute('SELECT actor,detail FROM audit WHERE action=? AND target=? LIMIT 2', (_ACTION,batch)).fetchall()
-    if len(audit) != 1 or tuple(audit[0]) != (row['actor'], _detail(row)):
+    if len(audit) != 1 or (audit[0]['actor'], audit[0]['detail']) != (row['actor'], _detail(row)):
         raise ValueError('Channel batch audit missing or inconsistent.')
     try:
         payload = json.loads(row['payload'])
@@ -157,7 +167,7 @@ def _history_item(conn, batch):
     if row['restored_from']:
         parent = _load(conn, row['restored_from'])
         link = conn.execute('SELECT actor,detail FROM audit WHERE action=? AND target=? LIMIT 2', (_LINK,parent['id'])).fetchall()
-        if len(link)!=1 or tuple(link[0])!=(row['actor'],row['id']):
+        if len(link)!=1 or (link[0]['actor'],link[0]['detail'])!=(row['actor'],row['id']):
             raise ValueError('Channel batch restore link missing or inconsistent.')
         if parent['restored_from'] or any(row['payload'][k] != parent['payload'][k] for k in ('scope','group','source_id')):
             raise ValueError('Invalid Channel batch restore lineage.')
@@ -173,7 +183,7 @@ def _history_item(conn, batch):
     links = conn.execute('SELECT actor,detail FROM audit WHERE action=? AND target=? LIMIT 2', (_LINK,batch)).fetchall()
     if child:
         restored = _load(conn, child['id'])
-        if len(links) != 1 or tuple(links[0]) != (restored['actor'], child['id']):
+        if len(links) != 1 or (links[0]['actor'], links[0]['detail']) != (restored['actor'], child['id']):
             raise ValueError('Channel batch restore link missing or inconsistent.')
     elif links:
         raise ValueError('Channel batch restore history missing.')
@@ -182,8 +192,8 @@ def _history_item(conn, batch):
 
 def history(manager, actor, batch=None):
     """Latest 50 summaries or explicit historical batch, no target settings read."""
-    if manager.db.dialect != 'sqlite':
-        raise ValueError('Local Channel batch recovery requires SQLite.')
+    if not supported(manager.db):
+        raise ValueError('Local Channel batch recovery requires SQLite or PostgreSQL.')
     conn = manager.db.conn
     with conn.read_transaction():
         authorize(manager, actor)
@@ -232,15 +242,15 @@ def _proposal(manager, actor, batch):
 
 
 def preview_restore(manager, actor, batch):
-    if manager.db.dialect != 'sqlite':
-        raise ValueError('Local Channel batch recovery requires SQLite.')
+    if not supported(manager.db):
+        raise ValueError('Local Channel batch recovery requires SQLite or PostgreSQL.')
     with manager.db.conn.read_transaction():
         return _proposal(manager, actor, batch)
 
 
 def restore(manager, actor, approved):
-    if manager.db.dialect != 'sqlite':
-        raise ValueError('Local Channel batch recovery requires SQLite.')
+    if not supported(manager.db):
+        raise ValueError('Local Channel batch recovery requires SQLite or PostgreSQL.')
     conn = manager.db.conn
     with write_transaction(conn):
         fresh = _proposal(manager, actor, approved['batch'])

@@ -28,8 +28,8 @@ class WebIPAMLocalMixin:
         if not optional_features.enabled(self.manager, 'ipam'):
             self._ipam_error(sess, 'Local IP address management is off. Turn it on in Settings → Features.', 403)
             return False
-        if not supported(self.manager.db) or self.manager.settings.get('core_db_backend','sqlite') != 'sqlite':
-            self._ipam_error(sess, 'Local IPAM is available only on the SQLite backend. PostgreSQL / HA qualification is not available.', 403)
+        if not supported(self.manager.db):
+            self._ipam_error(sess, 'Local IPAM requires SQLite or PostgreSQL.', 403)
             return False
         return True
 

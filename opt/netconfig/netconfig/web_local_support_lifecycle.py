@@ -1,6 +1,6 @@
 """Administrator-only local reference journal. No runtime or external access."""
 from html import escape
-import sqlite3
+from .local_storage import DB_ERRORS
 from difflib import unified_diff
 
 from .local_support_lifecycle import Lifecycle, _rev
@@ -100,5 +100,5 @@ def page(handler, sess, form):
         return send('<p>Administrator required.</p>',403)
     except ValueError:
         return send('<p class="err">Lifecycle input, revision or retained history invalid. No automatic repair. Reopen and review.</p>'+open_button(handler._csrf_field()),400)
-    except (sqlite3.Error, RuntimeError):
+    except (*DB_ERRORS, RuntimeError):
         return send('<p class="err">Local lifecycle storage unavailable. Verified recovery required.</p>',409)

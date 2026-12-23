@@ -258,9 +258,5 @@ def test_web_admin_csrf_escaped_audit_only(console, monkeypatch):
     assert '&lt;script&gt;example&lt;/script&gt;' in body and '<script>example</script>' not in body
     assert db.conn.total_changes == before + 1
     assert console.request('POST','/ipam',save_form,token=token)[0] == 400
-    console.m.settings['core_db_backend']='postgres'
-    try:
-        assert console.request('POST','/ipam',form,token=token)[0] == 403
-    finally: console.m.settings['core_db_backend']='sqlite'
     console.m.users.set_role('tester','viewer')
     assert console.request('POST','/ipam',form,token=token)[0] in (303,403)

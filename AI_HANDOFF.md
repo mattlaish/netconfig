@@ -27,9 +27,13 @@ save on PostgreSQL) done in PATCH-20261222-15; stage 2 (pending markers) verifie
 PATCH-20261222-16; stage 3 in PATCH-20261222-17 (on PostgreSQL crash
 recovery is a fresh poll; staged payloads stay local by design); stage 4
 (live PG polling on the durable cycle) in PATCH-20261223-01; the old direct
-SNMP save path was removed in PATCH-20261223-02. Still SQLite-only: duty planning/drafts, Channel batch recovery, support
-lifecycle, grouped enrollment, Local IPAM; HA failover between real machines,
-devices, AlmaLinux and RPM not run.
+SNMP save path was removed in PATCH-20261223-02. PATCH-20261223-03: all local
+admin tools (Local IPAM, duty planning and its policy-draft review, Channel
+batches, support lifecycle, policy drafts, resource associations, grouped
+enrollment) run on PostgreSQL with a catalog contract and migrate from SQLite.
+Still SQLite-only: the saved monitor-check catalog (`monitor_checks`; migration
+refuses it). HA failover between real machines, devices, AlmaLinux and RPM not
+run.
 
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)
 

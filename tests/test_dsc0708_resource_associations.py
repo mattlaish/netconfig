@@ -214,19 +214,23 @@ def test_disabled_admin(local):
 
 def test_non_sqlite():
     with pytest.raises(ValueError):
-        Associations(SimpleNamespace(dialect='postgres'))
+        Associations(SimpleNamespace(dialect='mysql'))
 
 
 def test_migration_guard_and_missing_schema(local,monkeypatch):
     db=local[0];assert not contains_local_data(db.conn);bind(local)
     local[1].cancel('tester','pack',local[4],'1','cpu')
     assert contains_local_data(db.conn) and file_contains_local_data(db.path)
-    monkeypatch.setattr('netconfig.postgres_core.PostgresDatabase',lambda *a,**kw:pytest.fail('No external backend'))
-    with pytest.raises(RuntimeError,match='Saved setup templates'):
-        build_core_database({'core_db_backend':'postgres'},db.path)
-    with pytest.raises(RuntimeError,match='saved setup templates'):
-        migrate_sqlite_to_postgres(db.path,object())
+    # Associations migrate now; the backend switch opens PostgreSQL.
+    monkeypatch.setattr('netconfig.postgres_core.PostgresDatabase',lambda *a,**kw:'pg')
+    assert build_core_database({'core_db_backend':'postgres','pg_host':'db.invalid','pg_dbname':'nc'},db.path)=='pg'
     db.conn.execute('DROP TABLE local_resource_association_revisions');db.conn.commit()
+    # A damaged journal still refuses the switch before any PostgreSQL contact.
+    monkeypatch.setattr('netconfig.postgres_core.PostgresDatabase',lambda *a,**kw:pytest.fail('No external backend'))
+    with pytest.raises(RuntimeError):
+        build_core_database({'core_db_backend':'postgres','pg_host':'db.invalid','pg_dbname':'nc'},db.path)
+    with pytest.raises(RuntimeError):
+        migrate_sqlite_to_postgres(db.path,object())
     with pytest.raises(RuntimeError):
         contains_local_data(db.conn)
     with pytest.raises(RuntimeError):

@@ -5,6 +5,7 @@ import re
 
 from .local_policy_drafts import Drafts, _decode, _json, _ref, _rev, _TYPES, saved_comparison
 from .template_policy_draft import fields, _parse
+from .local_storage import copy_rows, is_postgres, pg_initialize, pg_verify, serialize
 
 _KEY = 'local_resource_association_schema'
 _ACTION = 'local_resource_association_revision'
@@ -21,6 +22,8 @@ def _hash(value):
 
 
 def _schema(conn):
+    if is_postgres(conn):
+        return pg_verify(conn, key=_KEY, version='1', tables=(_TABLE,), actions=(_ACTION,), message='Local resource association storage incomplete; verified recovery required.')
     marker=conn.execute('SELECT value FROM storage_meta WHERE key=?',(_KEY,)).fetchone() if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='storage_meta'").fetchone() else None
     objects=conn.execute('SELECT type,sql FROM sqlite_master WHERE name=? COLLATE NOCASE',(_TABLE,)).fetchall()
     retained=conn.execute('SELECT 1 FROM audit WHERE action=? LIMIT 1',(_ACTION,)).fetchone() if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='audit'").fetchone() else None
@@ -32,12 +35,19 @@ def _schema(conn):
 
 
 def initialize(db):
-    if db.dialect!='sqlite':
+    if db.dialect == 'postgres':
+        return pg_initialize(db, key=_KEY, version='1', tables=(_TABLE,), ddls=(_DDL,), actions=(_ACTION,), message='Local resource association storage incomplete; verified recovery required.')
+    if db.dialect != 'sqlite':
         return
     with db.conn.transaction():
         if not _schema(db.conn):
             db.conn.execute(_DDL)
             db.conn.execute('INSERT INTO storage_meta(key,value,updated_ts) VALUES(?,?,?)',(_KEY,'1',datetime.now(timezone.utc).timestamp()))
+
+
+def migrate(source, target):
+    """Copy a verified SQLite journal; the PostgreSQL side is re-verified on use."""
+    return copy_rows(source, target, _TABLE) if _schema(source) else 0
 
 
 def contains_local_data(conn):
@@ -136,6 +146,7 @@ class Associations:
 
     def confirm(self,actor,name,rev,expected,draft_revision,cap,sensor_id,confirmation):
         with self.conn.transaction():
+            serialize(self.conn,'local_policy_draft_revisions')  # one lock with draft saves
             binding,token,_=self._proposal(actor,name,rev,expected,draft_revision,cap,sensor_id)
             if type(confirmation) is not str or confirmation!=token:
                 raise ValueError('Reviewed association changed. Review again.')
@@ -143,6 +154,7 @@ class Associations:
 
     def cancel(self,actor,name,rev,expected,cap):
         with self.conn.transaction():
+            serialize(self.conn,'local_policy_draft_revisions')  # one lock with draft saves
             _,_,rows,active=self._state(actor,name,rev)
             if _rev(expected)!=len(rows) or cap not in active:
                 raise ValueError('Association changed or unavailable. Reopen and review.')

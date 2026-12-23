@@ -49,20 +49,21 @@ def test_template_guard_missing_audited_table(console):
         templates.file_contains_local_data(console.m.db.path)
 
 
-def test_template_only_pg_guard_before_target_access(console,monkeypatch):
+def test_templates_no_longer_block_backend_switch(console,monkeypatch):
     s=packs(console); before=s.get('pack')
     def forbidden(*a,**k):
         pytest.fail('No PostgreSQL or external preflight allowed')
     monkeypatch.setattr('netconfig.postgres_core.PostgresDatabase',forbidden)
-    monkeypatch.setattr('netconfig.postgres_core.preflight_core_postgres',forbidden)
+    seen=[]
+    monkeypatch.setattr('netconfig.postgres_core.preflight_core_postgres',lambda *a,**k:seen.append(1) or {'ok':False,'stage':'connection','error':'fixture'})
     path=console.m.db.path
-    with pytest.raises(RuntimeError,match='Saved setup templates'):
-        build_core_database({'core_db_backend':'postgres'},path)
-    with pytest.raises(RuntimeError,match='saved setup templates'):
-        migrate_sqlite_to_postgres(path,object())
+    # Saved templates migrate now: no refusal before PostgreSQL contact.
+    monkeypatch.setattr('netconfig.postgres_core.PostgresDatabase',lambda *a,**k:'pg')
+    assert build_core_database({'core_db_backend':'postgres','pg_host':'db.invalid','pg_dbname':'nc'},path)=='pg'
     form={'csrf':'ux-csrf','section':'db','db_scope':'core','core_db_backend':'postgres','core_db_application_name':'fixture','pg_host':'db.example.test','pg_port':'5432','pg_dbname':'fixture','pg_user':'fixture','pg_sslmode':'require','cluster_node_id':'','cluster_failure_domain':'','cluster_stale_seconds':'90','distributed_task_lease_seconds':'60'}
     status,_,body=console.request('POST','/settings-save',form,token=console.session())
-    assert status==400 and 'Saved setup templates cannot be moved' in body
+    # The template guard is gone; the (forbidden) PostgreSQL preflight is what refuses.
+    assert seen and 'Saved setup templates cannot be moved' not in body
     assert console.m.settings['core_db_backend']=='sqlite' and s.get('pack')==before
 
 

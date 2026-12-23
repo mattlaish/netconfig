@@ -253,5 +253,4 @@ def validate_template_rows(manager, ident, rows):
 
     # Bind the retained reviewed run, not a claim of physical identity. Current
     # hints and freshness are still independently checked at every apply.
-    if manager.db.dialect == 'sqlite':
-        return hashlib.sha256(json.dumps(dict(row),sort_keys=True,allow_nan=False).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(dict(row),sort_keys=True,allow_nan=False).encode()).hexdigest()

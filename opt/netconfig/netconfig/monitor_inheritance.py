@@ -467,9 +467,9 @@ def apply_channel_rollout(manager, approved, actor):
     import uuid
     conn = manager.db.conn
     with write_transaction(conn):
-        local = manager.db.dialect == 'sqlite'
+        from . import local_channel_batches as batches
+        local = batches.supported(manager.db)
         if local:
-            from . import local_channel_batches as batches
             batches.authorize(manager, actor)
         fresh = _channel_rollout_preview(manager, approved['group'], approved['source_id'])
         if fresh != approved:
