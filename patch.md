@@ -1,3 +1,34 @@
+## PATCH-20261224-01 — FLW-06 NetFlow sampling and exporter time
+
+- Sampling: v5 header sampling interval, v9 sampler options (SAMPLING_INTERVAL
+  34, or FLOW_SAMPLER_ID 48 + FLOW_SAMPLER_RANDOM_INTERVAL 50, kept per
+  exporter and source ID) and per-record 34/48 are applied. `bytes`/`packets`
+  are now estimated totals (observed x N); observed counters stay in
+  `raw_bytes`/`raw_packets`, with `sampling` and `sampling_source`.
+  Exporters that report no sampling are counted as unsampled.
+- Exporter time: v5 record First/Last and v9 FIRST/LAST_SWITCHED (sysUptime,
+  32-bit wrap safe) or flowStart/EndMilliseconds set the flow start and end.
+  Trusted only when the end is within an hour before to five minutes after
+  receipt and the exporter clock is set; otherwise receive time
+  (`time_source`).
+- Analysis spreads each flow's bytes over the intervals it ran and counts only
+  the part inside the window, so a long flow exported at its active timeout no
+  longer shows as one spike, and peak rates are real. Totals list the
+  sampling intervals seen; the traffic page labels estimated totals and its
+  footnote describes the new time and sampling semantics.
+- Flow history (PostgreSQL) gains additive `start_ts` and `sampling` columns
+  (added on the next schema check; older rows read as unsampled point flows).
+- IPFIX (operator-attested unsampled profiles) unchanged. Not done: an
+  operator override for exporters that sample without reporting it.
+- Capability register: FLW-06 planned -> partial (19/127/12/2).
+- Tests: `tests/test_flw06_sampling_time.py` (10), one native PostgreSQL
+  history test (column upgrade and round trip); one v5 and one IPFIX
+  pipeline assertion updated for the added fields. Queued (not yet written)
+  history rows now have the same shape as saved rows. Unit suite 6,053 passed
+  (4 sandbox-only failures); NetFlow-related set 669 passed after the last
+  change; PostgreSQL tier 98 passed (2 need CI SSH/SNMP services). Release
+  metadata regenerated.
+
 ## PATCH-20261223-06 — Mask saved configs in every web view for non-admins
 
 - Security fix: `/raw`, `/diff` and the device page (stored config, "Changes

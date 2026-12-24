@@ -21,13 +21,13 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 | 狀態 | 項目數 | 定義 |
 | --- | ---: | --- |
 | 已有來源功能 | 19 | 已有來源功能，不等於全廠牌或實機資格驗證完成 |
-| 部分實作 | 126 | 已有部分能力或基礎，本列完整驗收尚未達成 |
-| 待實作 | 13 | 待實作，不是已提供功能 |
+| 部分實作 | 127 | 已有部分能力或基礎，本列完整驗收尚未達成 |
+| 待實作 | 12 | 待實作，不是已提供功能 |
 | 待核對 | 2 | 須重新核對來源，未認定完成 |
 
 ## 分段交付
 
-2026-12-22 狀態同步：D-series（PARITY-01～06、10）已有來源程式與測試的 35 項由「待實作」改為「部分實作」，各附程式與測試證據；沒有任何項目升為「已有來源功能」，完整驗收仍未達成。仍待實作 13 項：SITE-05/08/14、NOC-08、ADP-17/18/22/24、NET-07/09/10、FLW-06、CFG-08（2026-12-23 CFG-02 設定檔全文搜尋改為部分實作）。原生 PostgreSQL／HA、實機與 AlmaLinux 均未執行；67.16 RPM 未重建。 現有資料庫增長、介面噪音、路由過期和 UI 缺陷也在清單中，不能用新增功能取代修正。
+2026-12-22 狀態同步：D-series（PARITY-01～06、10）已有來源程式與測試的 35 項由「待實作」改為「部分實作」，各附程式與測試證據；沒有任何項目升為「已有來源功能」，完整驗收仍未達成。仍待實作 12 項：SITE-05/08/14、NOC-08、ADP-17/18/22/24、NET-07/09/10、CFG-08（2026-12-23 CFG-02 設定檔全文搜尋、2026-12-24 FLW-06 採樣比例與 exporter 時間改為部分實作）。原生 PostgreSQL／HA、實機與 AlmaLinux 均未執行；67.16 RPM 未重建。 現有資料庫增長、介面噪音、路由過期和 UI 缺陷也在清單中，不能用新增功能取代修正。
 
 | 分段 | 可操作結果 | 範圍 | 進度 |
 | --- | --- | --- | --- |
@@ -288,14 +288,14 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 | FLW-03 | exporter 身份與別名 | 部分實作 | 來源 IP、Host/IP 和 observation domain 可查與設定。 |
 | FLW-04 | 來源／目的／服務／Connection 排名 | 已有來源功能 | 已有時段、篩選、圖與匯出。 |
 | FLW-05 | DB 聚合、索引與查詢上限 | 部分實作 | 只讀最新 200,000 筆不能冒充完整長時間結果。 |
-| FLW-06 | 採樣比例與 exporter 時間 | 待實作 | 吞吐率與總量要有正確採樣和時間語義。 |
+| FLW-06 | 採樣比例與 exporter 時間 | 部分實作 | 吞吐率與總量要有正確採樣和時間語義。 |
 | FLW-07 | sequence gap／UDP drop／模板期限 | 部分實作 | 區分沒收到、解不了、排隊滿及 DB 寫失敗。 |
 | FLW-08 | 背壓與有界磁碟暫存 | 部分實作 | 不靠無上限 RAM 或資料庫掩飾寫入速度不足。 |
 | FLW-09 | 方向、AS、QoS 與應用識別 | 部分實作 | port 猜服務不能冒充 DPI/NBAR，資料來源要宣告。 |
 | FLW-10 | 7 天明細／30 天每日總量 | 已有來源功能 | 保留目前政策，缺口和彙總範圍可查。 |
 | FLW-11 | 流量、健康、SLA 與拓撲聯動 | 部分實作 | 由繁忙介面下鑽來源目的，對照同時間健康。 |
 
-已核對的來源入口：[ipfix_offline.py](opt/netconfig/netconfig/ipfix_offline.py)、[ipfix_runtime.py](opt/netconfig/netconfig/ipfix_runtime.py)、[netflow.py](opt/netconfig/netconfig/netflow.py)、[netflow_history.py](opt/netconfig/netconfig/netflow_history.py)、[web_traffic.py](opt/netconfig/netconfig/web_traffic.py)、[test_d01_ipfix_integration.py](tests/test_d01_ipfix_integration.py)、[test_flw02_offline_ipfix.py](tests/test_flw02_offline_ipfix.py)。
+已核對的來源入口：[ipfix_offline.py](opt/netconfig/netconfig/ipfix_offline.py)、[ipfix_runtime.py](opt/netconfig/netconfig/ipfix_runtime.py)、[netflow.py](opt/netconfig/netconfig/netflow.py)、[netflow_history.py](opt/netconfig/netconfig/netflow_history.py)、[web_traffic.py](opt/netconfig/netconfig/web_traffic.py)、[test_netflow_history_postgres.py](tests/integration/test_netflow_history_postgres.py)、[test_d01_ipfix_integration.py](tests/test_d01_ipfix_integration.py)、[test_flw02_offline_ipfix.py](tests/test_flw02_offline_ipfix.py)、[test_flw06_sampling_time.py](tests/test_flw06_sampling_time.py)。
 
 ### CFG · 設定、合規與變更管理
 

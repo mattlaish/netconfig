@@ -41,3 +41,39 @@ def test_real_postgres_history_restart_retention_and_unsigned_counters():
             assert restarted.read(now - 86400, now, exporter="other")[0] == []
         finally:
             admin.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
+
+
+@pytest.mark.integration
+def test_real_postgres_history_keeps_flow_start_and_sampling_and_upgrades_old_tables():
+    dsn = os.environ.get("NETCONFIG_TEST_FLOW_PG_DSN")
+    if not dsn:
+        pytest.skip("NETCONFIG_TEST_FLOW_PG_DSN required for isolated-schema PostgreSQL qualification")
+    psycopg = pytest.importorskip("psycopg")
+    from psycopg import sql
+    from psycopg.conninfo import make_conninfo
+    from netconfig.netflow_history import TABLE
+    schema = "flow_test_" + uuid.uuid4().hex
+    with psycopg.connect(dsn, connect_timeout=5, autocommit=True) as admin:
+        admin.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
+        try:
+            conninfo = make_conninfo(dsn, options=f"-c search_path={schema}")
+            # A table from before FLW-06, with one saved row.
+            with psycopg.connect(conninfo, autocommit=True) as old:
+                old.execute(f"CREATE TABLE {TABLE} (record_id text PRIMARY KEY, ts double precision NOT NULL, "
+                            "exporter text NOT NULL, src text NOT NULL, dst text NOT NULL, sport integer NOT NULL, "
+                            "dport integer NOT NULL, proto text NOT NULL, packets numeric(20,0) NOT NULL, "
+                            "bytes numeric(20,0) NOT NULL)")
+                now = time.time()
+                old.execute(f"INSERT INTO {TABLE} VALUES ('old',%s,'192.0.2.1','10.0.0.1','203.0.113.1',1,2,'TCP',1,100)",
+                            (now - 30,))
+            backend = PgFlowHistory(conninfo=conninfo)
+            assert backend.check_flow_ready()["ok"]  # adds the new columns
+            row = {"record_id": uuid.uuid4().hex, "ts": now - 10, "start_ts": now - 610, "sampling": 100,
+                   "exporter": "192.0.2.1", "src": "10.0.0.2", "dst": "203.0.113.2", "sport": 50000,
+                   "dport": 443, "proto": "TCP", "packets": 300, "bytes": 40000}
+            backend.write([row])
+            rows = {r["record_id"]: r for r in backend.read(now - 3600, now)[0]}
+            assert rows[row["record_id"]]["start"] == now - 610 and rows[row["record_id"]]["sampling"] == 100
+            assert rows["old"]["start"] == now - 30 and rows["old"]["sampling"] == 1  # old rows: point, unsampled
+        finally:
+            admin.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))

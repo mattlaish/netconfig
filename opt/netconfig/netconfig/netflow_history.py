@@ -1,8 +1,9 @@
 """seven-day detailed PostgreSQL flow history, with bounded asynchronous write buffering.
 
-Uses the existing History PostgreSQL connection, not the Core Database. Receive
-timestamps and decoded counters are preserved; this is not lossless UDP capture
-or exporter-time/sampling correction. No credentials appear in status/errors.
+Uses the existing History PostgreSQL connection, not the Core Database. Each row
+keeps the flow end time (exporter time when trusted, else receive time), its
+start time and sampling interval (FLW-06), with counters already scaled to
+estimated totals. Not lossless UDP capture. No credentials appear in status/errors.
 """
 from collections import deque
 import math
@@ -22,6 +23,21 @@ COLUMNS = ("record_id", "ts", "exporter", "src", "dst", "sport", "dport",
            "proto", "packets", "bytes")
 TABLE = "netconfig_flow_history"
 PROVENANCE = "ipfix_provenance"
+# FLW-06 additive columns; older tables without them stay readable.
+TIMING = ("start_ts", "sampling")
+MAX_SAMPLING = 1 << 24
+
+
+def _timing(flow, ts):
+    start = flow.get("start", ts)
+    start = float(ts if start is None else start)
+    if not math.isfinite(start) or not ts - 86400 <= start <= ts:
+        start = ts
+    sampling = flow.get("sampling", 1)
+    sampling = 1 if sampling is None else int(sampling)
+    if not 1 <= sampling <= MAX_SAMPLING:
+        raise ValueError("invalid sampling interval")
+    return start, sampling
 
 
 def _provenance(flow):
@@ -63,6 +79,10 @@ class PgFlowHistory(ifhistory.PgHistory):
                   "exporter text NOT NULL, src text NOT NULL, dst text NOT NULL, "
                   "sport integer NOT NULL, dport integer NOT NULL, proto text NOT NULL, "
                   "packets numeric(20,0) NOT NULL, bytes numeric(20,0) NOT NULL)")
+        present = [d[0] for d in c.execute(f"SELECT * FROM {TABLE} LIMIT 0").description]
+        for column, kind in (("start_ts", "double precision"), ("sampling", "integer")):
+            if column not in present:
+                c.execute(f"ALTER TABLE {TABLE} ADD COLUMN {column} {kind}")
         c.execute(f"CREATE INDEX IF NOT EXISTS idx_{TABLE}_ts ON {TABLE} (ts)")
         c.execute(f"CREATE INDEX IF NOT EXISTS idx_{TABLE}_exporter_ts "
                   f"ON {TABLE} (exporter, ts)")
@@ -86,14 +106,19 @@ class PgFlowHistory(ifhistory.PgHistory):
     @staticmethod
     def _insert(c, flows):
         legacy, ipfix = [], []
+        timed = any(k in f for f in flows for k in TIMING)
+        if timed:
+            present = [d[0] for d in c.execute(f"SELECT * FROM {TABLE} LIMIT 0").description]
+            timed = all(k in present for k in TIMING)
+        names = (*COLUMNS, *TIMING) if timed else COLUMNS
         for f in flows:
-            row = tuple(f[k] for k in COLUMNS)
+            row = tuple(f.get(k) for k in names)
             provenance = _provenance(f)
             if provenance is None:
                 legacy.append(row)
             else:
                 checked = dict(f, **_ipfix_numbers(f))
-                ipfix.append((*(checked[k] for k in COLUMNS), json.dumps(provenance, sort_keys=True, allow_nan=False)))
+                ipfix.append((*(checked.get(k) for k in names), json.dumps(provenance, sort_keys=True, allow_nan=False)))
         # D01 schema increment is lazy, only on an accepted IPFIX write; no
         # read-path DDL or change to legacy rows/retention/queue policy.
         if ipfix:
@@ -101,15 +126,16 @@ class PgFlowHistory(ifhistory.PgHistory):
             if PROVENANCE not in columns:
                 c.execute(f"ALTER TABLE {TABLE} ADD COLUMN IF NOT EXISTS {PROVENANCE} text")
         with c.cursor() as cur:
+            marks = ",".join(["%s"] * len(names))
             if legacy:
                 cur.executemany(
-                    f"INSERT INTO {TABLE} ({','.join(COLUMNS)}) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                    f"INSERT INTO {TABLE} ({','.join(names)}) "
+                    f"VALUES ({marks}) "
                     "ON CONFLICT (record_id) DO NOTHING", legacy)
             if ipfix:
                 cur.executemany(
-                    f"INSERT INTO {TABLE} ({','.join(COLUMNS)},{PROVENANCE}) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                    f"INSERT INTO {TABLE} ({','.join(names)},{PROVENANCE}) "
+                    f"VALUES ({marks},%s) "
                     "ON CONFLICT (record_id) DO NOTHING", ipfix)
 
     def check_flow_ready(self):
@@ -189,12 +215,17 @@ class PgFlowHistory(ifhistory.PgHistory):
             # Old tables without D01's optional column remain readable. The
             # fixed table schema is inspected without DDL or external data.
             columns = [d[0] for d in c.execute(f"SELECT * FROM {TABLE} LIMIT 0").description]
-            selected = (*COLUMNS, PROVENANCE) if PROVENANCE in columns else COLUMNS
+            selected = (*COLUMNS, *(k for k in TIMING if k in columns),
+                        *((PROVENANCE,) if PROVENANCE in columns else ()))
             rows = c.execute(f"SELECT {','.join(selected)} FROM {TABLE} WHERE {where} "
                              "ORDER BY ts DESC, record_id DESC LIMIT %s", args).fetchall()
         flows = [dict(zip(selected, row, strict=True)) for row in rows[:limit]]
         for f in flows:
             f["ts"] = float(f["ts"])
+            start = f.pop("start_ts", None)
+            f["start"] = f["ts"] if start is None else float(start)
+            sampling = f.pop("sampling", None)
+            f["sampling"] = 1 if sampling is None else int(sampling)
             raw = f.pop(PROVENANCE, None)
             if raw is not None:
                 f[PROVENANCE] = json.loads(raw)
@@ -283,6 +314,7 @@ class FlowHistory:
                     row["ts"] = float(row["ts"])
                     if not math.isfinite(row["ts"]):
                         raise ValueError("invalid timestamp")
+                    row["start_ts"], row["sampling"] = _timing(f, row["ts"])
                     for key in ("sport", "dport", "packets", "bytes"):
                         row[key] = int(row[key])
                         upper = 65535 if key in ("sport", "dport") else (1 << 64) - 1
@@ -420,6 +452,8 @@ class FlowHistory:
         with self._lock:
             pending = [dict(f) for f in self._pending if since <= f["ts"] <= until
                        and (not exporter or f["exporter"] == exporter)]
+        for f in pending:  # same shape as rows read back from PostgreSQL
+            f["start"] = f.pop("start_ts", f["ts"])
         backend = None
         try:
             backend = self.provider()

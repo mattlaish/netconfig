@@ -124,4 +124,8 @@ def test_existing_v5_parser_unchanged():
     struct.pack_into('!II',record,16,3,400)
     struct.pack_into('!HH',record,32,12345,443)
     record[38] = 6
-    assert NetflowParser().parse(header+record,'192.0.2.10',now=100) == [dict(ts=100,exporter='192.0.2.10',src='192.0.2.1',dst='198.51.100.2',sport=12345,dport=443,proto='TCP',packets=3,bytes=400)]
+    # Decoded fields unchanged; FLW-06 adds time/sampling provenance. A zero
+    # exporter clock and zero sampling field mean receive time, unsampled.
+    flow = NetflowParser().parse(header+record,'192.0.2.10',now=100)
+    assert flow == [dict(ts=100,exporter='192.0.2.10',src='192.0.2.1',dst='198.51.100.2',sport=12345,dport=443,proto='TCP',packets=3,bytes=400,
+                         raw_bytes=400,raw_packets=3,sampling=1,sampling_source='none',start=100,time_source='received')]
