@@ -3,7 +3,7 @@ import csv
 from datetime import datetime
 import html
 import io
-import sqlite3
+from .local_storage import DB_ERRORS
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
@@ -38,8 +38,8 @@ class WebDutyPlanningMixin:
             self._duty_error(sess,'Administrator required.',403); return False
         if not workspaces.visible(self.manager,'alerts'):
             self._workspace_off('alerts',sess); return False
-        if not supported(self.manager.db) or self.manager.settings.get('core_db_backend','sqlite')!='sqlite':
-            self._duty_error(sess,'Local duty planning requires SQLite. PostgreSQL / HA are not qualified.',403); return False
+        if not supported(self.manager.db):
+            self._duty_error(sess,'Local duty planning requires SQLite or PostgreSQL.',403); return False
         return True
 
     def _duty_form(self,action,revision,month,controls,button,fields=None):
@@ -145,7 +145,7 @@ class WebDutyPlanningMixin:
             ctx=duty_policy_draft.form_context(self.manager,sess['username'])
             if ctx['revision']!=rev:
                 raise ValueError('Planning revision changed; reload.')
-        except (ValueError,PermissionError,RuntimeError,sqlite3.Error) as exc:
+        except (ValueError,PermissionError,RuntimeError,*DB_ERRORS) as exc:
             return body+f'<p>{e(exc) if isinstance(exc,ValueError) else "Draft review unavailable."}</p></div>'
         body+=f'<p>Team: {e(ctx["team"])} · Time zone: {e(ctx["timezone"])} · Policy authority: {e(ctx["authority"])}</p>'
         controls='<label>First date<input type="date" name="start" required></label><label>Last date<input type="date" name="end" required></label>'
@@ -200,7 +200,7 @@ class WebDutyPlanningMixin:
             if action=='policy-draft':
                 try:
                     return self._duty_policy_action(val,sess)
-                except (RuntimeError,sqlite3.Error):
+                except (RuntimeError,*DB_ERRORS):
                     return self._duty_error(sess,'Draft review unavailable.',400)
             if action not in ACTIONS or set(val)!=ACTIONS[action]|{'csrf','action','revision','month'}:
                 raise ValueError('Invalid fields.')

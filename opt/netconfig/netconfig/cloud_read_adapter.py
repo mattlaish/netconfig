@@ -425,8 +425,9 @@ def reserve(manager,job,*,scheduled=False,enqueue_manual=False):
     from .stop_checks import active
     from .monitor_schedule import jobs_for
     conn=manager.db.conn
-    if getattr(manager.db,'dialect','sqlite')!='sqlite':
-        raise ValueError('Cloud monitoring requires local SQLite')
+    from .service_channels import adapter_backend_allowed
+    if not adapter_backend_allowed(manager,KIND):
+        raise ValueError('Cloud monitoring is not available on this storage backend')
     ident=binding(job.get('host'),job.get('expected'))
     if not ident or job.get('kind')!=KIND or job.get('target')!=target_for(ident):
         raise ValueError('Cloud job not admitted')

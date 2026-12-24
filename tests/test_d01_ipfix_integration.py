@@ -353,7 +353,8 @@ def test_full_pipeline_ring_pending_history_restart_analysis_csv_daily(manager, 
     assert worker.status()['written'] == 1 and worker.status()['pending'] == 0
     stored = nh.PgFlowHistory().read(now-10,now+1,exporter=key)[0]
     assert stored == pending and stored[0]['bytes'] == 2**53+1
-    assert nh.PgFlowHistory().read(now-10,now+1,exporter=SOURCE[0])[0] == [legacy]
+    # FLW-06: rows saved without timing read back as unsampled point flows.
+    assert nh.PgFlowHistory().read(now-10,now+1,exporter=SOURCE[0])[0] == [dict(legacy, start=legacy['ts'], sampling=1)]
     replace(store, [])  # saved records remain after admission revoked
     restarted = nf.Collector(history=nh.FlowHistory(lambda: nh.PgFlowHistory()))
     report = manager.operations_console.traffic(restarted,now=now+1,exporter=key,query='HTTPS')

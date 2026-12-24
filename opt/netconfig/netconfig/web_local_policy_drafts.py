@@ -1,6 +1,6 @@
 """Admin-only HTML review of saved non-executable proposals; no apply route."""
 from html import escape
-import sqlite3
+from .local_storage import DB_ERRORS
 
 from .local_policy_drafts import Drafts, _TYPES, _rev
 from .template_policy_draft import fields
@@ -113,5 +113,5 @@ def page(handler,sess,form):
         return send('<p>Administrator required.</p>',403)
     except ValueError as exc:
         return send('<p class=err>'+_e(exc)+'</p><p><a href="/device-templates">Reopen saved templates</a></p>',400)
-    except (sqlite3.Error,RuntimeError):
+    except (*DB_ERRORS,RuntimeError):
         return send('<p class=err>Local draft storage unavailable. No automatic repair; reopen or recover from verified backup.</p>',409)

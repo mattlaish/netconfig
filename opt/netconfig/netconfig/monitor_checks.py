@@ -1,4 +1,4 @@
-"""Problem 6 saved-check parsing and SQLite configuration storage.
+"""Problem 6 saved-check parsing and configuration storage (SQLite or PostgreSQL).
 
 The existing inventory fields remain the execution authority. Preserve legacy
 identity and parser behavior. No network or credential I/O is performed here.
@@ -40,6 +40,34 @@ import uuid
 
 _STORAGE_KEY = 'monitor_checks_config_migration'
 _STORAGE_VALUE = 'legacy-config-v1'
+_TABLE = 'monitor_checks'
+_DDL = '''CREATE TABLE monitor_checks (
+            id TEXT PRIMARY KEY NOT NULL,
+            device TEXT NOT NULL REFERENCES devices(name) ON UPDATE CASCADE ON DELETE CASCADE,
+            kind TEXT NOT NULL, target TEXT NOT NULL, expected_json TEXT NOT NULL,
+            host_digest TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision >= 1),
+            UNIQUE(device,kind,target))'''
+_MESSAGE = 'Monitor configuration migration state inconsistent.'
+
+
+def _is_pg(conn):
+    return getattr(conn, 'dialect', 'sqlite') == 'postgres'
+
+
+def _ready(conn):
+    """True when the catalog is in use; refuse an inconsistent one on either backend."""
+    from .local_storage import marker, pg_verify, table_present
+    if _is_pg(conn):
+        return pg_verify(conn, key=_STORAGE_KEY, version=_STORAGE_VALUE, tables=(_TABLE,),
+                         actions=('monitor_config_identity',), message=_MESSAGE)
+    mark = marker(conn, _STORAGE_KEY)
+    if mark is None:
+        if table_present(conn, _TABLE):
+            raise RuntimeError('Unmarked monitor configuration table; manual review required.')
+        return False
+    if mark != _STORAGE_VALUE:
+        raise RuntimeError('Unknown monitor configuration storage marker.')
+    return True
 
 
 def _config_types(dev):
@@ -97,8 +125,29 @@ def _sync_config(conn, before, after):
     return old, _assert_config(conn, after)
 
 
+def _backfill(conn):
+    # Page by existing name; no new configuration, no credentials or history writes.
+    last = None
+    while True:
+        if last is None:
+            batch = conn.execute('SELECT * FROM devices ORDER BY name LIMIT 128').fetchall()
+        else:
+            batch = conn.execute('SELECT * FROM devices WHERE name>? ORDER BY name LIMIT 128', (last,)).fetchall()
+        if not batch:
+            break
+        for row in batch:
+            _sync_config(conn, None, dict(row))
+        last = batch[-1]['name']
+
+
 def migrate_config(conn):
     """Atomic local additive migration, never a runtime admission or history rewrite."""
+    if _is_pg(conn):
+        from types import SimpleNamespace
+        from .local_storage import pg_initialize
+        return pg_initialize(SimpleNamespace(conn=conn), key=_STORAGE_KEY, version=_STORAGE_VALUE,
+                             tables=(_TABLE,), ddls=(_DDL,), actions=('monitor_config_identity',),
+                             message=_MESSAGE, shadow=('devices',), on_create=_backfill)
     if getattr(conn, 'dialect', 'sqlite') != 'sqlite':
         raise ValueError('Monitor configuration migration is not qualified on this backend.')
     with conn.transaction():
@@ -106,47 +155,49 @@ def migrate_config(conn):
         marker = conn.execute('SELECT value FROM storage_meta WHERE key=?', (_STORAGE_KEY,)).fetchone()
         if marker:
             if marker['value'] != _STORAGE_VALUE or not present:
-                raise RuntimeError('Monitor configuration migration state inconsistent.')
+                raise RuntimeError(_MESSAGE)
             return
         if present:
             raise RuntimeError('Unmarked monitor configuration table; manual review required.')
-        conn.execute('''CREATE TABLE monitor_checks (
-            id TEXT PRIMARY KEY NOT NULL,
-            device TEXT NOT NULL REFERENCES devices(name) ON UPDATE CASCADE ON DELETE CASCADE,
-            kind TEXT NOT NULL, target TEXT NOT NULL, expected_json TEXT NOT NULL,
-            host_digest TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision >= 1),
-            UNIQUE(device,kind,target))''')
-        # Page by existing name; no new configuration, no credentials or history writes.
-        last = None
-        while True:
-            if last is None:
-                batch = conn.execute('SELECT * FROM devices ORDER BY name LIMIT 128').fetchall()
-            else:
-                batch = conn.execute('SELECT * FROM devices WHERE name>? ORDER BY name LIMIT 128', (last,)).fetchall()
-            if not batch:
-                break
-            for row in batch:
-                _sync_config(conn, None, dict(row))
-            last = batch[-1]['name']
+        conn.execute(_DDL)
+        _backfill(conn)
         conn.execute('INSERT INTO storage_meta(key,value,updated_ts) VALUES(?,?,?)',
                      (_STORAGE_KEY, _STORAGE_VALUE, time.time()))
 
 
+def contains_local_data(source):
+    """Verify a SQLite source catalog before migration; True when it has rows."""
+    return bool(_ready(source) and source.execute('SELECT 1 FROM monitor_checks LIMIT 1').fetchone())
+
+
+def migrate(source, target):
+    """Copy the catalog verbatim (stable IDs kept), then prove it matches every device."""
+    from .local_storage import copy_rows
+    if not _ready(source):
+        return 0
+    moved = copy_rows(source, target, _TABLE)
+    conn = target.conn
+    last = None
+    while True:
+        batch = conn.execute('SELECT * FROM devices WHERE name>? ORDER BY name LIMIT 128' if last is not None
+                             else 'SELECT * FROM devices ORDER BY name LIMIT 128',
+                             (last,) if last is not None else ()).fetchall()
+        if not batch:
+            break
+        for row in batch:
+            _assert_config(conn, dict(row))
+        last = batch[-1]['name']
+    return moved
+
+
 def sync_inventory_config(conn, before, after):
     """Mirror only existing configuration edits, not unrelated inventory changes."""
-    if getattr(conn, 'dialect', 'sqlite') != 'sqlite':
-        return
     if before is not None and all(before.get(k) == after.get(k) for k in
             ('host', 'device_type', 'monitor_ports', 'monitor_urls')):
         return
     # Low-level legacy Inventory consumers can use a schema without the migration.
-    marker = conn.execute('SELECT value FROM storage_meta WHERE key=?', (_STORAGE_KEY,)).fetchone()
-    if not marker:
-        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='monitor_checks'").fetchone():
-            raise RuntimeError('Unmarked monitor configuration table; manual review required.')
+    if not _ready(conn):
         return
-    if marker['value'] != _STORAGE_VALUE:
-        raise RuntimeError('Unknown monitor configuration storage marker.')
     old_rows, new_rows = _sync_config(conn, before, after)
     record_identity_changes(conn, after['name'], _identity_metadata(old_rows.values()),
                             _identity_metadata(new_rows.values()))
@@ -172,13 +223,8 @@ def _identity_metadata(rows):
 
 def identity_metadata(conn, device):
     """Read only existing identity metadata; never return targets or expectations."""
-    if getattr(conn, 'dialect', 'sqlite') != 'sqlite':
+    if not _ready(conn):
         return None
-    marker = conn.execute('SELECT value FROM storage_meta WHERE key=?', (_STORAGE_KEY,)).fetchone()
-    if not marker:
-        return None
-    if marker['value'] != _STORAGE_VALUE:
-        raise RuntimeError('Unknown monitor configuration storage marker.')
     rows = conn.execute('SELECT id,kind,revision FROM monitor_checks WHERE device=?', (device,)).fetchall()
     return _identity_metadata(rows)
 
@@ -236,8 +282,6 @@ def config_preview(dev):
 
 def stored_config_summary(conn, device):
     """Read-only editor summary; do not disclose target or expectation strings."""
-    if getattr(conn, 'dialect', 'sqlite') != 'sqlite':
-        return {'state': 'NOT_QUALIFIED', 'groups': {}}
     with conn.read_transaction():
         dev = conn.execute('SELECT * FROM devices WHERE name=?', (device,)).fetchone()
         if dev is None:
@@ -300,7 +344,7 @@ def editor_snapshot(conn, device, session_key, *, validate=False):
     Only the token leaves the server; raw settings are not included in the form.
     This is a stale-editor guard, not an authorization credential.
     """
-    if getattr(conn, 'dialect', 'sqlite') != 'sqlite' or not session_key:
+    if not session_key:
         raise ValueError('Configuration editor not qualified.')
     with conn.read_transaction():
         return _editor_snapshot_rows(conn, device, session_key, validate=validate)
@@ -309,7 +353,7 @@ def editor_snapshot(conn, device, session_key, *, validate=False):
 def _editor_snapshot_rows(conn, device, session_key, *, validate=False):
     """Read the same snapshot within a caller-owned database transaction."""
     import hmac
-    if getattr(conn, 'dialect', 'sqlite') != 'sqlite' or not session_key:
+    if not session_key:
         raise ValueError('Configuration editor not qualified.')
     row = conn.execute('SELECT * FROM devices WHERE name=?', (device,)).fetchone() if device else None
     if device and row is None:
@@ -332,7 +376,9 @@ def require_editor_write_snapshot(conn, guard, destination, *, create_only):
     No external callbacks, credential access or new execution authority.
     """
     import hmac
-    if getattr(conn, 'dialect', 'sqlite') != 'sqlite' or not getattr(conn, '_transaction_depth', 0):
+    # On PostgreSQL the caller's inventory write transaction holds the shared
+    # write fence, so this check and the write cannot interleave across nodes.
+    if not getattr(conn, '_transaction_depth', 0):
         raise EditorConflict('Configuration write transaction unavailable.')
     source, session_key, token = guard
     if not create_only and source != destination:

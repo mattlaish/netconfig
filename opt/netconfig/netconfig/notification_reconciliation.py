@@ -34,8 +34,8 @@ def _save_observation(manager,actor,action,target,data):
 
 def record(manager,delivery_id,recipient,attempt,outcome,reference,actor,*,incomplete=False):
     conn=manager.db.conn
-    if getattr(conn,'dialect','sqlite')!='sqlite':
-        raise ValueError('Reconciliation evidence requires SQLite.')
+    if getattr(conn,'dialect','sqlite') not in {'sqlite','postgres'}:
+        raise ValueError('Reconciliation evidence requires SQLite or PostgreSQL.')
     if type(delivery_id) is not int or not 1<=delivery_id<=2147483647 or type(attempt) is not int or not 1<=attempt<=32:
         raise ValueError('Invalid delivery or attempt.')
     if not isinstance(recipient,str) or len(recipient)>254 or not policy.EMAIL.fullmatch(recipient):
@@ -84,14 +84,14 @@ def legacy_intent(manager,row,attempt,settings,raw,revision,effective,label):
 
 
 def render_legacy(conn,delivery_id):
-    if getattr(conn,'dialect','sqlite')!='sqlite':
+    if getattr(conn,'dialect','sqlite') not in {'sqlite','postgres'}:
         return ''
     rows=conn.execute('SELECT detail FROM audit WHERE action=? AND target=? ORDER BY id DESC LIMIT 33',(LEGACY,str(delivery_id))).fetchall()
     return ('<div class="panel"><h3>Legacy SMTP pre-send route intent</h3><p>Not a durable admission or recipient receipt. Older sends are not reconstructed.</p>'+(''.join('<pre>'+html.escape(r['detail'])+'</pre>' for r in rows[:32]) or '<p>No recorded legacy route intent.</p>')+('<p>Older records retained; display truncated.</p>' if len(rows)>32 else '')+'</div>')
 
 
 def render(conn,delivery_id,attempts,csrf):
-    if getattr(conn,'dialect','sqlite')!='sqlite':
+    if getattr(conn,'dialect','sqlite') not in {'sqlite','postgres'}:
         return ''
     route_rows=conn.execute('SELECT detail FROM audit WHERE action=? AND target=? ORDER BY id DESC LIMIT 33',(ROUTE,str(delivery_id))).fetchall()
     body='<div class="panel"><h3>Historical route authority (tracked admissions)</h3>'
@@ -146,7 +146,7 @@ def https_record(manager,delivery_id,alias,attempt,outcome,reference,actor,*,inc
     """
     from .notification_https import ALIAS
     conn=manager.db.conn
-    if getattr(conn,'dialect','sqlite')!='sqlite' or type(delivery_id) is not int or not 1<=delivery_id<=2147483647 or type(attempt) is not int or not 1<=attempt<=3 or not isinstance(alias,str) or not ALIAS.fullmatch(alias) or type(incomplete) is not bool:
+    if getattr(conn,'dialect','sqlite') not in {'sqlite','postgres'} or type(delivery_id) is not int or not 1<=delivery_id<=2147483647 or type(attempt) is not int or not 1<=attempt<=3 or not isinstance(alias,str) or not ALIAS.fullmatch(alias) or type(incomplete) is not bool:
         raise ValueError('Invalid HTTPS evidence identity.')
     if outcome not in OUTCOMES or not isinstance(reference,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,127}',reference):
         raise ValueError('Use a bounded external evidence identifier; no secrets.')

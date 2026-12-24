@@ -422,7 +422,10 @@ def _analysis_basis():
             'heuristics, not DPI or NBAR; AS, QoS and application identity are not established here. '
             'Sessions are distinct inferred tuples, not verified connections or exporter-unique counts. '
             'Rates use the existing interval grid; empty buckets represent no available matching records, '
-            'not proof of zero network traffic. Totals use Collector receive time and observed raw counters; '
+            'not proof of zero network traffic. Flows are placed by exporter time when the exporter clock is '
+            'within an hour before to five minutes after receipt (otherwise receive time) and spread over the '
+            'intervals they ran; sampled exports (1:N from the header, sampler options or the record) are scaled '
+            'by N, so their totals are estimates; exporters that do not report sampling are counted as unsampled; '
             'multiple observation points are not unique network traffic. IPFIX profiles have distinct versioned exporter keys '
             'and operator-attested unsampled semantics, not independently verified capture.</p>')
 
@@ -430,7 +433,9 @@ def _analysis_basis():
 def kpi_tiles(analysis, compact=False):
     t = analysis["totals"]
     tiles = [
-        ("Total traffic", fmt_bytes(t["bytes"]), f'{_fmt_count(t["packets"])} packets'),
+        ("Total traffic", fmt_bytes(t["bytes"]), f'{_fmt_count(t["packets"])} packets'
+         + (" · estimated from sampled flows (" + ", ".join(f"1:{n}" for n in t.get("sampling", []) if n > 1) + ")"
+            if any(n > 1 for n in t.get("sampling", [])) else "")),
         ("Average throughput", _fmt_bps(t["avg_bps"]),
          f'over {int(analysis["coverage_seconds"]):,} s interval grid'),
         ("Peak throughput", _fmt_bps(t["peak_bps"]), f'busiest {_fmt_span(analysis["bucket_seconds"])} interval'),

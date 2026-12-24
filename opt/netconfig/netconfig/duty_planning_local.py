@@ -14,6 +14,8 @@ import sqlite3
 import uuid
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from .local_storage import copy_rows, is_postgres, pg_initialize, pg_verify, serialize
+
 MAX_REVISIONS = 512
 MAX_BYTES = 262144
 MAX_PEOPLE = 128
@@ -30,22 +32,33 @@ _DDL = '''CREATE TABLE duty_local_revisions (
     payload TEXT NOT NULL, restored_from INTEGER REFERENCES duty_local_revisions(revision) ON DELETE RESTRICT)'''
 
 
+_MESSAGE = 'Local duty planning schema incomplete or unsupported; recover before use.'
+
+
 def supported(db):
-    return getattr(db, 'dialect', None) == 'sqlite'
+    return getattr(db, 'dialect', None) in ('sqlite', 'postgres')
+
+
+def _audit_actions():
+    return tuple('duty_local_' + action for action in ACTIONS)
 
 
 def _schema(conn):
+    if is_postgres(conn):
+        return pg_verify(conn, key=_KEY, version=_VERSION, tables=(_TABLE,), actions=_audit_actions(), message=_MESSAGE)
     names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
     mark = conn.execute('SELECT value FROM storage_meta WHERE key=?', (_KEY,)).fetchone() if 'storage_meta' in names else None
     objects = {r[0] for r in conn.execute("SELECT sql FROM sqlite_master WHERE name GLOB 'duty_local_*'").fetchall()}
     if not mark and not objects and _TABLE not in names:
         return False
     if not mark or mark[0] != _VERSION or objects != {_DDL} or _TABLE not in names:
-        raise RuntimeError('Local duty planning schema incomplete or unsupported; recover before use.')
+        raise RuntimeError(_MESSAGE)
     return True
 
 
 def initialize(db):
+    if getattr(db, 'dialect', None) == 'postgres':
+        return pg_initialize(db, key=_KEY, version=_VERSION, tables=(_TABLE,), ddls=(_DDL,), actions=_audit_actions(), message=_MESSAGE)
     if not supported(db):
         return
     with db.conn.transaction():
@@ -56,6 +69,11 @@ def initialize(db):
 
 def contains_local_data(conn):
     return bool(_schema(conn) and conn.execute('SELECT 1 FROM duty_local_revisions LIMIT 1').fetchone())
+
+
+def migrate(source, target):
+    """Copy a verified SQLite journal; the PostgreSQL side is re-verified on use."""
+    return copy_rows(source, target, _TABLE) if _schema(source) else 0
 
 
 def file_contains_local_data(path):
@@ -202,7 +220,7 @@ ACTIONS = {
 class LocalDutyPlanning:
     def __init__(self,db):
         if not supported(db):
-            raise ValueError('Local duty planning requires SQLite.')
+            raise ValueError('Local duty planning requires SQLite or PostgreSQL.')
         self.db=db; self.conn=db.conn
 
     def _authorize(self,actor):
@@ -237,7 +255,7 @@ class LocalDutyPlanning:
         if len(rows)>MAX_REVISIONS:
             raise ValueError('Saved planning history exceeds capacity.')
         audit_rows=self.conn.execute(
-            "SELECT actor,action,target FROM audit WHERE action GLOB 'duty_local_*' LIMIT ?", (MAX_REVISIONS+1,)).fetchall()
+            "SELECT actor,action,target FROM audit WHERE substr(action,1,11)='duty_local_' LIMIT ?", (MAX_REVISIONS+1,)).fetchall()
         audit={(r['actor'],r['action'],r['target']) for r in audit_rows}
         if len(audit_rows)!=len(rows):
             raise ValueError('Saved planning data or history audit is incomplete; recover from verified backup.')
@@ -292,6 +310,7 @@ class LocalDutyPlanning:
         if action not in ACTIONS or set(fields)!=ACTIONS[action]:
             raise ValueError('Invalid planning action or fields.')
         with self.conn.transaction():
+            serialize(self.conn,_TABLE)
             self._authorize(actor)
             current,s=self._latest()
             if current!=_rev(revision):

@@ -418,7 +418,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/device-monitoring-trends": lambda s: self._device_monitoring_trends(q, s),
             "/interface-channel-fragment": lambda s: self._interface_fragment(q,s),
             "/device-new": lambda s: self._device_form(q, s),
-            "/raw": lambda s: self._raw(q),
+            "/raw": lambda s: self._raw(q, s),
             "/diff": lambda s: self._diff_page(q, s),
             "/groups": lambda s: self._hierarchy_review_page(q,s) if "policy_review" in q else self._group_availability_page(q,s) if q.get("availability_group") else self._groups_page(s),
             "/automation": lambda s: self._automation_page(s),
@@ -455,6 +455,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/audit": lambda s: self._audit_page(s, q),
             "/runs": lambda s: self._runs_page(s, q),
             "/search": lambda s: self._search_page(q, s),
+            "/config-search": lambda s: self._config_search_page(q, s),
             "/account": lambda s: self._account_page(s),
             "/device-import": lambda s: self._device_import_page(q, s),
             "/device-templates": lambda s: self._templates_page(s),
@@ -834,9 +835,12 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
         _dt = _dtypes(dev)
         managed = _is_managed_device(dev)
         application_only = _dt == {"application"}
-        cur = m.store.current(name) if managed else None
+        from .config_search import viewable_diff, viewable_text
+        cur = viewable_text(sess["role"], m.store.current(name)) if managed else None
         versions = m.store.versions(name) if managed else []
         cfg_html = f'<pre>{html.escape(cur)}</pre>' if cur else '<p class="muted">No config stored yet.</p>'
+        if cur and not _can(sess["role"], "reveal_secrets"):
+            cfg_html = '<p class="muted">Secrets are shown masked for your role.</p>' + cfg_html
 
         drift = m.store.saved_comparison(name, include_diff=True) if managed else None
         drift_html = ""
@@ -873,7 +877,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
                            f'<button class=danger>Submit remediation request</button></form>')
                 drift_html = (f'<div class="panel"><h2>Drift from baseline '
                               f'<span class="badge b-bad">drifted</span></h2>'
-                              f'{baseline_info}<pre class="diff">{_colorize_diff(drift["diff"])}</pre>{rem}</div>')
+                              f'{baseline_info}<pre class="diff">{_colorize_diff(viewable_diff(sess["role"], drift["diff"]))}</pre>{rem}</div>')
             else:
                 drift_html = ('<div class="panel"><h2>Baseline '
                               '<span class="badge b-ok">in sync</span></h2>'
@@ -1018,7 +1022,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
         if len(versions) >= 2:
             a, b = versions[-2]["stamp"], versions[-1]["stamp"]
             try:
-                d_lc = m.store.diff_versions(name, a, b)
+                d_lc = viewable_diff(sess["role"], m.store.diff_versions(name, a, b))
             except Exception:
                 d_lc = ""
             body_lc = (f'<pre class="diff">{_colorize_diff(d_lc)}</pre>' if d_lc
@@ -1416,7 +1420,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
                 "site_collectors":"Read-only remote TCP/UDP and HTTP/TLS checks, plus ICMP Ping when ICMP Ping is also enabled. Assigned checks pause when this feature is off.",
                 "site_snmp":"Opt-in site SNMP v2c/v3 collection with explicit assigned Vault credentials and HTTPS. Requires Site collectors. PostgreSQL source support requires uniform controller versions and the designated primary Vault authority; native qualification is deferred. Source candidate; not qualified for production.",
                 "high_availability":"Requires PostgreSQL Core and verified shared storage. Turning this on pauses scheduled work until ready; restart participating Web services.",
-                "ipam":"Local subnet and IP address records, reservations and conflict review for administrators. SQLite only; not qualified for PostgreSQL or HA."
+                "ipam":"Local subnet and IP address records, reservations and conflict review for administrators. SQLite or PostgreSQL; HA failover not qualified."
             }
             for feature, label in optional_features.LABELS.items():
                 active = optional_features.enabled(self.manager, feature)
@@ -2463,8 +2467,9 @@ The client secret is stored in the vault.</p>
         a = (q.get("a") or [""])[0]
         b = (q.get("b") or [""])[0]
         m = self.manager
+        from .config_search import viewable_diff
         try:
-            d = m.store.diff_versions(name, a, b)
+            d = viewable_diff(sess["role"], m.store.diff_versions(name, a, b))
         except FileNotFoundError:
             return self._send(self._page("Diff", '<div class="err">Version not found.</div>', sess), 404)
         body = (f'<div class="panel"><h2>{html.escape(name)}: {html.escape(a)} \u2192 {html.escape(b)}</h2>'
@@ -2472,7 +2477,8 @@ The client secret is stored in the vault.</p>
                 f'<a class="btn ghost" href="/device?name={_q(name)}">Back</a></div>')
         self._send(self._page("Compare", body, sess))
 
-    def _raw(self, q):
+    def _raw(self, q, sess):
+        from .config_search import viewable_text
         name = (q.get("name") or [""])[0]
         version = (q.get("version") or [""])[0]
         m = self.manager
@@ -2482,7 +2488,12 @@ The client secret is stored in the vault.</p>
             return self._send("not found", 404, "text/plain")
         if text is None:
             return self._send("no config", 404, "text/plain")
-        self._send(text, ctype="text/plain; charset=utf-8")
+        # Secrets are masked unless the role may reveal them (admin).
+        self._send(viewable_text(sess["role"], text), ctype="text/plain; charset=utf-8")
+
+    def _config_search_page(self, query, sess):
+        from .web_config_search import page
+        return page(self, query, sess)
 
     def _hierarchy_review_page(self, query, sess):
         from .web_hierarchy_review import page

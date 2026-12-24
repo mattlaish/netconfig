@@ -459,8 +459,23 @@ class MonitorSchedule:
                 return saved
         return self._save_current(job, rows)
 
-    def _save_current(self, job, rows):
-        require_work_claim(self.manager,job["device"],job["key"])
+    def save_manual(self, job, rows, claim_key):
+        """Save a manual run under its own device claim, not poller leadership.
+
+        On PostgreSQL the claim (cluster-wide device lock plus node authority)
+        is re-checked inside the owning transaction before and after writing.
+        """
+        db = self.manager.db
+        if getattr(db, "dialect", "sqlite") == "postgres":
+            with db.conn.transaction():
+                require_work_claim(self.manager,job["device"],claim_key)
+                saved=self._save_current(job, rows, claim_key=claim_key)
+                require_work_claim(self.manager,job["device"],claim_key)
+                return saved
+        return self._save_current(job, rows, claim_key=claim_key)
+
+    def _save_current(self, job, rows, *, claim_key=None):
+        require_work_claim(self.manager,job["device"],job["key"] if claim_key is None else claim_key)
         dev = self.manager.inv.get(job["device"])
         if not dev or not dev.get("enabled"):
             return
@@ -473,7 +488,8 @@ class MonitorSchedule:
             available = [job_for(dev,self.manager.ping.config(dev["name"]))] if self.manager.ping.active(dev["name"]) else []
         else:
             available = jobs_for(dev)
-        if job["kind"] in {"dns","ntp","sql_health","vcenter","hyperv","azure_health","cloud_read"} and getattr(self.manager.db,"dialect","sqlite") != "sqlite":
+        from .service_channels import adapter_backend_allowed
+        if not adapter_backend_allowed(self.manager, job["kind"]):
             return
         if dev["name"] in assigned_devices(self.manager) or job["key"] not in {j["key"] for j in available}:
             return
@@ -531,6 +547,7 @@ class MonitorSchedule:
         self.interval = max(1, int(self.manager.settings.get("monitor_poll_interval") or self.interval))
         workers, deadline = self._settings()
         from .site_collectors import assigned_devices
+        from .service_channels import adapter_backend_allowed
         remote=assigned_devices(self.manager)
         from .monitor_inheritance import effective_map
         policies = effective_map(self.manager) if legacy else {}
@@ -542,7 +559,7 @@ class MonitorSchedule:
                    for dev in devices.values()
                    if (dev["name"] not in policies or policies[dev["name"]]["seconds"]>0)
                    for job in (jobs_for(dev) if legacy else [])
-                   if job["kind"] not in {"dns","ntp","sql_health","vcenter","hyperv","azure_health","cloud_read"} or getattr(self.manager.db,"dialect","sqlite") == "sqlite"}
+                   if adapter_backend_allowed(self.manager, job["kind"])}
         # One explicit Azure resource per configured device, scheduled no faster than 60s.
         for job in current.values():
             if job["kind"] in {"azure_health","cloud_read"}:
@@ -568,7 +585,8 @@ class MonitorSchedule:
         current = {key:job for key,job in current.items() if key not in held}
         periodic=set(current)
         manual_keys=set()
-        if getattr(self.manager.db,"dialect","sqlite")=="sqlite":
+        # Durable cloud intents live in the shared database on both backends.
+        if adapter_backend_allowed(self.manager,"cloud_read") or adapter_backend_allowed(self.manager,"azure_health"):
             from .cloud_read_adapter import reconcile_waiters, waiter_identity
             manual_jobs={key:job for key,job in reconcile_waiters(self.manager,periodic,now=time.time()).items()
                          if job["device"] in devices and waiter_identity(job,devices[job["device"]])==job["manual_intent"]}
@@ -667,8 +685,7 @@ class MonitorSchedule:
         for key in current:
             self.due.setdefault(key, now)
         queued=set()
-        if getattr(self.manager.db,"dialect","sqlite")=="sqlite" and any(
-                job["kind"] in {"cloud_read","azure_health"} for job in current.values()):
+        if any(job["kind"] in {"cloud_read","azure_health"} for job in current.values()):
             from .cloud_read_adapter import pending_waiter_keys
             queued=pending_waiter_keys(self.manager.db.conn,current,devices,time.time())
         waiting = sorted((min(when,now), key) for key, when in self.due.items()
@@ -799,7 +816,7 @@ def poller(manager, interval, stop):
                 observe_site = (feature_enabled(manager,"site_collectors") and
                                 feature_enabled(manager,"availability_reports"))
                 # Explicit durable manual work may run with periodic checks off.
-                queued_work = (getattr(getattr(manager,"db",None),"dialect",None)=="sqlite"
+                queued_work = (getattr(getattr(manager,"db",None),"dialect",None) in {"sqlite","postgres"}
                                and manager.db.conn.execute("SELECT 1 FROM cloud_budget_waiters LIMIT 1").fetchone() is not None)
                 if (enabled or feature_enabled(manager,"icmp_checks") or observe_snmp or observe_site or queued_work or schedule.active) and manager.scheduler_leader("monitor-poller"):
                     schedule.bind_postgres_leadership()

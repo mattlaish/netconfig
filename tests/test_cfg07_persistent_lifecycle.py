@@ -7,7 +7,7 @@ import pytest
 from netconfig.db import Database
 from netconfig.device_templates import file_contains_local_data
 from netconfig.local_support_lifecycle import Lifecycle, contains_local_data
-from netconfig.postgres_core import build_core_database, migrate_sqlite_to_postgres
+from netconfig.postgres_core import build_core_database
 from netconfig.web_support_lifecycle_review import PATH
 from test_web_ux import console, _device
 
@@ -140,16 +140,15 @@ def test_schema_loss_refused(local):
     with pytest.raises(RuntimeError):
         local.snapshot('tester')
 
-def test_backend_guard(local,monkeypatch):
+def test_backend_switch_carries_lifecycle(local,monkeypatch):
+    # The journal now migrates to PostgreSQL: saved revisions no longer block
+    # the backend switch, and they are still verified on the SQLite source.
     assert not contains_local_data(local.conn);save(local)
-    assert file_contains_local_data(local.db.path)
-    def forbidden(*a,**kw):
-        pytest.fail('External database must not open')
-    monkeypatch.setattr('netconfig.postgres_core.PostgresDatabase',forbidden)
-    with pytest.raises(RuntimeError,match='Saved setup templates'):
-        build_core_database({'core_db_backend':'postgres'},local.db.path)
-    with pytest.raises(RuntimeError,match='saved setup templates'):
-        migrate_sqlite_to_postgres(local.db.path,object())
+    assert contains_local_data(local.conn)
+    assert not file_contains_local_data(local.db.path)
+    opened=[]
+    monkeypatch.setattr('netconfig.postgres_core.PostgresDatabase',lambda **kw: opened.append(kw) or 'pg')
+    assert build_core_database({'core_db_backend':'postgres','pg_host':'db.invalid','pg_dbname':'nc'},local.db.path)=='pg' and opened
 
 def test_concurrent_revision(local):
     save(local)

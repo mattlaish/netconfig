@@ -191,7 +191,9 @@ class PostgresConn:
         return True
 
     def execute(self, sql, params=()):
-        q = translate_sql(sql)
+        # With parameters the driver reads every '%' as a placeholder marker;
+        # escape literal ones (e.g. LIKE 'vendor.%') before qmark conversion.
+        q = translate_sql(sql.replace("%", "%%") if params else sql)
         table = None
         im = re.match(r"\s*INSERT\s+INTO\s+([A-Za-z_][A-Za-z0-9_]*)", q, re.I)
         if im:
@@ -293,6 +295,17 @@ class PostgresConn:
                     self._transaction_lost = False
 
 
+    @contextmanager
+    def read_transaction(self):
+        """A root read-only snapshot, like the SQLite one: one consistent view."""
+        with self.lock:
+            if self._transaction_depth:
+                raise RuntimeError("Read snapshot must own its root transaction")
+            with self.transaction():
+                self.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                yield self
+
+
 class PostgresDatabase(Database):
     dialect = "postgres"
     distributed_capable = True
@@ -330,6 +343,16 @@ class PostgresDatabase(Database):
             raw.execute(stmt)
         self._stamp_schema_revision()
         self._held_advisory = {}
+        # Saved monitor-check catalog, then the local administrative journals,
+        # each under its own verified contract.
+        from .local_storage import initialize_all
+        from .monitor_checks import migrate_config
+        try:
+            migrate_config(self.conn)
+            initialize_all(self)
+        except BaseException:
+            self.conn.close()
+            raise
 
     def _connect_raw(self):
         require_unheld()
@@ -957,15 +980,9 @@ def build_core_database(settings, sqlite_path, password=None, driver=None):
         return Database(sqlite_path)
     if backend != "postgres":
         raise RuntimeError("core_db_backend must be sqlite or postgres")
-    from .ipam_local import file_contains_local_data
-    if file_contains_local_data(sqlite_path):
-        raise RuntimeError("Local IPAM data cannot be migrated to PostgreSQL; keep SQLite until a qualified recovery path exists.")
-    from .duty_planning_local import file_contains_local_data as duty_data
-    if duty_data(sqlite_path):
-        raise RuntimeError("Local duty planning cannot be migrated to PostgreSQL; keep SQLite until qualified recovery exists.")
-    from .device_templates import file_contains_local_data as template_data
-    if template_data(sqlite_path):
-        raise RuntimeError("Saved setup templates cannot be migrated to PostgreSQL; keep SQLite until qualified recovery exists.")
+    # Local journals migrate with the core data; a changed one still refuses.
+    from .local_storage import verify_source_file
+    verify_source_file(sqlite_path)
     return PostgresDatabase(
         params=postgres_params(settings, password=password), driver=driver, recovery_fence=witness,
         max_concurrent_transactions=int(settings.get("pg_max_concurrent_transactions") or 8),
@@ -993,26 +1010,16 @@ def migrate_sqlite_to_postgres(sqlite_path, target, *, allow_nonempty=False):
         if name not in allowed and name not in {"storage_meta", "cluster_nodes", "distributed_tasks"}:
             allowed.append(name)
     existing = {r[0] for r in source.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    from .ipam_local import contains_local_data
+    # Local administrative journals: verify every source contract before any
+    # write; a changed or incomplete journal refuses the whole copy.
+    from .local_storage import verify_sources
     try:
-        local_data = contains_local_data(source)
-        from .duty_planning_local import contains_local_data as duty_data
-        if duty_data(source):
-            raise RuntimeError("PostgreSQL migration of local duty planning is not qualified.")
-        from .device_templates import contains_local_data as template_data
-        if template_data(source):
-            raise RuntimeError("PostgreSQL migration of saved setup templates is not qualified.")
+        verify_sources(source)
     except BaseException:
         source.close()
         raise
-    if local_data:
-        source.close()
-        raise RuntimeError("PostgreSQL migration of local IPAM data is not qualified.")
-    # Problem 6: the local configuration catalog has stable IDs that cannot yet
-    # be preserved on PostgreSQL. Never silently omit them in a portable copy.
-    if "monitor_checks" in existing and source.execute("SELECT 1 FROM monitor_checks LIMIT 1").fetchone():
-        source.close()
-        raise RuntimeError("PostgreSQL migration of persisted monitor configuration is not qualified.")
+    # Problem 6: the saved monitor-check catalog now migrates with its stable
+    # IDs (local_storage.migratable), verified against every copied device.
     tables = [t for t in allowed if t in existing]
     if not allow_nonempty:
         dirty = []
@@ -1020,6 +1027,8 @@ def migrate_sqlite_to_postgres(sqlite_path, target, *, allow_nonempty=False):
             row = target.conn.execute(f"SELECT COUNT(*) AS n FROM {table}").fetchone()
             if row and int(row["n"] or 0):
                 dirty.append(table)
+        from .local_storage import target_dirty
+        dirty += target_dirty(target)
         if dirty:
             raise RuntimeError("PostgreSQL destination is not empty: " + ", ".join(dirty[:10]))
     copied = {}
@@ -1062,6 +1071,10 @@ def migrate_sqlite_to_postgres(sqlite_path, target, *, allow_nonempty=False):
                     f"SELECT setval(pg_get_serial_sequence('{table}','id'), "
                     f"COALESCE((SELECT MAX(id) FROM {table}),1), "
                     f"EXISTS(SELECT 1 FROM {table}))")
+        # Local administrative journals: verified on the source, copied after
+        # the core rows (their audit evidence) inside the same transaction.
+        from .local_storage import migrate_all
+        copied.update(migrate_all(source, target))
     target.conn.execute(
         "INSERT OR REPLACE INTO storage_meta(key,value,updated_ts) VALUES(?,?,?)",
         ("sqlite_migration", f"source={sqlite_path};rows={sum(copied.values())}", time.time()))

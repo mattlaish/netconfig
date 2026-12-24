@@ -76,6 +76,42 @@ class OperationalAlertLifecycle:
             return (item is None and not require_known) or (item is not None and item["state"] in {"up","down"})
         return not require_known
 
+    # Longest a queued alert email waits for this node's own observation.
+    FOREIGN_SOURCE_WAIT_SECONDS = 3600
+
+    def _awaiting_own_observation(self, key, device, row, now):
+        """True when the latest central result was saved by another node.
+
+        After scheduler leadership moves (PostgreSQL), results stamped by the
+        previous node are not current here until this node observes again.
+        That is a wait, not a reason to drop the queued email. Bounded in time
+        and only while the check is still configured on an enabled central
+        device.
+        """
+        if getattr(self.db.conn, "dialect", "sqlite") != "postgres":
+            return False
+        if not (0 <= now - float(row.get("created_ts") or 0) <= self.FOREIGN_SOURCE_WAIT_SECONDS):
+            return False
+        key = str(key or "")
+        if key.startswith("sensor:"):
+            key = key[len("sensor:"):]
+        kind = key.split("|", 1)[0]
+        prefix = kind + "|" + str(device) + "|"
+        if not key.startswith(prefix) or kind == "network.ping":
+            return False
+        resource = key[len(prefix):]
+        item = self.manager.channels.for_device(device, kind, resource)
+        source = str((item or {}).get("source_key") or "")
+        own = str(getattr(self.manager, "cluster_owner_id", "controller"))[:256]
+        if not source or source == own or source.startswith("site:"):
+            return False
+        dev = self.manager.inv.get(device)
+        if not dev or not dev.get("enabled"):
+            return False
+        from .site_collectors import assigned_devices
+        from .stop_checks import sensor_job
+        return device not in assigned_devices(self.manager) and sensor_job(self.manager, dev, kind, resource) is not None
+
     def _threshold_rank(self):
         name = str(self.manager.settings.get("operational_alert_min_severity", "WARNING") or "WARNING").upper()
         return _SEVERITY_RANK.get(name, _SEVERITY_RANK["WARNING"])
@@ -518,8 +554,6 @@ class OperationalAlertLifecycle:
         invalid=False
         try:
             configured=policy.read(self.manager.settings,self.db.conn)
-            if configured is not None and getattr(self.db.conn,"dialect","sqlite")!="sqlite":
-                invalid=True
         except (ValueError,TypeError,RecursionError,OverflowError):
             invalid=True
         if configured is not None and not invalid:
@@ -561,8 +595,6 @@ class OperationalAlertLifecycle:
                 try:
                     raw_authority,authority_revision=policy._authority(self.manager.settings,self.db.conn)
                     configured=policy.parse(self.manager.settings,raw_authority) if raw_authority is not None else None
-                    if configured is not None and getattr(self.db.conn,"dialect","sqlite")!="sqlite":
-                        invalid=True
                 except (ValueError,TypeError,RecursionError,OverflowError):
                     invalid=True
             effective_policy=configured
@@ -599,6 +631,13 @@ class OperationalAlertLifecycle:
             if alert and (not self._sensor_current(alert.get("correlation_key"),alert["device"],now)
                           or (row["kind"] == "ALERT_OPEN" and not self._link_admitted(
                               alert.get("correlation_key"), alert["device"]))):
+                if (self._link_admitted(alert.get("correlation_key"), alert["device"])
+                        and self._awaiting_own_observation(alert.get("correlation_key"), alert["device"], row, now)):
+                    held=self.db.defer_notification(row["id"],now,now+60,
+                        "Awaiting this node's own observation after a leadership change; delivery deferred")
+                    if held:
+                        out.append(held)
+                    continue
                 out.append(receipts.suppress(self,row,now,
                                                       error="Monitoring is paused or its result is no longer current"))
                 continue
@@ -617,7 +656,7 @@ class OperationalAlertLifecycle:
                     continue
                 from . import notification_https
                 # No fallback from independent transport to SMTP on a later cycle item.
-                if getattr(self.db.conn,'dialect','sqlite')=='sqlite' and alert:
+                if getattr(self.db.conn,'dialect','sqlite') in {'sqlite','postgres'} and alert:
                     opening=policy._latest_open(self.db.conn,alert['id'])
                     if row['kind']!='ALERT_OPEN' and opening and notification_https.independent_marker(self.db.conn,opening['id']) and not os.environ.get(notification_https.INDEPENDENT_ENV):
                         out.append(receipts.suppress(self,row,now,error='Independent opening transport disabled'))
@@ -625,7 +664,7 @@ class OperationalAlertLifecycle:
                 if notification_https.INDEPENDENT_ENV in os.environ:
                     try:
                         if not configured or not notification_https.enabled_here(self.manager):
-                            raise ValueError('Independent route requires policy and local SQLite')
+                            raise ValueError('Independent route requires policy and supported storage')
                         result=notification_https.stage_independent(self,row,now)
                     except (ValueError,TypeError,RuntimeError,OSError,KeyError,RecursionError,OverflowError):
                         result=self.db.defer_notification(row['id'],now,now+60,'Independent HTTPS authority unavailable; no SMTP fallback')
@@ -679,7 +718,13 @@ class OperationalAlertLifecycle:
                 # before network I/O; a lost commit or SMTP receipt is not replayed.
                 try:
                     subject,body=self._delivery_message(row,now=now)
-                    admitted,terminal=receipts.claim_legacy(self,row,now,alert_before=alert)
+                    route=None
+                    if row["kind"] in policy.ALERT_KINDS:
+                        # With or without a policy, as on SQLite: every alert
+                        # attempt records its route intent (retention evidence).
+                        route={"raw":raw_authority,"revision":authority_revision,"settings":delivery_settings,
+                               "effective":effective_policy,"label":route_label}
+                    admitted,terminal=receipts.claim_legacy(self,row,now,alert_before=alert,route=route)
                 except (ValueError,TypeError,RecursionError,OverflowError):
                     held=self.db.defer_notification(row['id'],now,now+60,'Legacy notification authority unavailable')
                     if held:
@@ -690,10 +735,12 @@ class OperationalAlertLifecycle:
                 if not admitted:
                     continue
                 try:
-                    accepted,_=mailer.send_mail(delivery_settings,subject,body,password=password,oauth_token=oauth_token)
+                    outcome,detail=mailer.send_mail_outcome(delivery_settings,subject,body,password=password,oauth_token=oauth_token)
                 except Exception:
-                    accepted=False
-                updated=receipts.complete_legacy(self.db,admitted,accepted,time.time())
+                    outcome,detail=mailer.UNKNOWN,''
+                updated=receipts.complete_legacy(self.db,admitted,outcome==mailer.ACCEPTED,time.time(),
+                                                 outcome=outcome,detail=_clean(detail,400),
+                                                 max_attempts=max_attempts,base=base,cap=cap)
                 if updated:
                     out.append(updated)
                 continue
@@ -726,7 +773,7 @@ class OperationalAlertLifecycle:
             out.append(updated)
         from . import notification_https
         notification_https.process(self,now)
-        return [dict(self.db.conn.execute("SELECT * FROM notification_deliveries WHERE id=?",(r["id"],)).fetchone()) if r and getattr(self.db.conn,"dialect","sqlite")=="sqlite" and notification_https.independent_marker(self.db.conn,r["id"]) else r for r in out]
+        return [dict(self.db.conn.execute("SELECT * FROM notification_deliveries WHERE id=?",(r["id"],)).fetchone()) if r and getattr(self.db.conn,"dialect","sqlite") in {"sqlite","postgres"} and notification_https.independent_marker(self.db.conn,r["id"]) else r for r in out]
 
     def notifications(self, limit=100):
         return self.db.list_notifications(limit)

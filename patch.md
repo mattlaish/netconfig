@@ -1,3 +1,518 @@
+## PATCH-20261224-01 — FLW-06 NetFlow sampling and exporter time
+
+- Sampling: v5 header sampling interval, v9 sampler options (SAMPLING_INTERVAL
+  34, or FLOW_SAMPLER_ID 48 + FLOW_SAMPLER_RANDOM_INTERVAL 50, kept per
+  exporter and source ID) and per-record 34/48 are applied. `bytes`/`packets`
+  are now estimated totals (observed x N); observed counters stay in
+  `raw_bytes`/`raw_packets`, with `sampling` and `sampling_source`.
+  Exporters that report no sampling are counted as unsampled.
+- Exporter time: v5 record First/Last and v9 FIRST/LAST_SWITCHED (sysUptime,
+  32-bit wrap safe) or flowStart/EndMilliseconds set the flow start and end.
+  Trusted only when the end is within an hour before to five minutes after
+  receipt and the exporter clock is set; otherwise receive time
+  (`time_source`).
+- Analysis spreads each flow's bytes over the intervals it ran and counts only
+  the part inside the window, so a long flow exported at its active timeout no
+  longer shows as one spike, and peak rates are real. Totals list the
+  sampling intervals seen; the traffic page labels estimated totals and its
+  footnote describes the new time and sampling semantics.
+- Flow history (PostgreSQL) gains additive `start_ts` and `sampling` columns
+  (added on the next schema check; older rows read as unsampled point flows).
+- IPFIX (operator-attested unsampled profiles) unchanged. Not done: an
+  operator override for exporters that sample without reporting it.
+- Capability register: FLW-06 planned -> partial (19/127/12/2).
+- Tests: `tests/test_flw06_sampling_time.py` (10), one native PostgreSQL
+  history test (column upgrade and round trip); one v5 and one IPFIX
+  pipeline assertion updated for the added fields. Queued (not yet written)
+  history rows now have the same shape as saved rows. Unit suite 6,053 passed
+  (4 sandbox-only failures); NetFlow-related set 669 passed after the last
+  change; PostgreSQL tier 98 passed (2 need CI SSH/SNMP services). Release
+  metadata regenerated.
+
+## PATCH-20261223-06 — Mask saved configs in every web view for non-admins
+
+- Security fix: `/raw`, `/diff` and the device page (stored config, "Changes
+  in last backup", drift from baseline) showed saved configurations as stored
+  to every signed-in role, so viewers could read passwords and keys of any
+  device without per-device scrubbing. Now roles without `reveal_secrets`
+  (everyone but admin) get the masked view: `config_search.viewable_text`
+  (line-aligned, per-line `scrub` rules plus whole private-key blocks) and
+  `viewable_diff` (masks each side, keeps +/- markers, so a changed secret
+  still shows as a changed line without its value). Admins see the saved
+  text unchanged. The device page says when secrets are masked.
+- Redaction gap fixed in `scrub.py`: the `secret N` / `password N` rules were
+  line-anchored and missed `username NAME secret 5 HASH` (and `privilege 15
+  secret 9 ...`). They now match anywhere on the line. Devices with
+  collection-time scrubbing will store one new masked version on their next
+  changed collection.
+- Not changed: the CLI (OS-level access) and drift digest email.
+- Tests: `tests/test_raw_config_masking.py` (13). Unit suite 6,043 passed
+  (4 sandbox-only failures). Release metadata regenerated.
+
+## PATCH-20261223-05 — CFG-02 config archive full-text search
+
+- New `config_search.py` + `/config-search` page (Compliance → Config search;
+  also linked from the main Search results). Plain-text search (no regex)
+  across saved configurations, filtered by device and saved-date range (UTC,
+  inclusive), newest version per device by default or all retained versions.
+- Redaction and permissions: results are always shown masked, line-aligned
+  with the saved file (existing `scrub` rules per line plus whole private-key
+  blocks). Roles without `reveal_secrets` match only against the masked text,
+  so a search cannot confirm a secret value; admins match the saved text but
+  still see masked lines. Any signed-in role may search (same as viewing
+  configs today).
+- Bounded: 200 result lines, 20 per file, 2,000 files, 4 MiB per file and
+  64 MiB per search, with truncation and skipped files reported. Searching
+  never creates archive directories. Read-only, no new storage or authority.
+- Also fixed (missed in PATCH-20261223-03): the sidebar hid Local IPAM and
+  duty planning on PostgreSQL.
+- Capability register: CFG-02 planned → partial (19/126/13/2). Site SLA
+  contracts on PostgreSQL deferred by the owner.
+- Tests: `tests/test_cfg02_config_search.py` (14). Unit suite 6,030 passed
+  (4 sandbox-only failures). Release metadata regenerated.
+
+## PATCH-20261223-04 — Saved monitor-check catalog on PostgreSQL
+
+- `monitor_checks` (Problem 6 saved-check catalog with stable configuration
+  IDs) now exists on PostgreSQL. `PostgresDatabase` bootstraps it at open
+  under the shared catalog contract (`local_storage.pg_initialize`, now with
+  `shadow=('devices',)` so the code-derived contract can include the FK to
+  `devices`, and an `on_create` backfill from existing devices for upgrades).
+  A lost table with retained identity audit refuses instead of rebuilding.
+- Inventory edits keep it in sync on PostgreSQL (same `_sync_config`, under
+  the existing shared write fence): unchanged checks keep their IDs, renames
+  cascade and are audited, deletes retire. Stored summary, the structured
+  editor and its stale-editor guard work on PostgreSQL (`NOT_QUALIFIED`
+  state and the SQLite-only editor gate removed).
+- `migrate_sqlite_to_postgres` no longer refuses saved checks: the catalog is
+  copied verbatim (IDs kept) after the devices and then proven to match every
+  copied device; a damaged source catalog refuses before any target access.
+  Channel batch history therefore migrates in practice too.
+- Tests: 4 new native PostgreSQL 16 tests (inventory lifecycle and audit,
+  cross-node stale-editor refusal, upgrade backfill and drift refusal, lost
+  table with retained audit refused) and the migration test now carries the
+  real catalog with identical IDs. Two Problem 6 unit tests rewritten to the
+  new contract. Stale "SQLite only" texts corrected (IPAM feature text,
+  drafts/vCenter docstrings, central-only adapter reason). Still SQLite-only:
+  saved Site SLA contracts. SQL-recording test doubles extended for the
+  catalog bootstrap/verification. Unit suite 6,016 passed (4 sandbox-only
+  failures); PostgreSQL tier 97 passed (2 need CI SSH/SNMP services).
+  Release metadata regenerated.
+
+## PATCH-20261223-03 — Local administrative tools on PostgreSQL
+
+- New `local_storage.py`: one storage contract for the local journals. SQLite
+  keeps each tool's exact stored-DDL check. On PostgreSQL the contract is the
+  catalog (columns, constraints, indexes, triggers, policies) the tool's own
+  DDL produces: at bootstrap it is derived by creating that DDL as temporary
+  tables in a rolled-back savepoint, compared with the live tables and its
+  digest recorded in `storage_meta`; every later use compares the live catalog
+  with that record. Drift, a missing table or a wrong marker fails closed.
+- `PostgresDatabase` now bootstraps the journals at open (as SQLite already
+  did) under a schema advisory lock; `PostgresConn.read_transaction()` gives a
+  repeatable-read, read-only snapshot like the SQLite one. Writers take a
+  per-tool `pg_advisory_xact_lock` so revision checks and capacity limits
+  hold across nodes (drafts and associations share one lock).
+- Converted to SQLite or PostgreSQL: Local IPAM (+ asset review save),
+  duty planning, duty policy-draft review and its guarded Save, Channel batch
+  history/restore and rollout recording, support lifecycle, policy drafts,
+  resource associations, saved templates' grouped enrollment (and its
+  discovery binding). Positional row access, `GLOB`, and `sqlite3.Error`
+  catches replaced with portable forms.
+- `migrate_sqlite_to_postgres` verifies every source journal before writing,
+  then copies templates, drafts, associations, lifecycle, batches, duty
+  planning and IPAM in insertion order with the core rows in one transaction.
+  The startup and Settings refusals for local data are replaced by the same
+  contract check: data now moves, a damaged journal still refuses the switch.
+- Still refused: the saved monitor-check catalog (`monitor_checks`, separate
+  SQLite-only subsystem), so Channel batches migrate only once that moves.
+- Tests: 8 native PostgreSQL 16 tests (bootstrap, cross-node read, writer
+  serialization, catalog drift, every journal used natively on two nodes,
+  full SQLite migration with identical views and continued writes, damaged
+  source refused, concurrent IPAM overlap). Old "requires SQLite" unit tests
+  rewritten to the new contract (the "pending backend switch" fences are
+  gone because the data now migrates); SQL-recording fake-driver tests skip
+  the catalog bootstrap. Unit suite 6,016 passed (4 sandbox-only failures);
+  PostgreSQL tier 93 passed (2 need CI SSH/SNMP services). Release metadata
+  regenerated.
+
+## PATCH-20261223-02 — Remove the old non-durable central SNMP save path
+
+- `Manager._snmp_poll_admitted`: every `if local:` branch is now the only
+  path; the per-category direct-write `else` branches (facts, topology,
+  interfaces, network tables, discovery, projection and the failure
+  fallback) are removed. An unsupported backend gets an explicit
+  DEFERRED_AUTHORITY refusal instead of the old path.
+- `_refresh_topology_identity` and `_poll_vendor_mibs.save_vendor` always use
+  the bound raw-snapshot writer; their direct-write branches are removed.
+  Neighbour discovery keeps its legacy fallback for non-Database callers.
+- manager.py: 115 insertions, 208 deletions; unused imports removed.
+- Verification: unit suite 6,018 passed (4 sandbox-only failures);
+  PostgreSQL tier 85 passed (2 need CI SSH/SNMP services). Release metadata
+  regenerated.
+
+## PATCH-20261223-01 — SNMP evidence cycle stage 4: live PostgreSQL polling uses the durable cycle
+
+- `Manager._durable_snmp()` (SQLite or PostgreSQL) now selects the durable
+  central SNMP path in `_snmp_poll_admitted`, topology identity, vendor MIB
+  save and neighbour discovery. A PostgreSQL poll collects all categories in
+  memory and saves them with their projection in one atomic cycle; staging
+  stays local-only (stage 3), so a crash forces a fresh poll.
+- The old per-category direct-write branches remain in the code but are no
+  longer reached on SQLite or PostgreSQL (dead-code cleanup candidate).
+- Native PostgreSQL 16 tests through the real admission path: a poll saves
+  facts and interfaces, projects once, leaves no pending marker and writes
+  durable receipts; a raw-write or projection failure rolls back facts,
+  interfaces and receipts with PERSISTENCE_FAILED. All fail on the previous
+  code (the old path left partial writes).
+- SNMP evidence cycle on PostgreSQL complete: stages 1-4.
+- PostgreSQL tier 85 passed (2 need CI SSH/SNMP services). Unit suite 6,018
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
+## PATCH-20261222-17 — SNMP evidence cycle stage 3: crash recovery on PostgreSQL is fresh acquisition
+
+- Design kept: staged raw SNMP acquisitions (`monitor_snmp_staged`) are local
+  acquisition custody and deliberately absent from the shared schema and
+  migration (test_shared_schema_has_receipt_overflow_but_not_local_recovery_payload).
+  An attempt to move the table into the shared schema for cross-node replay
+  was reverted because it broke that contract.
+- `snmp_recovery.stage` returns False and `apply` returns None on PostgreSQL:
+  polls use the direct atomic cycle, and after a crash the stage-2 pending
+  marker shows the cycle as pending until the next (fresh) poll commits. No
+  raw acquisition is ever replayed across nodes; worst case one poll interval.
+- Native PostgreSQL 16 tests: staging stores nothing and the staged table is
+  not in the shared schema; node A dies mid-cycle, node B's fresh poll
+  commits, clears the marker and its fresh facts win. The local-only test
+  fails on the previous code.
+- Owner option, not taken: cross-node replay of staged payloads would require
+  changing the local-custody contract.
+- Next: stage 4 (switch PostgreSQL SNMP polling to the durable cycle).
+- PostgreSQL tier 82 passed (2 need CI SSH/SNMP services). Contract and SNMP
+  recovery unit tests 46 passed. Release metadata regenerated.
+
+## PATCH-20261222-16 — SNMP evidence cycle stage 2: in-progress markers verified on PostgreSQL
+
+- Verification only; no product code changed (stage 1 opened the code).
+  New native tests with two nodes on one PostgreSQL schema:
+  1. A bundle write failure leaves no facts, receipts or pending marker; an
+     exact replay is a no-op; a mixed partial replay is refused.
+  2. Node A saves a cycle and its marker, then stops before projection. Node
+     B sees PERSISTENCE_PENDING (no cycle id exposed); a failing projection
+     rolls back and keeps the marker; a wrong cycle id is refused; replaying
+     the same samples cannot stand in for the missing projection ("fresh
+     acquisition"); a correct completion clears the marker; a second
+     completion of the same cycle is refused.
+  3. A credential change between save and completion refuses completion and
+     keeps the marker.
+  All fail on the pre-stage-1 code.
+- Next: stage 3 (crash recovery on the cluster-wide device claim), stage 4
+  (switch PostgreSQL polling over).
+- PostgreSQL tier 80 passed (2 need CI SSH/SNMP services). Unit suite not
+  rerun (tests only). Release metadata regenerated.
+
+## PATCH-20261222-15 — SNMP evidence cycle stage 1: atomic full-cycle save on PostgreSQL
+
+- `monitor_persistence.CENTRAL_SNMP_BACKENDS` = {sqlite, postgres} replaces six
+  SQLite-only gates: raw-sample preparation, bundle save, cycle completion,
+  full-cycle save, pending-cycle presentation and the central network
+  watermark filter. On PostgreSQL the outer save holds the shared write fence
+  (advisory lock) and inner saves nest as savepoints.
+- Not yet switched on: live SNMP polling on PostgreSQL still uses the older
+  non-durable path (`manager._snmp_poll_admitted` local branches) until
+  stage 4. Rows without the new watermarks keep legacy behaviour.
+- Native PostgreSQL 16 tests: full cycle commits and projects once, clears the
+  pending marker; exact replays are no-ops; a never-saved older cycle is
+  refused; a projection failure rolls the whole cycle back (no facts, receipts
+  or pending marker) and a fresh attempt commits; a cycle with interface data
+  (real poll order) saves counter state. All fail on the previous code.
+- Next stages: 2 pending markers / crash forces fresh poll; 3 crash recovery
+  on the cluster-wide device claim; 4 switch PostgreSQL polling over.
+- PostgreSQL tier 77 passed (2 need CI SSH/SNMP services). Unit suite 6,018
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
+## PATCH-20261222-14 — Manual "Ping now" on PostgreSQL
+
+- `MonitorSchedule.save_manual(job, rows, claim_key)` saves a manual run under
+  its own device claim instead of poller leadership; on PostgreSQL the claim
+  (cluster-wide device lock plus node authority) is re-checked inside the
+  owning transaction before and after writing. `PingMonitor.run_now` uses it,
+  and its PostgreSQL refusal is removed. SQLite behaviour is unchanged.
+- Native PostgreSQL 16 tests: "Ping now" saves an Up result with one history
+  sample and releases its claim; while another node holds the device claim,
+  "Ping now" is refused before any worker starts. Both fail on the previous
+  code. The unit test asserting the old refusal now asserts its absence.
+- Not done: the central SNMP evidence cycle (durable raw SNMP samples,
+  pending markers, crash recovery) remains SQLite-only; it spans ~40 branch
+  points in manager.py, monitor_persistence.py and snmp_recovery.py and its
+  recovery relies on process-local claims. Needs a staged plan.
+- PostgreSQL tier 74 passed (2 need CI SSH/SNMP services). Unit suite 6,018
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
+## PATCH-20261222-13 — Site/SNMP notification pauses and observed policy time on PostgreSQL
+
+- Notification-only pauses bind central SNMP vendor/interface sensors and
+  Site ping/service/SNMP sensors on PostgreSQL (`notification_pauses._binding`).
+- Observed policy time (`availability_policy_time.capture`) runs on PostgreSQL
+  in the leader's scheduler (holds are only created after a cluster-wide
+  drain, so the leader's claims suffice).
+- Real PostgreSQL bugs fixed:
+  * `inventory.set_interfaces` issued SAVEPOINT with no transaction open;
+    central interface collection failed on PostgreSQL. It now opens a
+    transaction first on PostgreSQL (unchanged inside one, and on SQLite).
+  * Two-argument MIN() (SQLite-only) in observed policy time SNMP queries
+    and in the projection-gap overflow upsert replaced by portable CASE
+    expressions; the upsert is now `monitor_persistence.GAP_OVERFLOW_UPSERT`.
+- Native PostgreSQL 16 tests: central vendor+interface pause and resume;
+  Site sensor pause ended by re-pairing; held time recorded by the leader's
+  scheduler (raw baseline untouched, adjusted shows 10 s); overflow upsert
+  keeps earliest/latest times. All fail on the previous code.
+- Still SQLite-only (not covered by this round): central SNMP evidence cycle,
+  manual "Ping now", local duty planning and duty-policy drafts, Channel batch
+  recovery, local support-lifecycle records, grouped template enrollment, and
+  Local IPAM.
+- PostgreSQL tier 72 passed (2 need CI SSH/SNMP services). Unit suite 6,018
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
+## PATCH-20261222-12 — Site Stop-check on PostgreSQL
+
+- `site_stop_checks` uses `stop_checks.central()` (SQLite or PostgreSQL) for
+  preview, hold, resume, challenge issue, receipt, history, sample continuity
+  and the current-state gate; the Sites web page offers the controls on both.
+  The pairing check is the same `pair_current` the collector's own
+  authentication already uses, so no new cross-node assumption is added.
+- PostgreSQL fix in the module: three `COUNT(*)` reads used `fetchone()[0]`,
+  which fails with PostgreSQL's named rows; they now read a named column.
+- On PostgreSQL the Site roster checkpoint (required for a hold) is only
+  written once the existing SITE-04 database fence is installed
+  (`NETCONFIG_SITE04_DB_FENCE=1`), as for other Site PostgreSQL features.
+- Native PostgreSQL 16 test: review, hold, no work dispatched, wrong challenge
+  refused, receipt reports drain (gate Paused), rotating challenge, resume
+  re-admits work, post-hold gate Unknown until a fresh sample, old receipts
+  refused. Fails on the previous code. One unit test now patches `central`.
+- PostgreSQL tier 68 passed (2 need CI SSH/SNMP services). Unit suite 6,018
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
+## PATCH-20261222-11 — Central Stop-check on PostgreSQL with a cluster-wide drain
+
+- `stop_checks.central()` (SQLite or PostgreSQL) replaces `local()` inside
+  central Stop-check: preview, device and scoped holds, resume, history,
+  continuity markers, recovery boundary, presentation and scheduler
+  filtering. `local()` (SQLite-only) is unchanged for Site Stop-check, Site
+  policy history and observed policy time.
+- Drain on PostgreSQL: `pause`/`scoped_pause` take each device's cluster-wide
+  monitor claim (`acquire_monitor_device`, held by every running central
+  check on any node) while writing the hold; if it cannot be taken the hold
+  is refused as not drained. A check admitted later re-reads holds after
+  taking the claim, so it sees the hold.
+- SNMP polling and neighbour discovery on PostgreSQL now go through the same
+  admission (`claim_check`) instead of the old unadmitted path, so a held
+  device is not polled; SNMP status presentation honours holds.
+- Native PostgreSQL 16 tests: a check running on node A refuses node B's
+  hold, then B's hold blocks A, resume re-admits; scheduler skips the held
+  device; SNMP poll of a held device is refused; scoped sensor hold pauses
+  and resumes the Channel. All fail on the previous code.
+- PostgreSQL tier 67 passed (2 need CI SSH/SNMP services). Unit suite 6,017
+  passed: 4 sandbox-only failures plus one parallel-shard lock contention
+  (test_actual_http_and_restored_pairing_refused, passes 3/3 alone).
+  Release metadata regenerated.
+
+## PATCH-20261222-10 — HTTPS channel and email action links on PostgreSQL
+
+- `notification_https.enabled_here` accepts SQLite and PostgreSQL, which turns
+  on the HTTPS companion and independent routes and email action links on
+  PostgreSQL. Email-action revoke, HTTPS reconciliation records, the
+  delivery-loop independent-route checks and the notification-policy web page
+  (editor, summary, HTTPS history) now also accept PostgreSQL. The HTTPS worker
+  and staging lock their row (`FOR UPDATE`) on PostgreSQL.
+- Real PostgreSQL bug fixed in `PostgresConn.execute`: with parameters, a
+  literal '%' (e.g. LIKE 'vendor.%') was read by the driver as a placeholder
+  and the query failed. Literal '%' is now escaped before qmark conversion.
+  This broke notification-only pause previews on PostgreSQL.
+- Notification-only pauses now bind DNS/NTP/SQL/vCenter/Hyper-V/Azure/Cloud
+  sensors on PostgreSQL (same shared adapter rule). Site/SNMP/vendor pause
+  bindings stay SQLite-only.
+- Native PostgreSQL 16 tests: companion HTTPS sent once to two endpoints;
+  HTTPS unknown never replayed; independent HTTPS route with no SMTP at all;
+  email action acknowledge works once then refused, revoke works; pause link
+  creates an exact 5-minute sensor pause; literal '%' with parameters. All
+  fail on the previous code.
+- PostgreSQL tier 63 passed (2 need CI SSH/SNMP services). Unit suite 6,018
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
+## PATCH-20261222-09 — Per-recipient receipts on PostgreSQL
+
+- Recipient receipts (claim, completion, terminal recovery, suppression) and
+  operator reconciliation record/display now work on PostgreSQL as well as
+  SQLite; `claim` and `complete` lock the delivery row (`FOR UPDATE`) on
+  PostgreSQL. The earlier PostgreSQL hold on receipt-enabled policies is
+  removed. HTTPS staging and email action links remain no-ops off SQLite;
+  HTTPS reconciliation stays SQLite-only.
+- Native PostgreSQL 16 tests (ported from the SQLite receipt suite): only the
+  temporarily refused recipient is retried (accepted one never resent, full
+  attempt journal, no retention block); an uncertain envelope is terminal; a
+  route change never retargets a retry; a crash after the claim is never
+  replayed. All four fail on the previous code.
+- PostgreSQL tier 57 passed (2 need CI SSH/SNMP services). Unit suite 6,018
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
+## PATCH-20261222-08 — Safe alert email retries on PostgreSQL
+
+- `mailer.send_mail_outcome()` classifies a whole-envelope send by whether
+  the message handover had started: NOT_SENT (failure before handover,
+  sender or all recipients refused, explicit 4xx message rejection) is safe
+  to retry; REJECTED (explicit 5xx) is final; UNKNOWN (failure during
+  handover) and PARTIAL are never retried. `send_mail` is unchanged.
+- PostgreSQL delivery uses it. `complete_legacy` records RETRY with the same
+  backoff settings as SQLite for NOT_SENT while attempts remain, else FAILED;
+  `claim_legacy` re-admits only a RETRY row whose last attempt is marked
+  not submitted. Crash mid-send still leaves FAILED/admitted, never resent.
+- Every PostgreSQL alert attempt (with or without a policy) records its route
+  intent with the real attempt number, so revision cleanup stays unblocked.
+- Tests: 13 classification unit cases; native PostgreSQL 16: not-submitted
+  failure retried after backoff then sent (intents for attempts 1 and 2, no
+  retention block), unknown outcome never retried, retries stop at the limit.
+  Native tests that fake SMTP use tests/integration/pg_mail.py.
+- PostgreSQL tier 53 passed (2 need CI SSH/SNMP services). Unit suite 6,018
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
+## PATCH-20261222-07 — Queued alert email waits for the new leader's observation
+
+- Fixes the PATCH-20261222-06 finding. On PostgreSQL, when the only reason a
+  queued alert email fails the "result current" check is that the latest
+  central result was saved by another node (leadership moved, no primary
+  published), delivery now defers 60 s instead of suppressing permanently.
+  Once this node observes the device itself the email is sent.
+- Bounded: only for an enabled, non-Site device whose check is still
+  configured, never for ping or Site results, and only within
+  `FOREIGN_SOURCE_WAIT_SECONDS` (3600 s) of queuing; afterwards it is
+  suppressed as before. SQLite (single node) is unchanged.
+- Native PostgreSQL 16 tests: node B defers node A's queued email, then sends
+  after its own observation; the wait expires to SUPPRESSED after the bound.
+  Both fail on the previous code. Unit test: never applies on SQLite.
+- PostgreSQL tier 50 passed (2 need CI SSH/SNMP services). Unit suite 6,005
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
+## PATCH-20261222-06 — Cross-node work authority verified on native PostgreSQL
+
+- Verification only; no product code changed. New
+  tests/integration/test_cross_node_authority_postgres_live.py runs two
+  managers (separate home, Vault and DB session) on one PostgreSQL schema:
+  1. The published primary (`optional_ha_owner`) owns the notification sender;
+     the other node cannot lead it; a second live session with the primary's
+     node id is refused; the primary sends the alert email exactly once.
+  2. Scheduler failover: after the leader's database session is terminated
+     the other node takes leadership; the old leader's in-flight result is
+     refused (no row written); the new leader re-runs and saves the check.
+  3. A manual cloud intent queued under node A's Vault is cancelled on node B
+     (different credential revision, same material) and never dispatched.
+- Finding, not changed (owner decision): results are stamped with the writing
+  node id and other nodes treat them as not current. With no primary
+  published yet (fresh install before a settings save), any node can lead;
+  after leadership moves, alert email queued under the old node's results is
+  SUPPRESSED (terminal) by the new node rather than deferred until it
+  re-observes. Proposed follow-up: defer instead of suppress when the only
+  reason is another node's source, or publish the primary at startup.
+- PostgreSQL tier 48 passed (2 need CI SSH/SNMP services). 5/5 repeated runs
+  of the cross-node tests passed. Release metadata regenerated.
+
+## PATCH-20261222-05 — Policy-routed alert email on PostgreSQL
+
+- On PostgreSQL a configured notification policy is no longer treated as
+  invalid: on-call/holiday/rotation routing, down and recovery delays,
+  reminders and escalations apply (follow-up queuing re-enabled).
+- Delivery keeps the PostgreSQL one-shot admission (committed before SMTP,
+  never automatically resent). `claim_legacy` now takes the routing context:
+  inside its transaction it re-reads the policy and refuses unless the exact
+  revision used for routing is still current, then writes the route-intent
+  audit (attempt 1, revision pin) in the same transaction. This also keeps
+  revision cleanup unblocked for PostgreSQL alert history.
+- Still SQLite-only (held on PostgreSQL, never a whole-batch fallback):
+  per-recipient receipts, the independent HTTPS channel, email action links.
+  PostgreSQL alert email is still one attempt (no SMTP retry/backoff).
+- Native PostgreSQL 16 tests: on-call email, 60 s reminder, 120 s escalation,
+  acknowledgement stops email, one route intent per sent row and no
+  retention block; a policy change after routing prevents the send (shown
+  to fail without the revision check).
+- PostgreSQL tier 45 passed (2 need CI SSH/SNMP services). Unit suite 6,004
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
+## PATCH-20261222-04 — Notification policy compare-and-save on PostgreSQL
+
+- Web notification policy read/review/save now work on PostgreSQL (other
+  backends still refused). The save stays a reviewed compare-and-save inside
+  the shared write fence (PostgreSQL advisory lock).
+- Revision cleanup now runs on PostgreSQL too (it previously stopped saving
+  after 128 revisions). The retention check's SQLite json_* query is replaced
+  by a paged, backend-neutral Python check; invalid JSON, duplicate keys,
+  non-finite or non-integer attempts count as "no reference" and can only
+  block cleanup, never allow it. Existing SQLite retention tests unchanged.
+- Boundary kept: policy-routed alert delivery (on-call routes, reminders,
+  escalation, receipts) and follow-up queuing remain SQLite-only; the
+  PostgreSQL delivery worker still holds alert email under a policy.
+- Native PostgreSQL 16 tests: save then same-review refusal and read-back;
+  two processes saving the same review -> exactly one revision (3/3 runs);
+  131 saves -> pruned to <=128 with a prune audit; policy-routed delivery on
+  PostgreSQL sends nothing. New tests fail on the previous code.
+- PostgreSQL tier 44 passed (2 need CI SSH/SNMP services). Unit suite 6,004
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
+## PATCH-20261222-03 — vCenter, Hyper-V, Azure and Cloud read checks on PostgreSQL
+
+- All seven adapter kinds are now allowed on PostgreSQL
+  (`service_channels.POSTGRES_ADAPTER_KINDS = ADAPTER_KINDS`); backends other
+  than SQLite/PostgreSQL are still refused. Site-assigned devices still refuse
+  adapter checks.
+- Cloud/Azure reservation, durable manual-intent reconciliation, pending-intent
+  selection and the poller's queued-work check no longer require SQLite: the
+  quota and intent rows are shared database rows under the existing write
+  fence (PostgreSQL advisory lock).
+- Known boundary (cross-node authority, next roadmap item): credentials come
+  from the local Vault of the node holding scheduler leadership; an intent
+  bound to another node's credential revision is cancelled, never replayed.
+- Native PostgreSQL 16 tests: vCenter, Hyper-V (real snapshot reader) and
+  Azure save/replay/down; a queued manual cloud read survives a manager
+  restart, runs once, saves and clears the queue; an expired intent is
+  cancelled without a sample. New tests fail on the previous code.
+- PostgreSQL tier 41 passed (2 need CI SSH/SNMP services). Unit suite 6,004
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
+## PATCH-20261222-02 — DNS, NTP and SQL health checks run and save on PostgreSQL
+
+- One shared rule (`service_channels.ADAPTER_KINDS`, `POSTGRES_ADAPTER_KINDS`,
+  `adapter_backend_allowed`) replaces seven copies of the adapter list at the
+  backend gates: persist(), Channel projection, Channel current state and the
+  scheduler's due-job and result filters.
+- DNS, NTP and SQL health (database-free workers, no Vault or cloud quota) are
+  allowed on PostgreSQL; vCenter, Hyper-V, Azure and Cloud reads remain
+  SQLite-only until each is verified the same way. Site-assigned devices
+  still refuse all adapter checks.
+- Native PostgreSQL 16 tests: each of the three saves through the normal
+  path, a replay writes nothing, a failing result turns the Channel down,
+  vCenter is still refused; one scheduler round on PostgreSQL dispatches the
+  DNS check and saves its result. All five fail on the previous code.
+- PostgreSQL tier 36 passed (2 need CI SSH/SNMP services). Unit suite 6,004
+  passed, 4 sandbox-only failures. Release metadata regenerated.
+
+## PATCH-20261222-01 — Capability status refresh; first native PostgreSQL run and fix
+
+- PRODUCT_CAPABILITIES.json: 35 items planned -> partial, each with code and
+  test evidence (D-series work); none promoted to source_present. Now 19
+  source_present / 125 partial / 14 planned / 2 review_required. Summary notes
+  and the optional-switch list (9 switches) updated; Markdown regenerated and
+  `tools/product_capabilities.py --check` passes. The dated D-series notes that
+  sat above the generated table moved verbatim to PRODUCT_CAPABILITIES_HISTORY.md.
+- Roadmap next step executed: native PostgreSQL 16.15 (disposable local
+  server) + psycopg 3.3.10. The four Group 3 native cases ran for the first
+  time; one real defect found: `optional_features.enabled()` queried
+  optional_feature_controls before the table existed; on PostgreSQL the caught
+  error aborted the caller's transaction, so monitor persistence failed. Fixed
+  by checking table presence first; unit test added (fails without the fix).
+- Integration tier (tests/integration, all PG switches on): 32 passed, 2 not
+  runnable here (need the CI OpenSSH shell on :2222 and snmpd on :1161).
+  Backup/restore drill test now compares with the current schema revision.
+- Full unit suite: 6,003 passed, 4 sandbox-only failures. HA, real devices,
+  AlmaLinux and RPM remain NOT_RUN; status otherwise unchanged.
+
 ## PATCH-20261218-02 — Clear D09 housekeeping test failures before merge
 
 - Stale tests updated to current behaviour (no product change): SQL health

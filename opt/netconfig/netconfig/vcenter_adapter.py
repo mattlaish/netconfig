@@ -1,4 +1,4 @@
-"""ADP-15 explicit vCenter read-only resources, central SQLite only.
+"""ADP-15 explicit vCenter read-only resources, central controller only (SQLite or PostgreSQL).
 
 OS-admin session credential and exact resource binding; no login, discovery,
 redirects, arbitrary URL or management operations. API observation only.

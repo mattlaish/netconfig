@@ -443,43 +443,47 @@ class Inventory:
                     raise ValueError("Invalid interface index")
                 state=derive(row,previous.get(idx),now,source=source_identity,max_gap=max_gap_seconds,exact_identity=exact_identity)
                 prepared.append((idx,row,state))
-            self._conn.execute("SAVEPOINT interface_collection")
-            try:
-                if positive_only:
-                    for idx, _, _ in prepared:
-                        self._conn.execute("DELETE FROM interface_stats WHERE device=? AND ifindex=?",(device,idx))
-                        self._conn.execute("DELETE FROM interface_counter_state WHERE device=? AND ifindex=?",(device,idx))
-                else:
-                    self._conn.execute("DELETE FROM interface_stats WHERE device=?",(device,))
-                    self._conn.execute("DELETE FROM interface_counter_state WHERE device=?",(device,))
-                for idx,row,state in prepared:
-                    in_bps=state["rates"]["in_octets"]
-                    out_bps=state["rates"]["out_octets"]
-                    self._conn.execute(
-                        "INSERT INTO interface_stats(device,ifindex,descr,admin,oper,speed,"
-                        "in_octets,out_octets,in_errors,out_errors,in_bps,out_bps,ts) "
-                        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                        (device,idx,str(row.get("descr") or "")[:512],str(row.get("admin") or ""),
-                         str(row.get("oper") or ""),state["speed"],
-                         integer(row.get("in_octets"),32) or 0,integer(row.get("out_octets"),32) or 0,
-                         integer(row.get("in_errors"),32) or 0,integer(row.get("out_errors"),32) or 0,
-                         in_bps,out_bps,now))
-                    self._conn.execute(
-                        "INSERT INTO interface_counter_state(device,ifindex,ts,payload) VALUES(?,?,?,?)",
-                        (device,idx,now,json.dumps(state,separators=(",",":"),allow_nan=False)))
-                    if in_bps is not None or out_bps is not None:
-                        if save_history:
-                            self._conn.execute(
-                                "INSERT INTO interface_samples(device,ifindex,ts,in_bps,out_bps) VALUES(?,?,?,?,?)",
-                                (device,idx,now,in_bps,out_bps))
-                            written.append((idx,row.get("descr",""),in_bps,out_bps,now))
-                        else:
-                            skipped_history+=1
-            except Exception:
-                self._conn.execute("ROLLBACK TO SAVEPOINT interface_collection")
+            # PostgreSQL only allows SAVEPOINT inside a transaction block.
+            outer=(self._conn.transaction() if getattr(self._conn,"dialect","sqlite")=="postgres"
+                   and not getattr(self._conn,"_transaction_depth",0) else contextlib.nullcontext())
+            with outer:
+                self._conn.execute("SAVEPOINT interface_collection")
+                try:
+                    if positive_only:
+                        for idx, _, _ in prepared:
+                            self._conn.execute("DELETE FROM interface_stats WHERE device=? AND ifindex=?",(device,idx))
+                            self._conn.execute("DELETE FROM interface_counter_state WHERE device=? AND ifindex=?",(device,idx))
+                    else:
+                        self._conn.execute("DELETE FROM interface_stats WHERE device=?",(device,))
+                        self._conn.execute("DELETE FROM interface_counter_state WHERE device=?",(device,))
+                    for idx,row,state in prepared:
+                        in_bps=state["rates"]["in_octets"]
+                        out_bps=state["rates"]["out_octets"]
+                        self._conn.execute(
+                            "INSERT INTO interface_stats(device,ifindex,descr,admin,oper,speed,"
+                            "in_octets,out_octets,in_errors,out_errors,in_bps,out_bps,ts) "
+                            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                            (device,idx,str(row.get("descr") or "")[:512],str(row.get("admin") or ""),
+                             str(row.get("oper") or ""),state["speed"],
+                             integer(row.get("in_octets"),32) or 0,integer(row.get("out_octets"),32) or 0,
+                             integer(row.get("in_errors"),32) or 0,integer(row.get("out_errors"),32) or 0,
+                             in_bps,out_bps,now))
+                        self._conn.execute(
+                            "INSERT INTO interface_counter_state(device,ifindex,ts,payload) VALUES(?,?,?,?)",
+                            (device,idx,now,json.dumps(state,separators=(",",":"),allow_nan=False)))
+                        if in_bps is not None or out_bps is not None:
+                            if save_history:
+                                self._conn.execute(
+                                    "INSERT INTO interface_samples(device,ifindex,ts,in_bps,out_bps) VALUES(?,?,?,?,?)",
+                                    (device,idx,now,in_bps,out_bps))
+                                written.append((idx,row.get("descr",""),in_bps,out_bps,now))
+                            else:
+                                skipped_history+=1
+                except Exception:
+                    self._conn.execute("ROLLBACK TO SAVEPOINT interface_collection")
+                    self._conn.execute("RELEASE SAVEPOINT interface_collection")
+                    raise
                 self._conn.execute("RELEASE SAVEPOINT interface_collection")
-                raise
-            self._conn.execute("RELEASE SAVEPOINT interface_collection")
             self._conn.commit()
         if history_report is not None:
             history_report.update(available=bool(save_history),skipped=skipped_history)

@@ -12,6 +12,7 @@ from pathlib import Path
 import time
 
 from .optional_features import require
+from .local_storage import copy_rows, serialize
 from . import template_catalog
 
 PRESETS = {
@@ -50,20 +51,11 @@ _TEMPLATE_DDL = ("CREATE TABLE device_setup_templates ("
                  "name TEXT PRIMARY KEY, revision TEXT NOT NULL, data TEXT NOT NULL, updated DOUBLE PRECISION NOT NULL)")
 
 
+_TABLE = 'device_setup_templates'
+
+
 def contains_local_data(conn):
-    """A portable copy must not silently omit any saved setup snapshot."""
-    from .local_channel_batches import contains_local_data as batch_data
-    if batch_data(conn):
-        return True
-    from .local_resource_associations import contains_local_data as association_data
-    if association_data(conn):
-        return True
-    from .local_policy_drafts import contains_local_data as draft_data
-    if draft_data(conn):
-        return True
-    from .local_support_lifecycle import contains_local_data as lifecycle_data
-    if lifecycle_data(conn):
-        return True
+    """Verify the SQLite saved-template contract; True when snapshots exist."""
     row = conn.execute("SELECT type,sql FROM sqlite_master WHERE name='device_setup_templates' COLLATE NOCASE").fetchone()
     if row is None:
         if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='audit'").fetchone() and conn.execute(
@@ -87,6 +79,14 @@ def file_contains_local_data(path):
             conn.close()
     except sqlite3.Error as exc:
         raise RuntimeError('Saved template storage could not be verified.') from exc
+
+
+def migrate(source, target):
+    """Copy verified SQLite snapshots; the table is created exactly as on first use."""
+    if not contains_local_data(source):
+        return 0
+    target.conn.execute(_TEMPLATE_DDL.replace('CREATE TABLE ', 'CREATE TABLE IF NOT EXISTS ', 1))
+    return copy_rows(source, target, _TABLE)
 
 
 def decode_saved_template(text):
@@ -272,8 +272,6 @@ class DeviceTemplates:
 
     def _classification_snapshot(self, group):
         """Explicit existing local group; never select a policy parent or Site."""
-        if self.manager.db.dialect != 'sqlite':
-            raise ValueError('Grouped disabled enrollment requires local SQLite.')
         if type(group) is not str or not group or len(group)>160 or any(ord(c)<32 for c in group):
             raise ValueError('Choose an existing classification group.')
         row = self.conn.execute('SELECT name,description,created FROM groups WHERE name=?',(group,)).fetchone()
@@ -288,17 +286,6 @@ class DeviceTemplates:
 
     def preview(self, name, text, *, classification_group='', discovery_run_id=None):
         from .site_snmp_controller import write_transaction
-        if self.manager.db.dialect != 'sqlite':
-            if classification_group:
-                raise ValueError('Grouped disabled enrollment requires local SQLite.')
-            # Preserve the existing non-local reviewed enrollment path. The new
-            # local evidence binding is not a distributed transaction claim.
-            result = self._preview(name,text,'',None)
-            if discovery_run_id is not None:
-                from .manual_discovery import validate_template_rows
-                validate_template_rows(self.manager,discovery_run_id,result['rows'])
-                result['discovery_run_id'] = discovery_run_id
-            return result
         if classification_group or discovery_run_id is not None:
             with write_transaction(self.conn):
                 return self._preview(name,text,classification_group,discovery_run_id)
@@ -402,6 +389,8 @@ class DeviceTemplates:
         if time.time() - preview["created"] > 600 or preview["created"] > time.time():
             raise ValueError("The preview expired. Preview the devices again.")
         with write_transaction(self.conn):
+            # One reviewed enrollment at a time (group budget, duplicate hosts).
+            serialize(self.conn, 'device_template_apply')
             classification = preview.get('classification')
             if classification is not None:
                 user = self.conn.execute('SELECT role,disabled FROM users WHERE username=?',(actor,)).fetchone()

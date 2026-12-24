@@ -39,7 +39,54 @@ _V9_FIELDS = {
     12: "dst",        # IPV4_DST_ADDR
     27: "src",        # IPV6_SRC_ADDR
     28: "dst",        # IPV6_DST_ADDR
+    21: "last",       # LAST_SWITCHED (exporter sysUptime ms)
+    22: "first",      # FIRST_SWITCHED (exporter sysUptime ms)
+    34: "sampling",   # SAMPLING_INTERVAL (per record)
+    48: "sampler",    # FLOW_SAMPLER_ID (per record)
+    152: "start_ms",  # flowStartMilliseconds (absolute)
+    153: "end_ms",    # flowEndMilliseconds (absolute)
 }
+
+# Exporter flow times are trusted only inside this window around receipt:
+# no more than an hour old (active timeouts are shorter) or 5 minutes ahead.
+MAX_FLOW_AGE = 3600
+MAX_CLOCK_AHEAD = 300
+MAX_FLOW_SPAN = 86400
+MAX_SAMPLING = 1 << 24
+
+
+def _sampling(value):
+    return value if type(value) is int and 1 <= value <= MAX_SAMPLING else None
+
+
+def _finish(rec, now, *, sampling, source, start=None, end=None):
+    """Apply exporter time and sampling to one decoded record.
+
+    ``bytes``/``packets`` become estimated totals (observed x sampling
+    interval); the observed counters are kept in ``raw_bytes``/``raw_packets``.
+    """
+    rec["raw_bytes"], rec["raw_packets"] = rec["bytes"], rec["packets"]
+    interval = _sampling(sampling) or 1
+    rec["sampling"] = interval
+    rec["sampling_source"] = source if _sampling(sampling) else "none"
+    rec["bytes"], rec["packets"] = rec["bytes"] * interval, rec["packets"] * interval
+    if (end is not None and now - MAX_FLOW_AGE <= end <= now + MAX_CLOCK_AHEAD):
+        if start is None or not end - MAX_FLOW_SPAN <= start <= end:
+            start = end
+        rec["ts"], rec["start"], rec["time_source"] = end, start, "exporter"
+    else:
+        rec["ts"], rec["start"], rec["time_source"] = now, now, "received"
+    return rec
+
+
+def _uptime_time(unix_secs, sys_uptime, mark):
+    """Absolute time of a sysUptime millisecond mark (32-bit wrap safe)."""
+    if not unix_secs:          # exporter clock not set: never trust it
+        return None
+    behind = (sys_uptime - mark) & 0xFFFFFFFF
+    if behind >= 1 << 31:      # mark after the export: not a valid past time
+        return None
+    return unix_secs - behind / 1000.0
 
 
 def _int(b):
@@ -60,6 +107,9 @@ class NetflowParser:
 
     def __init__(self):
         self.templates = {}
+        self.option_templates = {}
+        # (exporter, source_id) -> interval; (exporter, source_id, sampler) -> interval
+        self.sampling = {}
 
     def parse(self, data, exporter, now=None):
         now = now or time.time()
@@ -77,6 +127,10 @@ class NetflowParser:
         if len(data) < 24:
             return []
         count = struct.unpack(">H", data[2:4])[0]
+        sys_uptime, unix_secs, unix_nsecs = struct.unpack(">III", data[4:16])
+        clock = unix_secs + unix_nsecs / 1e9
+        # Header sampling: top 2 bits mode, low 14 bits interval (0 = none).
+        interval = struct.unpack(">H", data[22:24])[0] & 0x3FFF
         out = []
         off = 24
         for _ in range(count):
@@ -84,12 +138,15 @@ class NetflowParser:
                 break
             r = data[off:off + 48]
             src, dst = struct.unpack(">II", r[0:8])
-            d_pkts, d_oct = struct.unpack(">II", r[16:24])
+            d_pkts, d_oct, first, last = struct.unpack(">IIII", r[16:32])
             sport, dport = struct.unpack(">HH", r[32:36])
             prot = r[38]
-            out.append({"ts": now, "exporter": exporter, "src": _ip(src), "dst": _ip(dst),
-                        "sport": sport, "dport": dport, "proto": proto_name(prot),
-                        "packets": d_pkts, "bytes": d_oct})
+            rec = {"ts": now, "exporter": exporter, "src": _ip(src), "dst": _ip(dst),
+                   "sport": sport, "dport": dport, "proto": proto_name(prot),
+                   "packets": d_pkts, "bytes": d_oct}
+            out.append(_finish(rec, now, sampling=interval if interval > 1 else None, source="header",
+                               start=_uptime_time(clock, sys_uptime, first),
+                               end=_uptime_time(clock, sys_uptime, last)))
             off += 48
         return out
 
@@ -98,7 +155,9 @@ class NetflowParser:
         if len(data) < 20:
             return []
         count = struct.unpack(">H", data[2:4])[0]
+        sys_uptime, unix_secs = struct.unpack(">II", data[4:12])
         source_id = struct.unpack(">I", data[16:20])[0]
+        header = (sys_uptime, unix_secs, source_id)
         out = []
         off = 20
         seen = 0
@@ -109,14 +168,16 @@ class NetflowParser:
             body = data[off + 4:off + length]
             if fsid == 0:               # template flowset
                 self._v9_templates(body, exporter, source_id)
-            elif fsid == 1:             # options template - skip
-                pass
+            elif fsid == 1:             # options template
+                self._v9_option_templates(body, exporter, source_id)
             elif fsid >= 256:           # data flowset
                 key = (exporter, source_id, fsid)
                 tmpl = self.templates.get(key)
                 if tmpl:
-                    out.extend(self._v9_records(body, tmpl, exporter, now))
+                    out.extend(self._v9_records(body, tmpl, exporter, now, header))
                     seen += len(out)
+                elif key in self.option_templates:
+                    self._v9_options(body, self.option_templates[key], exporter, source_id)
             off += length
         return out
 
@@ -135,7 +196,41 @@ class NetflowParser:
             if fields:
                 self.templates[(exporter, source_id, tid)] = fields
 
-    def _v9_records(self, body, tmpl, exporter, now):
+    def _v9_option_templates(self, body, exporter, source_id):
+        o = 0
+        while o + 6 <= len(body):
+            tid, scope_len, option_len = struct.unpack(">HHH", body[o:o + 6])
+            o += 6
+            if tid < 256 or scope_len % 4 or option_len % 4 or o + scope_len + option_len > len(body):
+                return
+            fields = [struct.unpack(">HH", body[p:p + 4]) for p in range(o, o + scope_len + option_len, 4)]
+            # Scope field types are a separate namespace; keep only their lengths.
+            scopes = scope_len // 4
+            self.option_templates[(exporter, source_id, tid)] = [
+                (None if i < scopes else ftype, flen) for i, (ftype, flen) in enumerate(fields)]
+            o += scope_len + option_len
+            if len(body) - o < 6:        # padding
+                return
+
+    def _v9_options(self, body, tmpl, exporter, source_id):
+        """Sampler options: SAMPLING_INTERVAL (34) or sampler ID (48) + interval (50)."""
+        rec_len = sum(flen for _, flen in tmpl)
+        if rec_len == 0:
+            return
+        o = 0
+        while o + rec_len <= len(body):
+            values, p = {}, o
+            for ftype, flen in tmpl:
+                if ftype in (34, 48, 50) and 1 <= flen <= 8:
+                    values[ftype] = _int(body[p:p + flen])
+                p += flen
+            if 48 in values and _sampling(values.get(50)):
+                self.sampling[(exporter, source_id, values[48])] = values[50]
+            elif _sampling(values.get(34)):
+                self.sampling[(exporter, source_id)] = values[34]
+            o += rec_len
+
+    def _v9_records(self, body, tmpl, exporter, now, header=None):
         rec_len = sum(flen for _, flen in tmpl)
         if rec_len == 0:
             return []
@@ -161,9 +256,29 @@ class NetflowParser:
                     rec[key] = proto_name(_int(raw))
                 else:
                     rec[key] = _int(raw)
-            out.append(rec)
+            out.append(self._v9_finish(rec, exporter, now, header))
             o += rec_len
         return out
+
+    def _v9_finish(self, rec, exporter, now, header):
+        sys_uptime, unix_secs, source_id = header or (None, None, None)
+        start = end = None
+        if rec.get("end_ms"):
+            end = rec["end_ms"] / 1000.0
+            start = rec["start_ms"] / 1000.0 if rec.get("start_ms") else None
+        elif "last" in rec and header is not None:
+            end = _uptime_time(unix_secs, sys_uptime, rec["last"])
+            start = _uptime_time(unix_secs, sys_uptime, rec["first"]) if "first" in rec else None
+        if _sampling(rec.get("sampling")):
+            sampling, source = rec["sampling"], "record"
+        elif "sampler" in rec and (exporter, source_id, rec["sampler"]) in self.sampling:
+            sampling, source = self.sampling[(exporter, source_id, rec["sampler"])], "options"
+        else:
+            sampling, source = self.sampling.get((exporter, source_id)), "options"
+        for key in ("first", "last", "sampler", "start_ms", "end_ms"):
+            rec.pop(key, None)
+        rec.pop("sampling", None)
+        return _finish(rec, now, sampling=sampling, source=source, start=start, end=end)
 
 
 def summarize_flows(flows, limit=8):
@@ -469,7 +584,8 @@ def analyze_traffic(flows, *, window_seconds=3600, now=None, bucket_seconds=300,
                                     "sources": set(), "destinations": set(),
                                     "labels": defaultdict(int)})
     convs = defaultdict(lambda: {"sent": 0, "received": 0, "sessions": set()})
-    trend = defaultdict(int)
+    trend = defaultdict(float)
+    sampled = set()
     first_ts = None
     total_b = total_p = records = 0
     all_sessions = set()
@@ -483,6 +599,16 @@ def analyze_traffic(flows, *, window_seconds=3600, now=None, bucket_seconds=300,
         b = max(0, int(f.get("bytes") or 0))
         p = max(0, int(f.get("packets") or 0))
         ts = float(f.get("ts") or now)
+        # Exporter time: the flow ran from ``start`` to ``ts``. Count only the
+        # part inside the window, spread over the intervals it covered.
+        start = min(float(f.get("start") or ts), ts)
+        window_start = now - window_seconds
+        lo = max(start, window_start)
+        if ts < window_start:
+            continue
+        if ts > lo and start < lo:
+            share = (ts - lo) / (ts - start)
+            b, p = int(round(b * share)), int(round(p * share))
         name, port, side = service_for(proto, sport, dport)
         src_l, dst_l = is_local(src), is_local(dst)
         if src_l != dst_l:
@@ -497,9 +623,18 @@ def analyze_traffic(flows, *, window_seconds=3600, now=None, bucket_seconds=300,
         records += 1
         total_b += b
         total_p += p
-        first_ts = ts if first_ts is None else min(first_ts, ts)
+        first_ts = lo if first_ts is None else min(first_ts, lo)
         all_sessions.add(sess)
-        trend[int(ts // bucket_seconds) * bucket_seconds] += b
+        if ts > lo:
+            edge = int(lo // bucket_seconds) * bucket_seconds
+            while edge < ts:
+                overlap = min(ts, edge + bucket_seconds) - max(lo, edge)
+                if overlap > 0:
+                    trend[edge] += b * overlap / (ts - lo)
+                edge += bucket_seconds
+        else:
+            trend[int(ts // bucket_seconds) * bucket_seconds] += b
+        sampled.add(int(f.get("sampling") or 1))
         for agg, peer in ((sources[local], remote), (dests[remote], local)):
             agg["sent" if outbound else "received"] += b
             agg["packets"] += p
@@ -559,7 +694,7 @@ def analyze_traffic(flows, *, window_seconds=3600, now=None, bucket_seconds=300,
                   "sessions": len(v["sessions"]), "avg_bps": rate(v["sent"] + v["received"])}
                  for k, v in convs.items()]
     conv_rows.sort(key=lambda r: (r["bytes"], r["sessions"]), reverse=True)
-    trend_rows = [{"ts": t, "bytes": trend[t], "bps": trend[t] * 8.0 / bucket_seconds}
+    trend_rows = [{"ts": t, "bytes": int(round(trend[t])), "bps": trend[t] * 8.0 / bucket_seconds}
                   for t in sorted(trend)]
     return {
         "window_seconds": window_seconds, "bucket_seconds": bucket_seconds,
@@ -568,7 +703,9 @@ def analyze_traffic(flows, *, window_seconds=3600, now=None, bucket_seconds=300,
                    "sessions": len(all_sessions), "avg_bps": rate(total_b),
                    "peak_bps": max((r["bps"] for r in trend_rows), default=0.0),
                    "sources": len(sources), "destinations": len(dests),
-                   "services": len(services)},
+                   "services": len(services),
+                   # Sampling intervals seen (1 = unsampled); totals are estimates when >1.
+                   "sampling": sorted(sampled)},
         "sources": host_rows(sources), "destinations": host_rows(dests),
         "services": svc_rows[:limit], "conversations": conv_rows[:limit], "trend": trend_rows,
     }

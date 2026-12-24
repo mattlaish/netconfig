@@ -31,7 +31,8 @@ def _binding(manager, item, *, legacy=False):
     site=owner(conn,device)
     if kind=="cloud.read_observation":
         from .cloud_read_adapter import context,configured,KIND
-        if (site or getattr(conn,"dialect","sqlite")!="sqlite" or (KIND,item["resource"]) not in configured(dev)
+        from .service_channels import adapter_backend_allowed
+        if (site or not adapter_backend_allowed(manager,KIND) or (KIND,item["resource"]) not in configured(dev)
                 or item.get("source_key")!=str(getattr(manager,"cluster_owner_id","controller"))[:256]
                 or item.get("context_key")!=context(manager,dev,item["resource"])):
             return None
@@ -39,7 +40,7 @@ def _binding(manager, item, *, legacy=False):
     if kind in {"application.dns_answer","application.ntp_sync","application.sql_health","virtualization.vcenter_resource","virtualization.hyperv_resource","cloud.azure_resource_health"}:
         adapter = {"application.dns_answer":"dns","application.ntp_sync":"ntp","application.sql_health":"sql_health","virtualization.vcenter_resource":"vcenter","virtualization.hyperv_resource":"hyperv","cloud.azure_resource_health":"azure_health"}[kind]
         from . import monitor, service_channels
-        if (site or getattr(conn,"dialect","sqlite") != "sqlite" or (adapter,item["resource"]) not in monitor.saved_check_targets(dev)
+        if (site or not service_channels.adapter_backend_allowed(manager,adapter) or (adapter,item["resource"]) not in monitor.saved_check_targets(dev)
                 or item.get("source_key") != str(getattr(manager,"cluster_owner_id","controller"))[:256]
                 or item.get("context_key") != service_channels.observation_context(manager,dev,adapter,item["resource"])):
             return None
@@ -64,7 +65,7 @@ def _binding(manager, item, *, legacy=False):
             separators=(',',':')).encode()).hexdigest()
     if not site and kind in SUPPORTED:
         return recovery_binding(device,dev)
-    if legacy or getattr(conn,'dialect','sqlite')!='sqlite':
+    if legacy or getattr(conn,'dialect','sqlite') not in {'sqlite','postgres'}:
         return None
     source=item.get('source_key') or ''
     if not isinstance(source,str) or not source or not item.get('context_key'):

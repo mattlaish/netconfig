@@ -8,18 +8,18 @@ handoff uses the existing policy reviewer; no write or transport.
 from datetime import date, timedelta
 import json
 import os
-import sqlite3
 import time
 
 from . import notification_policy as policy, mailer
-from .duty_planning_local import LocalDutyPlanning, _day, _rev, _slot, supported
+from .duty_planning_local import LocalDutyPlanning, _TABLE as _DUTY_TABLE, _day, _rev, _slot, supported
+from .local_storage import DB_ERRORS, serialize
 
 MAX_DAYS = 31  # bounded review input, not retention or planning capacity
 
 
 def _require_local(manager):
-    if not supported(manager.db) or manager.settings.get('core_db_backend', 'sqlite') != 'sqlite':
-        raise ValueError('Draft review requires SQLite.')
+    if not supported(manager.db):
+        raise ValueError('Draft review requires SQLite or PostgreSQL.')
 
 
 def _context(manager, actor):
@@ -38,7 +38,7 @@ def _context(manager, actor):
         parsed = policy.parse(settings, raw)
         original = json.loads(raw, object_pairs_hook=policy._unique)
         allowed = sorted(set(mailer._recipients(mailer.smtp_config(settings))))
-    except (ValueError, TypeError, KeyError, RuntimeError, OverflowError, RecursionError, sqlite3.Error):
+    except (ValueError, TypeError, KeyError, RuntimeError, OverflowError, RecursionError, *DB_ERRORS):
         raise ValueError('Current notification policy is unavailable or invalid.') from None
     if original.get('scope_overrides'):
         raise ValueError('Scoped policy overrides are not supported by this global-only review.')
@@ -219,6 +219,9 @@ def save_reviewed_duty(manager, actor, raw, reviewed_stamp, deadline, inputs, pr
             if conn._transaction_depth:
                 raise ValueError('Duty policy save requires an owning transaction; review again.')
             with conn.transaction():
+                # PostgreSQL: hold the duty writers' lock so the journal cannot
+                # change between this evaluation and the commit.
+                serialize(conn, _DUTY_TABLE)
                 if time.monotonic() >= deadline or not workspaces.visible(manager, 'alerts'):
                     raise ValueError('Duty policy review expired or unavailable; review again.')
                 _, body, expected_stamp = _evaluate(manager, actor, **inputs)
@@ -228,5 +231,5 @@ def save_reviewed_duty(manager, actor, raw, reviewed_stamp, deadline, inputs, pr
                 if time.monotonic() >= deadline or not workspaces.visible(manager, 'alerts'):
                     raise ValueError('Duty policy review expired or unavailable; review again.')
                 return policy.save(manager, raw, reviewed_stamp, actor)
-    except (PermissionError, RuntimeError, sqlite3.Error) as exc:
+    except (PermissionError, RuntimeError, *DB_ERRORS) as exc:
         raise ValueError('Duty policy save unavailable; review again.') from exc

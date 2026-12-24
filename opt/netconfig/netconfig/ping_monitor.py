@@ -187,10 +187,6 @@ class PingMonitor:
         return dict(state=state, observed_at=item["observed_at"] if item else 0, item=item)
 
     def run_now(self, device):
-        if getattr(self.manager.db,"dialect","sqlite")=="postgres":
-            # The manual claim cannot substitute for poller leadership. Do
-            # not start an unqualified worker whose result cannot publish.
-            raise ValueError("Central manual Ping requires local SQLite until PostgreSQL authority is qualified.")
         from .monitor_schedule import CheckProcess, claim_check, release_check, MonitorSchedule, worker_job
         from .site_collectors import assigned_devices
 
@@ -221,9 +217,9 @@ class PingMonitor:
                 process.stop()
                 from .icmp import unknown
 
-                schedule._save(job, [unknown("Ping exceeded its execution deadline; result is unknown.")])
+                schedule.save_manual(job, [unknown("Ping exceeded its execution deadline; result is unknown.")], "*")
             else:
-                schedule._save(job, process.result())
+                schedule.save_manual(job, process.result(), "*")
             return self.current(device)
         finally:
             if process:

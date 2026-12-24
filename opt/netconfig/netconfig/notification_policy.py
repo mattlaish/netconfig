@@ -200,8 +200,10 @@ def _stored_authority(settings, conn, seed):
 
 
 def _require_runtime_backend(conn):
-    if conn is None or getattr(conn, "dialect", "sqlite") != "sqlite":
-        raise ValueError("Web notification policy requires SQLite.")
+    # Both core backends: saves are a reviewed compare-and-save inside the
+    # shared write fence (PostgreSQL advisory lock), verified natively.
+    if conn is None or getattr(conn, "dialect", "sqlite") not in {"sqlite", "postgres"}:
+        raise ValueError("Web notification policy requires SQLite or PostgreSQL.")
 
 
 def _authority(settings, conn):
@@ -286,24 +288,61 @@ def validate_revision_reference(conn, identity, body_digest):
     raise ValueError('Notification policy historical reference unavailable or invalid; no revision cleanup.')
 
 
+def _audit_attempt(detail):
+    """Integer 'attempt' of a JSON object audit detail; None when absent or invalid.
+
+    Invalid JSON, duplicate keys, non-finite constants and non-integers count as
+    no reference, which can only block revision cleanup, never allow it.
+    """
+    def refuse(_):
+        raise ValueError('non-finite')
+    try:
+        data = json.loads(detail, object_pairs_hook=_unique, parse_constant=refuse)
+    except (ValueError, TypeError, RecursionError):
+        return None
+    value = data.get('attempt') if isinstance(data, dict) else None
+    return value if type(value) is int else None
+
+
+def _audit_attempts(conn, delivery_ids, actions):
+    """{str(delivery_id): set(attempt)} from audit rows with the given actions."""
+    found = {}
+    if not delivery_ids:
+        return found
+    targets = [str(i) for i in delivery_ids]
+    rows = conn.execute(
+        "SELECT target,detail FROM audit WHERE action IN (%s) AND target IN (%s)"
+        % (','.join('?' for _ in actions), ','.join('?' for _ in targets)),
+        (*actions, *targets)).fetchall()
+    for row in rows:
+        attempt = _audit_attempt(row['detail'])
+        if attempt is not None:
+            found.setdefault(row['target'], set()).add(attempt)
+    return found
+
+
 def _retention_references(conn):
     """Read explicit consumer references in pages; never infer an old policy from today's configuration."""
     # Existing legacy/recipient audit contains the actual authority, not just a route hash.
     # Independent HTTPS before this change has only opaque proofs. Likewise an old
     # attempted alert with incomplete route history cannot safely authorize deletion.
+    # Paged, backend-neutral equivalent of the former SQLite json_* query.
     marks = ','.join('?' for _ in ALERT_KINDS)
-    if conn.execute(f"""SELECT 1 FROM notification_deliveries d
-        WHERE d.kind IN ({marks}) AND d.attempts>0
-        AND NOT EXISTS (SELECT 1 FROM notification_https_independent i WHERE i.delivery_id=d.id)
-        AND d.attempts != (
-            SELECT COUNT(DISTINCT CASE WHEN json_valid(a.detail) THEN
-                CASE WHEN json_type(a.detail,'$.attempt')='integer'
-                     AND json_extract(a.detail,'$.attempt') BETWEEN 1 AND d.attempts
-                     THEN json_extract(a.detail,'$.attempt') END END)
-            FROM audit a WHERE a.target=CAST(d.id AS TEXT)
-            AND a.action IN ('notification_route_authority','notification_legacy_route_intent')) LIMIT 1""",
-        tuple(sorted(ALERT_KINDS))).fetchone():
-        raise ValueError('Notification policy retention blocked by incomplete historical attempt references.')
+    after = 0
+    while True:
+        deliveries = conn.execute(f"""SELECT d.id,d.attempts FROM notification_deliveries d
+            WHERE d.kind IN ({marks}) AND d.attempts>0 AND d.id>?
+            AND NOT EXISTS (SELECT 1 FROM notification_https_independent i WHERE i.delivery_id=d.id)
+            ORDER BY d.id LIMIT 256""", (*sorted(ALERT_KINDS), after)).fetchall()
+        if not deliveries:
+            break
+        attempts = _audit_attempts(conn, [d['id'] for d in deliveries],
+                                   ('notification_route_authority', 'notification_legacy_route_intent'))
+        for d in deliveries:
+            seen = {a for a in attempts.get(str(d['id']), ()) if 1 <= a <= d['attempts']}
+            if len(seen) != d['attempts']:
+                raise ValueError('Notification policy retention blocked by incomplete historical attempt references.')
+        after = deliveries[-1]['id']
     if conn.execute("""SELECT 1 FROM notification_https_independent i WHERE NOT EXISTS (
         SELECT 1 FROM audit a WHERE a.target=CAST(i.delivery_id AS TEXT)
         AND a.action='notification_https_policy_reference') LIMIT 1""").fetchone():
@@ -312,11 +351,16 @@ def _retention_references(conn):
         SELECT 1 FROM audit a WHERE a.target=CAST(h.delivery_id AS TEXT)
         AND a.action IN ('notification_route_authority','notification_https_policy_reference')) LIMIT 1""").fetchone():
         raise ValueError('Notification policy retention blocked by opaque HTTPS history.')
-    if conn.execute("""SELECT 1 FROM notification_email_actions e WHERE NOT EXISTS (
-        SELECT 1 FROM audit a WHERE a.target=CAST(e.delivery_id AS TEXT)
-        AND a.action='notification_route_authority' AND CASE WHEN json_valid(a.detail)
-            THEN json_extract(a.detail,'$.attempt')=e.attempt ELSE 0 END) LIMIT 1""").fetchone():
-        raise ValueError('Notification policy retention blocked by opaque email action history.')
+    after = ''
+    while True:
+        actions = conn.execute("SELECT token_hash,delivery_id,attempt FROM notification_email_actions "
+                               "WHERE token_hash>? ORDER BY token_hash LIMIT 256", (after,)).fetchall()
+        if not actions:
+            break
+        attempts = _audit_attempts(conn, sorted({a['delivery_id'] for a in actions}), ('notification_route_authority',))
+        if any(a['attempt'] not in attempts.get(str(a['delivery_id']), ()) for a in actions):
+            raise ValueError('Notification policy retention blocked by opaque email action history.')
+        after = actions[-1]['token_hash']
     pinned = set()
     after = 0
     while True:
@@ -372,8 +416,6 @@ def _save_storage_transaction(manager, raw, stamp, actor):
         body, expected, revision, seed, recipients = _review_storage(manager, raw)
         if not secrets.compare_digest(stamp, expected):
             raise ValueError("Notification policy review changed; review again.")
-        if getattr(conn, "dialect", "sqlite") != "sqlite" and conn.execute("SELECT COUNT(*) AS n FROM notification_policy_revisions").fetchone()["n"] >= REVISION_WINDOW:
-            raise ValueError("Notification policy revision budget exhausted.")
         _check_review_authority(manager, seed, recipients)
         actor = str(actor)[:128]
         row = conn.execute("INSERT INTO notification_policy_revisions(seed_digest,body,body_digest,actor,created_ts) VALUES(?,?,?,?,?)",
@@ -381,8 +423,7 @@ def _save_storage_transaction(manager, raw, stamp, actor):
         if row.lastrowid is None or row.rowcount != 1:
             raise RuntimeError("Notification policy revision receipt unavailable.")
         manager.db.audit(actor, "notification_policy_save", str(row.lastrowid), canonical({"previous": revision, "digest": digest(body)}))
-        if getattr(conn, "dialect", "sqlite") == "sqlite":
-            _prune_revisions(manager, actor)
+        _prune_revisions(manager, actor)
         _check_review_authority(manager, seed, recipients)
         saved, saved_revision = _stored_authority(dict(manager.settings), conn, seed)
         if saved != body or saved_revision != "revision:" + str(row.lastrowid) + ":" + digest(body):
@@ -690,7 +731,7 @@ def followup_current(lifecycle,row,alert,now,policy):
 def queue_due(lifecycle,policy,now):
     """One follow-up per alert/tick, at most 32 candidates; no missed-day replay."""
     conn=lifecycle.db.conn
-    if getattr(conn,"dialect","sqlite")!="sqlite" or not policy:
+    if getattr(conn,"dialect","sqlite") not in {"sqlite","postgres"} or not policy:
         return []
     if not policy["scoped"] and not policy["max_repeats"] and not policy["escalation_seconds"] and not policy.get("https_escalation_seconds"):
         return []

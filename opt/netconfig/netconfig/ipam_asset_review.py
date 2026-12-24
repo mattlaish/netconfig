@@ -101,6 +101,8 @@ def save(service, actor, sid, revision, address, token, decision, reason):
         raise ValueError('Choose a valid administrative review disposition.')
     reason = _label(reason)
     with service.conn.transaction():
+        from .local_storage import serialize
+        serialize(service.conn, 'ipam_local')
         data = snapshot(service, actor, sid, revision, address)
         if data['subnet']['archived'] is not None:
             raise ValueError('Archived subnet is read-only.')

@@ -6,9 +6,8 @@ from types import SimpleNamespace
 import pytest
 from netconfig.local_policy_drafts import Drafts, contains_local_data
 from netconfig.template_policy_draft import _specs
-from netconfig.device_templates import file_contains_local_data
 from netconfig.db import Database
-from netconfig.postgres_core import build_core_database, migrate_sqlite_to_postgres
+from netconfig.postgres_core import build_core_database
 from test_dsc0708_policy_draft import setup, blank
 from test_web_ux import console, _device
 
@@ -93,17 +92,13 @@ def test_damage_refused(local,sql):
         save(local,'90','1')
 
 
-def test_migration_guard_even_after_pack_deletion(local,monkeypatch):
+def test_drafts_survive_pack_deletion_and_switch_backend(local,monkeypatch):
+    # Draft history migrates now, including a series whose pack was deleted.
     db,drafts,service,pack,rev=local
     save(local);service.delete('pack',rev,'tester')
-    assert file_contains_local_data(db.path)
-    def forbidden(*a,**kw):
-        pytest.fail('External backend must not be opened')
-    monkeypatch.setattr('netconfig.postgres_core.PostgresDatabase',forbidden)
-    with pytest.raises(RuntimeError,match='Saved setup templates'):
-        build_core_database({'core_db_backend':'postgres'},db.path)
-    with pytest.raises(RuntimeError,match='saved setup templates'):
-        migrate_sqlite_to_postgres(db.path,object())
+    assert contains_local_data(db.conn)
+    monkeypatch.setattr('netconfig.postgres_core.PostgresDatabase',lambda *a,**kw:'pg')
+    assert build_core_database({'core_db_backend':'postgres','pg_host':'db.invalid','pg_dbname':'nc'},db.path)=='pg'
 
 
 def test_empty_storage_and_missing_schema(local):
@@ -195,9 +190,9 @@ def test_web_gates_and_strict_forms(console,local):
     assert snap(local)['history']==[]
 
 
-def test_non_sqlite_rejected():
+def test_unsupported_backend_rejected():
     with pytest.raises(ValueError):
-        Drafts(SimpleNamespace(dialect='postgres'))
+        Drafts(SimpleNamespace(dialect='mysql'))
 
 
 def test_backup_reopen_retains_draft_history(local,tmp_path):

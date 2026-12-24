@@ -487,11 +487,14 @@ def test_pg_manual_undrained_worker_retains_claim(monkeypatch):
     monitor_schedule.release_check(manager,'fixture','*')
 
 
-def test_pg_manual_ping_refused_before_worker_launch():
+def test_pg_manual_ping_not_refused_for_backend():
+    # Manual Ping is verified on native PostgreSQL (tests/integration); a stand-in
+    # manager fails later for other reasons, never with a backend refusal.
     from netconfig.ping_monitor import PingMonitor
     manager=SimpleNamespace(db=SimpleNamespace(dialect='postgres',conn=None))
-    with pytest.raises(ValueError,match='requires local SQLite'):
+    with pytest.raises(Exception) as failure:
         PingMonitor(manager).run_now('fixture')
+    assert 'SQLite' not in str(failure.value)
 
 
 @pytest.mark.parametrize('drift', ['delivery','journal','projection','extra','empty','rewind','nan','nested'])

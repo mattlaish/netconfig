@@ -189,18 +189,23 @@ def test_storage_backup_and_reopen(local,tmp_path):
     finally: restored.close()
 
 
-def test_pg_guard_and_partial_schema(local,tmp_path):
+def test_pg_switch_carries_plan_and_partial_schema(local,tmp_path,monkeypatch):
     db,s=local; path=tmp_path/'test.sqlite'
     assert not duty.file_contains_local_data(path)
     change(s,'team-add',label='Team')
     assert duty.file_contains_local_data(path)
-    with pytest.raises(RuntimeError,match='Local duty planning'):
-        build_core_database({'core_db_backend':'postgres'},path)
-    with pytest.raises(RuntimeError,match='local duty planning'):
-        migrate_sqlite_to_postgres(path,SimpleNamespace())
+    # Duty planning migrates now: the switch opens PostgreSQL.
+    monkeypatch.setattr('netconfig.postgres_core.PostgresDatabase',lambda *a,**k:'pg')
+    assert build_core_database({'core_db_backend':'postgres','pg_host':'db.invalid','pg_dbname':'nc'},path)=='pg'
     db.conn.execute('DROP TABLE duty_local_revisions')
     with pytest.raises(RuntimeError,match='schema'):
         duty.file_contains_local_data(path)
+    # A damaged journal still refuses before any PostgreSQL contact.
+    monkeypatch.setattr('netconfig.postgres_core.PostgresDatabase',lambda *a,**k:pytest.fail('no PostgreSQL'))
+    with pytest.raises(RuntimeError,match='schema'):
+        build_core_database({'core_db_backend':'postgres','pg_host':'db.invalid','pg_dbname':'nc'},path)
+    with pytest.raises(RuntimeError,match='schema'):
+        migrate_sqlite_to_postgres(path,SimpleNamespace())
 
 
 def test_web_access_csv_and_policy_unchanged(console):
@@ -231,8 +236,11 @@ def test_web_workspace_off_and_pending_backend(console):
     token=console.session('admin'); m=console.m
     m.settings['workspace_alerts']='off'
     assert console.request('GET','/duty-planning',token=token)[0]==403
+    # A pending backend switch no longer hides the plan: it migrates with the data.
     m.settings['workspace_alerts']='on';m.settings['core_db_backend']='postgres'
-    assert console.request('GET','/duty-planning',token=token)[0]==403
+    try:
+        assert console.request('GET','/duty-planning',token=token)[0]==200
+    finally:m.settings['core_db_backend']='sqlite'
 
 
 def test_web_historical_read_only(console):
@@ -269,13 +277,18 @@ def test_disabled_actor(local):
         s.change('admin',0,'team-add',label='Refused')
 
 
-def test_web_backend_switch_refused_before_preflight(console,monkeypatch):
-    s=duty.LocalDutyPlanning(console.m.db);s.change('tester',0,'team-add',label='Fixture')
-    monkeypatch.setattr('netconfig.postgres_core.preflight_core_postgres',lambda *a,**k:pytest.fail('Unexpected external preflight'))
+def test_web_backend_switch_reaches_preflight_unless_damaged(console,monkeypatch):
+    s=duty.LocalDutyPlanning(console.m.db);s.change('tester',0,'team-add',label='Fixture'); seen=[]
+    monkeypatch.setattr('netconfig.postgres_core.preflight_core_postgres',lambda *a,**k:seen.append(1) or {'ok':False,'stage':'connection','error':'fixture'})
     form={'csrf':'ux-csrf','section':'db','db_scope':'core','core_db_backend':'postgres','core_db_application_name':'fixture','pg_host':'db.example.test','pg_port':'5432','pg_dbname':'fixture','pg_user':'fixture','pg_sslmode':'require','cluster_node_id':'','cluster_failure_domain':'','cluster_stale_seconds':'90','distributed_task_lease_seconds':'60'}
-    status,_,body=console.request('POST','/settings-save',form,token=console.session('admin'))
-    assert status==400 and 'Local duty planning cannot be moved' in body
+    token=console.session('admin')
+    status,_,body=console.request('POST','/settings-save',form,token=token)
+    # The plan migrates: the switch proceeds to the PostgreSQL preflight.
+    assert seen and 'Local duty planning cannot be moved' not in body
     assert console.m.settings['core_db_backend']=='sqlite'
+    seen.clear(); console.m.db.conn.execute("UPDATE storage_meta SET value='9' WHERE key='duty_local_schema'"); console.m.db.conn.commit()
+    status,_,body=console.request('POST','/settings-save',form,token=token)
+    assert status==400 and 'could not be verified' in body and not seen
 
 
 def test_web_exchange_and_policy_storage_separation(console,monkeypatch):

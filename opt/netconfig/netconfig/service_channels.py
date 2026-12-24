@@ -8,6 +8,23 @@ import uuid
 
 from . import monitor
 
+# Typed adapter checks that never fall back to a legacy scalar.
+ADAPTER_KINDS = frozenset({"dns","ntp","sql_health","vcenter","hyperv","azure_health","cloud_read"})
+# Adapters verified end to end on native PostgreSQL storage. Cloud quota and
+# queued manual intents are shared database rows; credentials come from the
+# local Vault of the node that holds scheduler leadership, so a queued intent
+# bound to another node's credential revision is cancelled, never replayed.
+POSTGRES_ADAPTER_KINDS = ADAPTER_KINDS
+
+
+def adapter_backend_allowed(manager, kind):
+    """True unless kind is an adapter not yet verified on this storage backend."""
+    if kind not in ADAPTER_KINDS:
+        return True
+    dialect = getattr(getattr(manager, "db", None), "dialect", "sqlite")
+    return dialect == "sqlite" or (dialect == "postgres" and kind in POSTGRES_ADAPTER_KINDS)
+
+
 PARENTS = {"port": "service.port_state", "http": "application.http_status", "tls": "application.tls_valid", "dns": "application.dns_answer", "ntp":"application.ntp_sync", "sql_health":"application.sql_health","vcenter":"virtualization.vcenter_resource","hyperv":"virtualization.hyperv_resource","azure_health":"cloud.azure_resource_health","cloud_read":"cloud.read_observation"}
 ALIASES = {
     "cloud.read_observation":"cloud.read_observation",
@@ -170,9 +187,9 @@ def current(manager, device, sensor_type, resource, now=None):
     from .site_collectors import assigned_devices
 
     remote = device in assigned_devices(manager)
-    if kind in {"dns","ntp","sql_health","vcenter","hyperv","azure_health","cloud_read"} and (remote or getattr(manager.db,"dialect","sqlite") != "sqlite"):
+    if kind in ADAPTER_KINDS and (remote or not adapter_backend_allowed(manager, kind)):
         return {"state":"unknown","item":item,"observed_at":item["observed_at"],
-                "reason":"Azure adapter requires the local SQLite controller" if kind=="azure_health" else "Hyper-V adapter requires the local SQLite controller" if kind=="hyperv" else "vCenter adapter requires the local SQLite controller" if kind=="vcenter" else "DNS/NTP/SQL adapter requires the local SQLite controller"}
+                "reason":"Azure adapter runs only on the central controller" if kind=="azure_health" else "Hyper-V adapter runs only on the central controller" if kind=="hyperv" else "vCenter adapter runs only on the central controller" if kind=="vcenter" else "DNS/NTP/SQL adapter runs only on the central controller"}
     if kind == "cloud_read":
         from .cloud_read_adapter import context as cloud_context
         if item["context_key"]!=cloud_context(manager,dev,resource):
@@ -257,8 +274,7 @@ def current(manager, device, sensor_type, resource, now=None):
 
 def project(manager, dev, result, legacy_specs, *, observed_at, source_key):
     # Public normalizer retains the original backend admission boundary.
-    if (getattr(manager.db, "dialect", "sqlite") != "sqlite"
-            and result["kind"] in {"dns","ntp","sql_health","vcenter","hyperv","azure_health","cloud_read"}):
+    if not adapter_backend_allowed(manager, result["kind"]):
         return []
     return _project_storage(manager, dev, result, legacy_specs, observed_at=observed_at, source_key=source_key)
 

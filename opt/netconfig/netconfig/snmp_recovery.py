@@ -65,6 +65,11 @@ def stage(manager, dev, snapshots, flags, invalidate_interface, *, expected_requ
     canonical payloads that the existing raw writer accepts are staged; no raw
     Vault proofs, credentials, arbitrary callback, or worker environment.
     """
+    if getattr(manager.db,"dialect",None)=="postgres":
+        # Staged payloads are local acquisition custody by design and are not
+        # in the shared schema. PostgreSQL uses the direct atomic cycle; after
+        # a crash the pending marker forces a fresh acquisition instead.
+        return False
     if expected_request is None:
         expected_request=_request(manager,dev,flags)
     require_request(manager,dev,flags,expected_request)
@@ -118,6 +123,8 @@ def apply(manager, dev, flags):
     with successful original projection. No replay of ambiguous or stale input.
     A locked Vault leaves the stage intact for a later admitted poll.
     """
+    if getattr(manager.db,"dialect",None)=="postgres":
+        return None  # nothing is ever staged on PostgreSQL (see stage())
     conn=manager.db.conn
     with conn.lock, ExitStack() as stack:
         row=conn.execute("SELECT * FROM monitor_snmp_staged WHERE device=?",(dev["name"],)).fetchone()

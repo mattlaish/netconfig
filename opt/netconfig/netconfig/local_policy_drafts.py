@@ -1,4 +1,4 @@
-"""SQLite-only, non-executable proposal journal; never a configuration source."""
+"""Non-executable proposal journal (SQLite or PostgreSQL); never a configuration source."""
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -7,12 +7,14 @@ import re
 from .template_catalog import saved_selection
 from .template_policy_draft import fields, review, _specs
 from .sensor_channels import validate_limits
+from .local_storage import copy_rows, is_postgres, pg_initialize, pg_verify, serialize, supported
 
 _KEY = 'local_policy_draft_schema'
 _DDL = '''CREATE TABLE local_policy_draft_revisions (
     pack_name TEXT NOT NULL, pack_revision TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision>0),
     actor TEXT NOT NULL, saved_at TEXT NOT NULL, restored_from INTEGER,
     payload TEXT NOT NULL, PRIMARY KEY(pack_name,pack_revision,revision))'''
+_TABLE = 'local_policy_draft_revisions'
 _ACTION = 'local_policy_draft_revision'
 _TYPES = {'cpu':'snmp.host.cpu', 'memory':'snmp.host.memory', 'disk':'snmp.host.disk',
           'interfaces':'interface.status', 'interface_alerts':'interface.status',
@@ -43,6 +45,8 @@ def _decode(text):
 
 
 def _schema(conn):
+    if is_postgres(conn):
+        return pg_verify(conn, key=_KEY, version='1', tables=(_TABLE,), actions=(_ACTION,), message='Local policy draft storage incomplete; verified recovery required.')
     marker = conn.execute('SELECT value FROM storage_meta WHERE key=?',(_KEY,)).fetchone() if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='storage_meta'").fetchone() else None
     objects = conn.execute("SELECT type,sql FROM sqlite_master WHERE name='local_policy_draft_revisions' COLLATE NOCASE").fetchall()
     retained = conn.execute('SELECT 1 FROM audit WHERE action=? LIMIT 1',(_ACTION,)).fetchone() if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='audit'").fetchone() else None
@@ -54,12 +58,19 @@ def _schema(conn):
 
 
 def initialize(db):
+    if db.dialect == 'postgres':
+        return pg_initialize(db, key=_KEY, version='1', tables=(_TABLE,), ddls=(_DDL,), actions=(_ACTION,), message='Local policy draft storage incomplete; verified recovery required.')
     if db.dialect != 'sqlite':
         return
     with db.conn.transaction():
         if not _schema(db.conn):
             db.conn.execute(_DDL)
             db.conn.execute('INSERT INTO storage_meta(key,value,updated_ts) VALUES(?,?,?)',(_KEY,'1',datetime.now(timezone.utc).timestamp()))
+
+
+def migrate(source, target):
+    """Copy a verified SQLite journal; the PostgreSQL side is re-verified on use."""
+    return copy_rows(source, target, _TABLE) if _schema(source) else 0
 
 
 def contains_local_data(conn):
@@ -93,8 +104,8 @@ def _payload(pack,values):
 
 class Drafts:
     def __init__(self,db):
-        if db.dialect!='sqlite':
-            raise ValueError('Local policy drafts require SQLite.')
+        if not supported(db):
+            raise ValueError('Local policy drafts require SQLite or PostgreSQL.')
         self.db=db;self.conn=db.conn
 
     def _authorize(self,actor):
@@ -153,9 +164,9 @@ class Drafts:
         with self.conn.read_transaction():
             self._authorize(actor)
             # Include retained audit identities even if a whole series was lost.
-            refs={(r[0],r[1]) for r in self.conn.execute('SELECT DISTINCT pack_name,pack_revision FROM local_policy_draft_revisions')}
+            refs={(r['pack_name'],r['pack_revision']) for r in self.conn.execute('SELECT DISTINCT pack_name,pack_revision FROM local_policy_draft_revisions')}
             for r in self.conn.execute('SELECT target FROM audit WHERE action=?',(_ACTION,)):
-                t=_decode(r[0]);
+                t=_decode(r['target'])
                 if type(t) is not list or len(t)!=3:
                     raise ValueError('Invalid retained draft audit.')
                 _ref(t[0],t[1]);refs.add(tuple(t[:2]))
@@ -176,6 +187,7 @@ class Drafts:
 
     def save(self,actor,name,pack_revision,expected,values=None,restore=None):
         with self.conn.transaction():
+            serialize(self.conn,_TABLE)
             self._authorize(actor)
             rows=self._history(name,pack_revision)
             if _rev(expected)!=len(rows):

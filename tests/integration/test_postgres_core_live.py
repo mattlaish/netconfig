@@ -198,7 +198,7 @@ def test_real_postgres_backup_restore_drill(tmp_path):
             revision = check.execute(
                 "SELECT value FROM storage_meta WHERE key='schema_revision'"
             ).fetchone()
-            assert revision and revision[0] == "ph3-1"
+            assert revision and revision[0] == PostgresDatabase.schema_revision
         finally:
             check.close()
     finally:
@@ -214,3 +214,32 @@ def test_real_postgres_backup_restore_drill(tmp_path):
             except Exception:
                 pass
         admin.close()
+
+
+def test_real_postgres_literal_percent_with_parameters(isolated_schema):
+    """A LIKE pattern's literal '%' must not be read as a placeholder."""
+    params, schema = isolated_schema
+    db = _db_in_schema(params, schema)
+    try:
+        db.conn.execute("INSERT INTO devices(name,host,port,platform,created,updated) VALUES(?,?,?,?,?,?)",
+                        ("pct-a", "192.0.2.50", 22, "generic", 1.0, 1.0))
+        rows = db.conn.execute("SELECT name FROM devices WHERE name LIKE 'pct-%' AND host=?", ("192.0.2.50",)).fetchall()
+        assert [r["name"] for r in rows] == ["pct-a"]
+        assert db.conn.execute("SELECT COUNT(*) AS n FROM devices WHERE name LIKE 'pct-%'").fetchone()["n"] == 1
+    finally:
+        db.close()
+
+
+def test_real_postgres_projection_gap_overflow_upsert(isolated_schema):
+    """The capacity-overflow summary upsert keeps the earliest and latest times."""
+    from netconfig.monitor_persistence import GAP_OVERFLOW_UPSERT as stmt
+    params, schema = isolated_schema
+    db = _db_in_schema(params, schema)
+    try:
+        db.conn.execute(stmt, (50.0, 50.0, 1, 2))
+        db.conn.execute(stmt, (40.0, 40.0, 1, 0))
+        db.conn.execute(stmt, (60.0, 60.0, 0, 1))
+        row = db.conn.execute("SELECT * FROM monitor_projection_gap_overflow WHERE id=1").fetchone()
+        assert (row["first_ts"], row["last_ts"], row["scalar_skipped"], row["channel_skipped"]) == (40.0, 60.0, 2, 3)
+    finally:
+        db.close()

@@ -150,3 +150,31 @@ def test_postgres_feature_switches_are_shared_and_connection_failure_disables_wo
     second.db=SimpleNamespace(dialect="postgres",conn=None)
     clock[0]=6
     assert not optional_features.enabled(second,"site_collectors")
+
+
+def test_postgres_switch_lookup_before_table_exists_keeps_transaction_usable():
+    # On PostgreSQL a failed read aborts the caller's open transaction, so a
+    # missing optional_feature_controls table must be detected, not queried.
+    from netconfig import optional_features
+    issued = []
+
+    class Conn:
+        dialect = "postgres"
+        def execute(self, sql, params=()):
+            issued.append(sql)
+            if "to_regclass" in sql:
+                return SimpleNamespace(fetchone=lambda: {"present": None})
+            raise AssertionError("would abort the transaction: " + sql)
+
+    manager = SimpleNamespace(db=SimpleNamespace(dialect="postgres", conn=Conn()))
+    assert optional_features.enabled(manager, "ipam") is False
+    assert manager._optional_policy_lookup_failed is False
+    assert not any("FROM optional_feature_controls" in sql for sql in issued)
+
+
+def test_foreign_source_wait_never_applies_on_sqlite():
+    # SQLite is single-node: an unconfirmed result is still suppressed as before.
+    from netconfig.operational_alerts import OperationalAlertLifecycle
+    lifecycle = object.__new__(OperationalAlertLifecycle)
+    lifecycle.db = SimpleNamespace(conn=SimpleNamespace(dialect="sqlite"))
+    assert lifecycle._awaiting_own_observation("sensor:x|dev|r", "dev", {"created_ts": 0}, 1.0) is False

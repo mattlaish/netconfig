@@ -1,6 +1,10 @@
 """Opt-in fixed SMTP route, durable claim and per-recipient submission outcome.
 
-SQLite only. Never repeat an uncertain in-flight send after a crash. A known
+Per-recipient receipts (claim/complete) work on SQLite and PostgreSQL.
+Without receipts, PostgreSQL uses the legacy admission (claim_legacy), policy-routed under an exact policy revision with its route
+intent written in the admission transaction; an attempt known not to have
+been submitted is retried with backoff. Never repeat an uncertain in-flight
+send after a crash. A known
 4xx RCPT rejection is retryable; accepted recipients never re-enter the envelope.
 No SMTP operation occurs in a DB transaction. Not final mailbox delivery.
 """
@@ -10,8 +14,11 @@ from . import mailer, notification_policy as policy
 from .storage_transactions import write_transaction
 
 
+_RECEIPT_BACKENDS = {"sqlite", "postgres"}
+
+
 def records(conn,delivery_id):
-    if getattr(conn,"dialect","sqlite")!="sqlite":
+    if getattr(conn,"dialect","sqlite") not in _RECEIPT_BACKENDS:
         return []
     return [dict(r) for r in conn.execute(
         "SELECT * FROM notification_recipient_receipts WHERE delivery_id=? ORDER BY ordinal LIMIT 33",(delivery_id,)).fetchall()]
@@ -21,9 +28,16 @@ def records(conn,delivery_id):
 # durably, before external I/O. Ambiguous prior attempts are never taken over.
 LEGACY_UNKNOWN = 'Legacy SMTP submission outcome unknown; no automatic replay'
 LEGACY_ADMITTED = 'Legacy SMTP attempt admitted; submission outcome unknown until receipt'
+# Prefix of last_error for an attempt known not to have been submitted.
+LEGACY_NOT_SENT = 'Legacy SMTP not submitted; retry scheduled: '
+LEGACY_REJECTED = 'Legacy SMTP message rejected by the server; not retried'
 
 
-def claim_legacy(lifecycle, row, now, *, alert_before=None):
+def _max_attempts(lifecycle):
+    return max(1, int(lifecycle.manager.settings.get("operational_notification_max_attempts", 5)))
+
+
+def claim_legacy(lifecycle, row, now, *, alert_before=None, route=None):
     """Root DB-only admission; returns (admitted, terminal/deferred row).
 
     Cooperating callers share the existing transaction fence. This is not a
@@ -48,9 +62,14 @@ def claim_legacy(lifecycle, row, now, *, alert_before=None):
         if live['kind'] in policy.ALERT_KINDS:
             from .notification_https import INDEPENDENT_ENV
             import os
-            raw,_=policy._authority(lifecycle.manager.settings,conn)
-            if raw is not None or INDEPENDENT_ENV in os.environ:
+            raw,revision=policy._authority(lifecycle.manager.settings,conn)
+            if INDEPENDENT_ENV in os.environ:
                 return None,db.defer_notification(live['id'],now,now+60,'Notification policy unavailable on legacy transport')
+            if raw is not None and (route is None or route['raw']!=raw or route['revision']!=revision):
+                # The route was chosen under another policy revision; re-evaluate.
+                return None,None
+            if raw is None and route is not None and route.get('raw') is not None:
+                return None,None
             alert=db.get_operational_alert(live['alert_id']) if live['alert_id'] else None
             if not alert or alert!=alert_before:
                 return None,None
@@ -61,8 +80,13 @@ def claim_legacy(lifecycle, row, now, *, alert_before=None):
                 return None,None
         elif live['kind']!='REPORT':
             return None,None
-        # Previously attempted legacy envelopes lack an exact recipient proof.
-        if live['state']!='PENDING' or live['attempts']!=0:
+        # A retry is admitted only after an attempt known not to have been
+        # submitted. Any other previously attempted envelope lacks an exact
+        # recipient proof and is reconciled as terminal, never resent.
+        retry = (live['state']=='RETRY' and live['attempts']>=1
+                 and str(live['last_error']).startswith(LEGACY_NOT_SENT)
+                 and live['attempts']<_max_attempts(lifecycle))
+        if not retry and (live['state']!='PENDING' or live['attempts']!=0):
             # This is terminal reconciliation only, never a new submission.
             previous = live['last_attempt_ts']
             if previous is not None and (not math.isfinite(previous) or now < previous):
@@ -74,35 +98,59 @@ def claim_legacy(lifecycle, row, now, *, alert_before=None):
             if saved != expected or not final or dict(final) != expected:
                 raise ValueError('Legacy SMTP recovery evidence changed')
             return None,saved
-        changed=conn.execute("UPDATE notification_deliveries SET state='FAILED',attempts=1,last_attempt_ts=?,next_attempt_ts=?,sent_ts=NULL,last_error=? WHERE id=? AND state='PENDING' AND attempts=0 AND next_attempt_ts<=?",
-                             (now,now,LEGACY_ADMITTED,live['id'],now))
+        attempt=live['attempts']+1
+        changed=conn.execute("UPDATE notification_deliveries SET state='FAILED',attempts=?,last_attempt_ts=?,next_attempt_ts=?,sent_ts=NULL,last_error=? WHERE id=? AND state=? AND attempts=? AND next_attempt_ts<=?",
+                             (attempt,now,now,LEGACY_ADMITTED,live['id'],live['state'],live['attempts'],now))
         if changed.rowcount!=1:
             return None,None
+        if live['kind'] in policy.ALERT_KINDS and route is not None:
+            # Same transaction as the admission: route intent and revision pin.
+            from . import notification_reconciliation as reconciliation
+            reconciliation.legacy_intent(lifecycle.manager,live,attempt,route['settings'],route['raw'],
+                                         route['revision'],route['effective'],route['label'])
         return dict(conn.execute('SELECT * FROM notification_deliveries WHERE id=?',(live['id'],)).fetchone()),None
 
 
-def complete_legacy(db, admitted, accepted, now):
-    """Only the exact still-admitted attempt may publish known SMTP acceptance."""
+def complete_legacy(db, admitted, accepted, now, *, outcome=None, detail='', max_attempts=1, base=60, cap=3600):
+    """Only the exact still-admitted attempt may publish its SMTP outcome.
+
+    `outcome` is a mailer.send_mail_outcome() class. ACCEPTED -> SENT.
+    NOT_SENT -> RETRY with backoff while attempts remain, else FAILED.
+    REJECTED -> FAILED. UNKNOWN / PARTIAL (or no outcome) -> FAILED with the
+    no-replay marker. `accepted` is kept for callers without an outcome.
+    """
     conn=db.conn
     if getattr(conn,'_transaction_depth',0):
         raise RuntimeError('SMTP completion must own its transaction')
-    if admitted.get('state')!='FAILED' or admitted.get('attempts')!=1 or admitted.get('last_error')!=LEGACY_ADMITTED:
+    if (admitted.get('state')!='FAILED' or type(admitted.get('attempts')) is not int
+            or admitted['attempts']<1 or admitted.get('last_error')!=LEGACY_ADMITTED):
         raise ValueError('Invalid legacy SMTP admission')
     if not math.isfinite(now) or now<=0 or now<admitted['last_attempt_ts']:
         raise ValueError('SMTP completion clock unavailable; outcome remains unknown')
+    if outcome is None:
+        outcome = mailer.ACCEPTED if accepted is True else mailer.UNKNOWN
+    attempts=admitted['attempts']
+    if outcome==mailer.ACCEPTED:
+        state,sent,nxt,error='SENT',now,now,''
+    elif outcome==mailer.NOT_SENT and attempts<max_attempts:
+        delay=min(cap,base*(2**(attempts-1)))
+        state,sent,nxt,error='RETRY',None,now+delay,(LEGACY_NOT_SENT+str(detail))[:500]
+    elif outcome==mailer.NOT_SENT:
+        state,sent,nxt,error='FAILED',None,now,('Legacy SMTP not submitted; attempts exhausted: '+str(detail))[:500]
+    elif outcome==mailer.REJECTED:
+        state,sent,nxt,error='FAILED',None,now,LEGACY_REJECTED
+    else:
+        state,sent,nxt,error='FAILED',None,now,LEGACY_UNKNOWN
     with write_transaction(conn):
         suffix=' FOR UPDATE' if getattr(conn,'dialect','sqlite')=='postgres' else ''
         live=conn.execute('SELECT * FROM notification_deliveries WHERE id=?'+suffix,(admitted['id'],)).fetchone()
         if not live or dict(live)!=dict(admitted):
             return None
-        known=accepted is True
-        changed=conn.execute("UPDATE notification_deliveries SET state=?,sent_ts=?,next_attempt_ts=?,last_error=? WHERE id=? AND state='FAILED' AND attempts=1 AND last_attempt_ts=? AND last_error=?",
-                             ('SENT' if known else 'FAILED',now if known else None,now,'' if known else LEGACY_UNKNOWN,
-                              admitted['id'],admitted['last_attempt_ts'],LEGACY_ADMITTED))
+        changed=conn.execute("UPDATE notification_deliveries SET state=?,sent_ts=?,next_attempt_ts=?,last_error=? WHERE id=? AND state='FAILED' AND attempts=? AND last_attempt_ts=? AND last_error=?",
+                             (state,sent,nxt,error,admitted['id'],attempts,admitted['last_attempt_ts'],LEGACY_ADMITTED))
         if changed.rowcount!=1:
             return None
-        expected=dict(admitted,state='SENT' if known else 'FAILED',sent_ts=now if known else None,
-                      next_attempt_ts=now,last_error='' if known else LEGACY_UNKNOWN)
+        expected=dict(admitted,state=state,sent_ts=sent,next_attempt_ts=nxt,last_error=error)
         saved=conn.execute('SELECT * FROM notification_deliveries WHERE id=?',(admitted['id'],)).fetchone()
         if not saved or dict(saved)!=expected:
             raise ValueError('Legacy SMTP completion evidence changed.')
@@ -116,7 +164,7 @@ def _route(settings):
 
 def cancel(conn,delivery_id):
     """Cancel only known not-yet-accepted retryable recipients; preserve uncertainty."""
-    if getattr(conn,"dialect","sqlite")=="sqlite":
+    if getattr(conn,"dialect","sqlite") in _RECEIPT_BACKENDS:
         conn.execute("UPDATE notification_recipient_receipts SET state='SUPPRESSED' WHERE delivery_id=? AND state='RETRY'",(delivery_id,))
 
 
@@ -134,7 +182,7 @@ def _terminal_recovery(db, live, now, *, state, error, retry_state=None, prior_r
                 for value in (live['created_ts'],live['last_attempt_ts']))):
         raise ValueError('Notification terminal recovery clock unavailable.')
     ident=live['id']
-    local=getattr(conn,'dialect','sqlite')=='sqlite'
+    local=getattr(conn,'dialect','sqlite') in _RECEIPT_BACKENDS
     def journal():
         return [dict(r) for r in conn.execute(
             'SELECT * FROM notification_recipient_attempts WHERE delivery_id=? ORDER BY recipient,attempt LIMIT 1025',
@@ -172,7 +220,7 @@ def suppress(lifecycle,row,now,*,error):
                 any(value is not None and (type(value) not in (int,float) or not math.isfinite(value) or now<value)
                     for value in (live["created_ts"],live["last_attempt_ts"]))):
             raise ValueError("Notification suppression clock unavailable.")
-        local=getattr(conn,"dialect","sqlite")=="sqlite"
+        local=getattr(conn,"dialect","sqlite") in _RECEIPT_BACKENDS
         def journal():
             return [dict(r) for r in conn.execute(
                 "SELECT * FROM notification_recipient_attempts WHERE delivery_id=? ORDER BY recipient,attempt LIMIT 1025",
@@ -196,7 +244,8 @@ def claim(lifecycle,row,settings,now,enabled,max_attempts=32):
     db=lifecycle.db; conn=db.conn
     ident=row['id']
     with write_transaction(conn):
-        live=conn.execute("SELECT * FROM notification_deliveries WHERE id=?",(ident,)).fetchone()
+        suffix=' FOR UPDATE' if getattr(conn,'dialect','sqlite')=='postgres' else ''
+        live=conn.execute("SELECT * FROM notification_deliveries WHERE id=?"+suffix,(ident,)).fetchone()
         if not live or live['state'] not in {'PENDING','RETRY'} or live['attempts']!=row['attempts'] or live['next_attempt_ts']>now:
             return [],None
         saved=records(conn,ident)
@@ -268,7 +317,7 @@ def claim(lifecycle,row,settings,now,enabled,max_attempts=32):
 
 def complete(lifecycle,admitted,pending,outcomes,now,max_attempts,base,cap,*,alert_before=None):
     db=lifecycle.db; conn=db.conn; ident=admitted['id']; attempt=admitted['attempts']
-    if getattr(conn,'dialect','sqlite')!='sqlite':
+    if getattr(conn,'dialect','sqlite') not in _RECEIPT_BACKENDS:
         raise ValueError('Recipient receipt completion requires qualified storage.')
     if getattr(conn,'_transaction_depth',0):
         raise RuntimeError('Recipient receipt completion must own its transaction.')
@@ -280,7 +329,8 @@ def complete(lifecycle,admitted,pending,outcomes,now,max_attempts,base,cap,*,ale
             type(now) not in (int,float) or not math.isfinite(now) or now<admitted_ts):
         raise ValueError('Invalid recipient admission or completion clock.')
     with write_transaction(conn):
-        live=conn.execute("SELECT * FROM notification_deliveries WHERE id=?",(ident,)).fetchone()
+        suffix=' FOR UPDATE' if getattr(conn,'dialect','sqlite')=='postgres' else ''
+        live=conn.execute("SELECT * FROM notification_deliveries WHERE id=?"+suffix,(ident,)).fetchone()
         if not live or dict(live)!=dict(admitted):
             raise ValueError('Receipt claim no longer current.')
         saved=records(conn,ident)

@@ -23,8 +23,8 @@ def _table(targets, *, reverse=False):
 
 def panel(handler, sess, *, selected=None, preview=None):
     manager = handler.manager
-    if manager.db.dialect != 'sqlite':
-        return '<p>Persistent Channel batch history and recovery are local SQLite only.</p>'
+    if not batches.supported(manager.db):
+        return '<p>Persistent Channel batch history and recovery require SQLite or PostgreSQL.</p>'
     csrf = handler._csrf_field()
     form = '<form method=post action="/monitor-inheritance">'+csrf
     inner = '<h3>Saved Channel batch history and recovery</h3><p>Only complete new local batches are restorable. Legacy audit entries cannot reconstruct prior settings. Recovery changes local primary and limits only, requires the exact original scope and current target revisions, and never runs checks.</p>'

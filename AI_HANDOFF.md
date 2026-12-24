@@ -1,3 +1,46 @@
+# 2026-12-22 — Capability statuses refreshed; native PostgreSQL tier run
+
+See `patch.md` PATCH-20261222-01. Register now 19/125/14/2. The four native
+PG cases and the PG integration tier pass on a disposable PostgreSQL 16
+(one real transaction-abort defect fixed). PATCH-20261222-02/03:
+all seven adapter checks (DNS/NTP/SQL/vCenter/Hyper-V/Azure/Cloud) run and
+save on PostgreSQL, cloud quota and queued manual intents included (native
+tests). PATCH-20261222-04: notification
+policy compare-and-save, cleanup and read work on PostgreSQL. PATCH-20261222-05: policy-routed
+alert email works on PostgreSQL (one-shot admission, exact revision, route
+intent). Still SQLite-only: recipient receipts, independent HTTPS, email
+actions, SMTP retry. PATCH-20261222-06: cross-node
+authority verified natively (primary-only sender, duplicate node session
+refused, scheduler failover fencing, cross-Vault intent cancelled). Finding
+fixed in PATCH-20261222-07 (bounded deferral until the new leader observes).
+PATCH-20261222-08: safe SMTP retry on PostgreSQL
+(retry only when known not submitted). PATCH-20261222-09: recipient receipts on
+PostgreSQL. PATCH-20261222-10: HTTPS channel, email actions
+and adapter notification pauses on PostgreSQL; literal-% driver bug fixed.
+PATCH-20261222-11: central Stop-check on PostgreSQL
+(cluster-wide drain; SNMP polling admitted). PATCH-20261222-12: Site Stop-check on
+PostgreSQL (needs the SITE-04 fence). PATCH-20261222-13: Site/SNMP
+notification pauses and observed policy time on PostgreSQL (plus SAVEPOINT
+and two-argument MIN fixes). PATCH-20261222-14: manual Ping now on
+PostgreSQL. SNMP evidence cycle: stage 1 (atomic full-cycle
+save on PostgreSQL) done in PATCH-20261222-15; stage 2 (pending markers) verified in
+PATCH-20261222-16; stage 3 in PATCH-20261222-17 (on PostgreSQL crash
+recovery is a fresh poll; staged payloads stay local by design); stage 4
+(live PG polling on the durable cycle) in PATCH-20261223-01; the old direct
+SNMP save path was removed in PATCH-20261223-02. PATCH-20261223-03: all local
+admin tools (Local IPAM, duty planning and its policy-draft review, Channel
+batches, support lifecycle, policy drafts, resource associations, grouped
+enrollment) run on PostgreSQL with a catalog contract and migrate from SQLite.
+PATCH-20261223-04: the saved monitor-check catalog (`monitor_checks`) runs on
+PostgreSQL and migrates with its stable IDs. Still SQLite-only: saved Site SLA
+contracts (`site_sla_contracts._ready`) — deferred by the owner, do not start.
+PATCH-20261223-05: CFG-02 config archive full-text search (`/config-search`,
+redaction-aware). PATCH-20261223-06: `/raw`, `/diff` and device-page config
+views are masked for non-admins; `username … secret N` now scrubbed.
+PATCH-20261224-01: FLW-06 NetFlow sampling scale-up and exporter-time placement
+(live and PG history). HA failover between real machines, devices, AlmaLinux and RPM not
+run.
+
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)
 
 See `patch.md` PATCH-20261218-01 and -02 (test housekeeping cleared; full

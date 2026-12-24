@@ -274,8 +274,9 @@ def reserve(manager,job,*,scheduled=False,enqueue_manual=False):
     from .monitor_schedule import jobs_for
     from contextlib import ExitStack
     conn=manager.db.conn
-    if getattr(manager.db,'dialect','sqlite')!='sqlite':
-        raise ValueError('Azure Health requires local SQLite')
+    from .service_channels import adapter_backend_allowed
+    if not adapter_backend_allowed(manager,KIND):
+        raise ValueError('Azure Health is not available on this storage backend')
     profile=vault_profile(job['host'],job['expected'])
     material=revision=None
     with conn.lock, ExitStack() as stack:

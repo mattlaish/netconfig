@@ -48,7 +48,7 @@ def test_exact_manual_save(console,monkeypatch):
     assert submit(console,sid,form)[0]==400
 
 
-@pytest.mark.parametrize('kind',['planning','restore','seed','allowlist','delegation','backend','stored_policy','tampered_body','pending_exchange','expired','workspace'])
+@pytest.mark.parametrize('kind',['planning','restore','seed','allowlist','delegation','stored_policy','tampered_body','pending_exchange','expired','workspace'])
 def test_after_handoff_drift_refused(console,monkeypatch,kind):
     m,sid,p,form=handoff(console,monkeypatch); forbid_transport(monkeypatch)
     def change(action,**kw):
@@ -63,8 +63,6 @@ def test_after_handoff_drift_refused(console,monkeypatch,kind):
         m.settings['smtp_to']+=',c@example.test'
     elif kind=='delegation':
         monkeypatch.delenv(policy.WEB_ENV)
-    elif kind=='backend':
-        m.settings['core_db_backend']='postgres'
     elif kind=='stored_policy':
         raw=policy.canonical(dict(json.loads(form['policy']),max_repeats=2));body,stamp,_=policy.review(m,raw);policy.save(m,body,stamp,'tester')
     elif kind=='tampered_body':

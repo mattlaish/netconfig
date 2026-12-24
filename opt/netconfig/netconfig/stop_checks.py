@@ -4,6 +4,7 @@ Local SQLite controller only. No claim of cross-process/remote quiescence.
 Existing claims must drain before approval. No data or alert-state deletion.
 """
 import json
+from contextlib import contextmanager
 import math
 import time
 import uuid
@@ -17,6 +18,40 @@ from .storage_transactions import write_transaction
 def local(manager):
     from .db import Database
     return isinstance(getattr(manager, 'db', None), Database) and manager.db.dialect == 'sqlite'
+
+
+def central(manager):
+    """Central Stop-check storage: SQLite, or PostgreSQL with a cluster-wide drain.
+
+    Site Stop-check and other callers of local() stay SQLite-only.
+    """
+    from .db import Database
+    return isinstance(getattr(manager, 'db', None), Database) and manager.db.dialect in {'sqlite', 'postgres'}
+
+
+@contextmanager
+def _drained(manager, devices):
+    """On PostgreSQL hold every device's cluster-wide monitor claim.
+
+    Every running central check holds this claim on any node, so failing to
+    take it means a check has not drained. A check admitted later re-reads
+    holds after taking the claim, so it sees the new hold.
+    """
+    receipts = []
+    try:
+        if getattr(manager.db, 'dialect', 'sqlite') == 'postgres':
+            for device in sorted(set(devices)):
+                receipt = manager.db.acquire_monitor_device(device)
+                if receipt is None:
+                    raise ValueError('Existing check has not drained; retry after completion.')
+                receipts.append(receipt)
+        yield
+    finally:
+        for receipt in receipts:
+            try:
+                manager.db.release_monitor_device(receipt)
+            except Exception:
+                pass
 
 
 def _device(manager, device):
@@ -46,8 +81,8 @@ def snmp_bundle(dev):
 
 
 def preview(manager, device):
-    if not local(manager):
-        raise ValueError('Stop-check requires the local SQLite controller; distributed admission is not qualified.')
+    if not central(manager):
+        raise ValueError('Stop-check requires SQLite or PostgreSQL storage.')
     dev = _device(manager,device)
     if not dev:
         raise ValueError('Choose an enabled central device.')
@@ -75,7 +110,7 @@ def preview(manager, device):
 
 
 def active(manager, device, now=None, *, key=None):
-    if not local(manager):
+    if not central(manager):
         return None
     now = _clock(now)
     rows = manager.db.conn.execute(
@@ -101,12 +136,12 @@ def pause(manager, approved, minutes, reason, actor, *, now=None):
     if (type(minutes) is not int or minutes not in notification.DURATIONS or
             not isinstance(reason,str) or not reason.strip() or len(reason)>500 or '\\x00' in reason):
         raise ValueError('Choose a quick duration and a nonempty reason (max 500 characters).')
-    if not local(manager):
-        raise ValueError('Stop-check requires the local SQLite controller.')
+    if not central(manager):
+        raise ValueError('Stop-check requires SQLite or PostgreSQL storage.')
     from .monitor_schedule import _claims
     lock, claims = _claims(manager)
     from .monitor_claims import guard
-    with lock, guard(manager,approved["device"],"*"):
+    with lock, guard(manager,approved["device"],"*"), _drained(manager,[approved["device"]]):
         if any(d==approved['device'] for d,k in claims):
             raise ValueError('Existing check has not drained; retry after completion.')
         now = _clock(now)
@@ -134,8 +169,8 @@ def pause(manager, approved, minutes, reason, actor, *, now=None):
 
 
 def resume(manager, device, batch, actor, *, now=None):
-    if not local(manager):
-        raise ValueError('Stop-check requires the local SQLite controller.')
+    if not central(manager):
+        raise ValueError('Stop-check requires SQLite or PostgreSQL storage.')
     now=_clock(now)
     from .monitor_schedule import _claims
     lock,_ = _claims(manager)
@@ -149,7 +184,7 @@ def resume(manager, device, batch, actor, *, now=None):
 
 
 def history(manager, device):
-    if not local(manager):
+    if not central(manager):
         return []
     return [dict(r) for r in manager.db.conn.execute(
         'SELECT * FROM monitor_stop_holds WHERE device=? ORDER BY CASE WHEN cancelled_ts IS NULL AND end_ts>? THEN 0 ELSE 1 END,start_ts DESC,batch LIMIT 101',
@@ -162,7 +197,7 @@ def continuity_marker(manager, device, binding, observed_at, *, key=None):
     A scheduled hold alone is not proof of uninterrupted absence of checks.
     Historical periods are left Unknown rather than excluded.
     """
-    if not local(manager):
+    if not central(manager):
         return ''
     row=manager.db.conn.execute(
         'SELECT batch FROM monitor_stop_holds WHERE device=? AND binding=? AND start_ts<=? ORDER BY start_ts DESC,batch LIMIT 1',
@@ -177,7 +212,7 @@ def continuity_marker(manager, device, binding, observed_at, *, key=None):
 
 def recovery_boundary(manager, device, observed_at, now=None, *, key=None):
     """Most recent applicable completed hold still awaiting a newer sample."""
-    if not local(manager):
+    if not central(manager):
         return None
     now=_clock(now)
     if active(manager,device,now,key=key):
@@ -206,7 +241,7 @@ def recovery_boundary(manager, device, observed_at, now=None, *, key=None):
 
 def presentation(manager, device, observed_at, now=None, *, key=None):
     """Central current-state overlay; no historical observation is mutated."""
-    if not local(manager):
+    if not central(manager):
         return None
     now=_clock(now)
     if active(manager,device,now,key=key):
@@ -242,8 +277,8 @@ def sensor_job(manager, dev, kind, resource):
 
 
 def scoped_preview(manager, scope, target):
-    if not local(manager):
-        raise ValueError('Stop-check requires the local SQLite controller.')
+    if not central(manager):
+        raise ValueError('Stop-check requires SQLite or PostgreSQL storage.')
     if scope=='sensor':
         item=manager.channels.get(target)
         dev=_device(manager,item['device']) if item else None
@@ -284,7 +319,7 @@ def _scoped_rows(manager,device,now,key='*'):
 
 def blocked_keys(manager,device,keys,now=None):
     """Read once per device for scheduler filtering; admission is rechecked."""
-    if not local(manager):
+    if not central(manager):
         return set()
     now=_clock(now)
     if active(manager,device,now):
@@ -300,15 +335,15 @@ def blocked_keys(manager,device,keys,now=None):
 
 
 def scoped_pause(manager, approved, minutes, reason, actor, *, now=None):
-    if not local(manager):
-        raise ValueError('Stop-check requires the local SQLite controller.')
+    if not central(manager):
+        raise ValueError('Stop-check requires SQLite or PostgreSQL storage.')
     if type(minutes) is not int or minutes not in notification.DURATIONS or not isinstance(reason,str) or not reason.strip() or len(reason)>500 or '\x00' in reason:
         raise ValueError('Choose a quick duration and a nonempty reason (max 500 characters).')
     from .monitor_schedule import _claims
     lock,claims=_claims(manager)
     from contextlib import ExitStack
     from .monitor_claims import guard
-    with lock, ExitStack() as stack, write_transaction(manager.db.conn):
+    with lock, ExitStack() as stack, _drained(manager,[j['device'] for j in approved.get('jobs',())]), write_transaction(manager.db.conn):
         now=_clock(now)
         current=scoped_preview(manager,approved['scope'],approved['target'])
         if current!=approved:
@@ -330,8 +365,8 @@ def scoped_pause(manager, approved, minutes, reason, actor, *, now=None):
 
 
 def scoped_resume(manager,scope,target,batch,actor,*,now=None):
-    if not local(manager):
-        raise ValueError('Stop-check requires the local SQLite controller.')
+    if not central(manager):
+        raise ValueError('Stop-check requires SQLite or PostgreSQL storage.')
     from .monitor_schedule import _claims
     lock,_=_claims(manager)
     with lock,write_transaction(manager.db.conn):
@@ -343,6 +378,6 @@ def scoped_resume(manager,scope,target,batch,actor,*,now=None):
 
 
 def scoped_history(manager,scope,target):
-    if not local(manager):
+    if not central(manager):
         return []
     return [dict(r) for r in manager.db.conn.execute('SELECT batch,scope,target,start_ts,end_ts,reason,actor,cancelled_ts,cancelled_by,COUNT(*) AS jobs FROM monitor_scoped_stop_holds WHERE scope=? AND target=? GROUP BY batch,scope,target,start_ts,end_ts,reason,actor,cancelled_ts,cancelled_by ORDER BY start_ts DESC,batch LIMIT 101',(scope,target)).fetchall()]

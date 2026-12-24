@@ -1,5 +1,6 @@
 import json
 from contextlib import contextmanager
+import pytest
 
 from netconfig.config import DEFAULT_SETTINGS
 from netconfig.credentials import postgres_core_password
@@ -20,6 +21,14 @@ class FakeCursor:
         return list(self._rows)
     def fetchone(self):
         return self._rows[0] if self._rows else None
+
+
+@pytest.fixture(autouse=True)
+def _no_local_journal_catalog(monkeypatch):
+    # The SQL-recording fake has no PostgreSQL catalog; the local journal
+    # contract is covered by the native PostgreSQL tier instead.
+    monkeypatch.setattr('netconfig.local_storage.initialize_all', lambda db: None)
+    monkeypatch.setattr('netconfig.monitor_checks.migrate_config', lambda conn: None)
 
 
 class FakeRaw:

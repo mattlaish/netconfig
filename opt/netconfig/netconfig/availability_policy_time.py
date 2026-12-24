@@ -251,12 +251,12 @@ def _snmp_observations(manager, claims, now):
         "SELECT s.id FROM channel_sensors s JOIN channel_conditions c ON c.sensor_id=s.id "
         "WHERE (c.source_key LIKE 'snmp:%' OR c.source_key LIKE 'interface:%') "
         "AND (EXISTS (SELECT 1 FROM monitor_stop_holds h WHERE h.device=s.device AND h.start_ts<=? "
-        "AND (MIN(h.end_ts,COALESCE(h.cancelled_ts,h.end_ts))>? OR "
-        "MIN(h.end_ts,COALESCE(h.cancelled_ts,h.end_ts))>=s.observed_at)) "
+        "AND (CASE WHEN h.cancelled_ts IS NOT NULL AND h.cancelled_ts<h.end_ts THEN h.cancelled_ts ELSE h.end_ts END>? OR "
+        "CASE WHEN h.cancelled_ts IS NOT NULL AND h.cancelled_ts<h.end_ts THEN h.cancelled_ts ELSE h.end_ts END>=s.observed_at)) "
         "OR EXISTS (SELECT 1 FROM monitor_scoped_stop_holds h WHERE h.device=s.device "
         "AND h.job_key=? AND h.start_ts<=? AND "
-        "(MIN(h.end_ts,COALESCE(h.cancelled_ts,h.end_ts))>? OR "
-        "MIN(h.end_ts,COALESCE(h.cancelled_ts,h.end_ts))>=s.observed_at))) "
+        "(CASE WHEN h.cancelled_ts IS NOT NULL AND h.cancelled_ts<h.end_ts THEN h.cancelled_ts ELSE h.end_ts END>? OR "
+        "CASE WHEN h.cancelled_ts IS NOT NULL AND h.cancelled_ts<h.end_ts THEN h.cancelled_ts ELSE h.end_ts END>=s.observed_at))) "
         "ORDER BY s.id LIMIT ?",
         (now,now,SNMP_BUNDLE_KEY,now,now,MAX_ENTRIES+1)).fetchall()
     if len(rows)>MAX_ENTRIES:
@@ -317,8 +317,8 @@ def _site_observations(manager, now):
         "JOIN site_device_assignments a ON a.device=s.device "
         "JOIN site_collectors c ON c.site=a.site "
         "JOIN site_stop_holds h ON h.site=c.site AND h.generation=c.generation AND h.instance=c.instance "
-        "WHERE h.start_ts<=? AND (MIN(h.end_ts,COALESCE(h.cancelled_ts,h.end_ts))>? "
-        "OR MIN(h.end_ts,COALESCE(h.cancelled_ts,h.end_ts))>=s.observed_at) "
+        "WHERE h.start_ts<=? AND (CASE WHEN h.cancelled_ts IS NOT NULL AND h.cancelled_ts<h.end_ts THEN h.cancelled_ts ELSE h.end_ts END>? "
+        "OR CASE WHEN h.cancelled_ts IS NOT NULL AND h.cancelled_ts<h.end_ts THEN h.cancelled_ts ELSE h.end_ts END>=s.observed_at) "
         "ORDER BY s.id LIMIT ?",(now,now,MAX_ENTRIES+1)).fetchall()
     if len(rows)>MAX_ENTRIES:
         return {}
@@ -389,10 +389,12 @@ def snmp_observed(conn, ident, day):
 
 def capture(manager,jobs,held,previous,*,now,monotonic):
     """One independent local scheduler observation; no network or alert mutation."""
-    from .stop_checks import local
+    from .stop_checks import central
     from .monitor_schedule import _claims
     from .site_snmp_controller import write_transaction
-    if not local(manager) or not enabled(manager,'availability_reports'):
+    # On PostgreSQL this runs in the leader's scheduler; holds are only created
+    # after a cluster-wide drain, so the leader's claims suffice here.
+    if not central(manager) or not enabled(manager,'availability_reports'):
         return None
     if not all(detail._number(x) for x in (now,monotonic)) or now<0 or monotonic<0:
         raise ValueError('Invalid observed policy time clock.')

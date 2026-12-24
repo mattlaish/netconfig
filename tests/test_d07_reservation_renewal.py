@@ -156,11 +156,6 @@ def test_web_renewal_existing_admin_csrf_and_backend_fence(console, monkeypatch)
     assert status == 200 and 'Renew reservation as new record' in body and 'Actual network use' in body
     assert console.request('POST', '/ipam', dict(form, csrf='bad'), token=token)[0] == 403
     assert console.request('POST', '/ipam', dict(form, address='192.0.2.2'), token=token)[0] == 400
-    console.m.settings['core_db_backend'] = 'postgres'
-    try:
-        assert console.request('POST', '/ipam', form, token=token)[0] == 403
-    finally:
-        console.m.settings['core_db_backend'] = 'sqlite'
     assert console.request('POST', '/ipam', form, token=token)[0] == 303
     assert console.request('POST', '/ipam', form, token=token)[0] == 400
     assert len(svc.snapshot('tester', sid)['records']) == 2

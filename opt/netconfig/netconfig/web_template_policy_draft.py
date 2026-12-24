@@ -33,12 +33,12 @@ def page(handler, sess, form):
             raise ValueError('Invalid saved template reference.')
         # Read exactly the same stored snapshot fields as DeviceTemplates.get,
         # without its lazy table initialization/commit on this read-only path.
-        import sqlite3
+        from .local_storage import DB_ERRORS
         try:
             row = handler.manager.db.conn.execute(
                 'SELECT name,revision,data FROM device_setup_templates WHERE name=? AND revision=?',
                 (name, revision)).fetchone()
-        except (sqlite3.Error, RuntimeError):
+        except (*DB_ERRORS, RuntimeError):
             raise ValueError('Saved template storage unavailable.') from None
         if not row:
             raise ValueError('Template changed or no longer exists. Reopen from the template list.')

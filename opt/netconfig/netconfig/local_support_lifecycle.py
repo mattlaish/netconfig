@@ -5,6 +5,7 @@ import math
 import re
 from datetime import datetime, timezone
 
+from .local_storage import copy_rows, is_postgres, pg_initialize, pg_verify, serialize, supported
 from .support_lifecycle_review import review, MAX_ROWS, PRODUCT_HEADER, REFERENCE_HEADER
 
 _KEY = 'local_support_lifecycle_schema'
@@ -42,19 +43,27 @@ def _decode(value):
         raise ValueError('Invalid lifecycle payload.') from exc
 
 
+_TABLE = 'local_support_lifecycle_revisions'
+_MESSAGE = 'Local lifecycle storage incomplete; verified recovery required.'
+
+
 def _schema(conn):
+    if is_postgres(conn):
+        return pg_verify(conn, key=_KEY, version='1', tables=(_TABLE,), actions=(_ACTION,), message=_MESSAGE)
     marker = conn.execute('SELECT value FROM storage_meta WHERE key=?', (_KEY,)).fetchone() if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='storage_meta'").fetchone() else None
     objects = conn.execute("SELECT type,sql FROM sqlite_master WHERE name='local_support_lifecycle_revisions' COLLATE NOCASE").fetchall()
     retained = conn.execute('SELECT 1 FROM audit WHERE action=? LIMIT 1', (_ACTION,)).fetchone() if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='audit'").fetchone() else None
     if not marker and not objects and not retained:
         return False
     if not marker or marker[0] != '1' or len(objects) != 1 or tuple(objects[0]) != ('table', _DDL):
-        raise RuntimeError('Local lifecycle storage incomplete; verified recovery required.')
+        raise RuntimeError(_MESSAGE)
     return True
 
 
 def initialize(db):
-    if db.dialect == 'sqlite':
+    if db.dialect == 'postgres':
+        pg_initialize(db, key=_KEY, version='1', tables=(_TABLE,), ddls=(_DDL,), actions=(_ACTION,), message=_MESSAGE)
+    elif db.dialect == 'sqlite':
         with db.conn.transaction():
             if not _schema(db.conn):
                 db.conn.execute(_DDL)
@@ -65,6 +74,11 @@ def initialize(db):
 def contains_local_data(conn):
     return bool(_schema(conn) and (conn.execute('SELECT 1 FROM local_support_lifecycle_revisions LIMIT 1').fetchone()
                 or conn.execute('SELECT 1 FROM audit WHERE action=? LIMIT 1', (_ACTION,)).fetchone()))
+
+
+def migrate(source, target):
+    """Copy a verified SQLite journal; the PostgreSQL side is re-verified on use."""
+    return copy_rows(source, target, _TABLE) if _schema(source) else 0
 
 
 def _rev(value):
@@ -122,8 +136,8 @@ def _detail(row):
 
 class Lifecycle:
     def __init__(self, db):
-        if db.dialect != 'sqlite':
-            raise ValueError('Local lifecycle management requires SQLite.')
+        if not supported(db):
+            raise ValueError('Local lifecycle management requires SQLite or PostgreSQL.')
         self.db = db
         self.conn = db.conn
 
@@ -221,6 +235,7 @@ class Lifecycle:
 
     def change(self, actor, expected, operation, *, products=None, references=None, origin=None, name=None, index=None, stamp=None):
         with self.conn.transaction():
+            serialize(self.conn, _TABLE)
             self._authorize(actor); rows = self._history()
             if _rev(expected) != len(rows):
                 raise ValueError('Lifecycle revision changed; reopen review.')
