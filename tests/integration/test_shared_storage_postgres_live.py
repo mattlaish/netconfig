@@ -1079,3 +1079,34 @@ def test_native_live_snmp_poll_failure_rolls_back(isolated_schema,tmp_path,monke
         assert count('monitor_skipped_receipts')==receipts
         assert mp.pending_snmp_cycle(m,'sw') is None
     finally:m.close()
+
+
+def test_native_routing_neighbors_poll_save_and_alert(isolated_schema,tmp_path,monkeypatch):
+    """NET-10 on PostgreSQL: BGP/OSPF rows saved by the durable cycle; a drop opens an alert, return resolves it."""
+    from test_web_ux import _device
+    from test_interface_channels import row
+    from test_net10_routing_neighbors import peer, tables
+    from netconfig import snmp
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'routing-fixture')
+    try:
+        m.settings['workspace_alerts']='on'
+        _device(m,'core','192.0.2.3',device_type='network',snmp_version='v2c')
+        m.db.conn.execute("UPDATE devices SET created=?,updated=? WHERE name='core'",(time.time()-3600,time.time()-3600))
+        state={'peer':'established'}
+        monkeypatch.setattr(snmp,'poll_system',lambda *a,**kw:{'reachable':True,'sysobjectid':'1.3.6.1.4.1.9','uptime_ticks':1000})
+        monkeypatch.setattr(snmp,'poll_interfaces',lambda *a,**kw:[row()])
+        monkeypatch.setattr(snmp,'poll_ip_neighbors',lambda *a,**kw:tables()['ip_neighbors'])
+        monkeypatch.setattr(snmp,'poll_vlan_fdb',lambda *a,**kw:tables()['vlan_fdb'])
+        monkeypatch.setattr(snmp,'poll_routing_neighbors',lambda *a,**kw:[peer(state=state['peer']),peer('10.1.0.2','full','ospf')])
+        monkeypatch.setattr(m,'_refresh_topology_identity',lambda *a,**kw:None)
+        monkeypatch.setattr(m,'_poll_vendor_mibs',lambda *a,**kw:{'objects':0})
+        monkeypatch.setattr(m,'_discover_neighbors_admitted',lambda *a,**kw:[])
+        assert m.snmp_poll('core')['ok']
+        assert [(r['protocol'],r['state']) for r in m.db.get_routing_neighbors('core')]==[('bgp','established'),('ospf','full')]
+        state['peer']='idle'
+        assert m.snmp_poll('core')['ok']
+        assert len(m.db.list_operational_alerts(state='OPEN'))==1
+        state['peer']='established'
+        assert m.snmp_poll('core')['ok']
+        assert m.db.list_operational_alerts(state='OPEN')==[]
+    finally:m.close()

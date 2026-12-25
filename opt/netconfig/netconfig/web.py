@@ -1061,6 +1061,9 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
                             f'The weekly backup keeps the newest {self.manager.settings.get("backup_keep",5)} per device.</p>'
                             f'<table><tr><th>Snapshot</th><th>SHA-256</th><th></th></tr>{vrows}</table></div>')
         addresses = (self._arp_section(dev) + self._mac_port_section(dev)) if "network" in _dt else ""
+        if managed and "network" in _dt:
+            from .web_routing_neighbors import panel as routing_panel
+            snmp_panel += routing_panel(m, name)
         inner = render_tabs([
             ("overview", "Overview", monitoring_trends + meta + (run_panel if managed else "")),
             ("config", "Configuration", config_tab),

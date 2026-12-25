@@ -655,7 +655,8 @@ def _prepare_snmp_raw(manager, dev, category, payload, *, observed_at, sample_to
                 or (payload["interfaces"] is not None and (not isinstance(payload["interfaces"],list) or len(payload["interfaces"])>4096))):
             raise ValueError("Invalid central SNMP topology sample.")
     if category=="network_tables":
-        if set(payload)!={"ip_neighbors","vlan_fdb"} or any(
+        # NET-10 routing neighbours are optional, so older staged payloads still validate.
+        if set(payload)-{"routing_neighbors"}!={"ip_neighbors","vlan_fdb"} or any(
                 not isinstance(rows,list) or len(rows)>8192 or not all(isinstance(row,dict) for row in rows)
                 for rows in payload.values()):
             raise ValueError("Invalid central network-table sample.")
@@ -706,6 +707,7 @@ def _raw_system_detail(payload):
 _SNMP_EXTRA_RAW = {
     "mib_values": ("oid", 8192),
     "ip_neighbors": ("ip,ifindex,mac", 8192),
+    "routing_neighbors": ("protocol,neighbor", 1024),
     "vlan_fdb": ("fdb_id,mac,ifindex,bridge_port", 8192),
     "arp_entries": ("ip", 8192),
     "mac_table": ("mac", 8192),
@@ -782,6 +784,8 @@ def _bundle_changed_scopes(category, payload):
         "network_tables": ("ip_neighbors", "arp_entries", "vlan_fdb", "mac_table"),
         "lldp": (), "cdp": (),
     }[category]
+    if category == "network_tables" and "routing_neighbors" in payload:
+        tables = (*tables, "routing_neighbors")
     scopes = {(name, None) for name in tables} | {("current", category)}
     if category == "topology" and payload["interfaces"] is not None:
         scopes.add(("topology_interface_identity", None))
@@ -826,7 +830,7 @@ def persist_snmp_raw(manager, dev, category, payload, *, observed_at, sample_tok
                                    (dev["name"],category)).fetchone()
             times=[watermark["ts"]] if watermark else []
             if category=="network_tables":
-                for table in ("ip_neighbors","vlan_fdb","arp_entries","mac_table"):
+                for table in ("ip_neighbors","vlan_fdb","arp_entries","mac_table","routing_neighbors"):
                     # Fixed internal table names, never supplied by the caller.
                     times.append(conn.execute(f"SELECT MAX(ts) AS ts FROM {table} WHERE device=?",(dev["name"],)).fetchone()["ts"])
             else:
@@ -886,6 +890,7 @@ def persist_snmp_raw(manager, dev, category, payload, *, observed_at, sample_tok
         if category in {"network_tables","lldp","cdp"}:
             device=dev["name"]
             expected={}
+            pending_routing=None
             if category=="network_tables":
                 ips, fdb=payload["ip_neighbors"],payload["vlan_fdb"]
                 for table in ("ip_neighbors","arp_entries","vlan_fdb","mac_table"):
@@ -897,6 +902,15 @@ def persist_snmp_raw(manager, dev, category, payload, *, observed_at, sample_tok
                     expected["arp_entries"]=_expected_raw_rows(device,stamp,arp,"ip mac ifindex","ip")
                     manager.db.set_ip_neighbors(device,ips,observed_at=stamp)
                     manager.db.set_arp(device,arp,observed_at=stamp)
+                if "routing_neighbors" in payload:
+                    # A complete walk: an empty list means the device has no
+                    # BGP/OSPF neighbours (or these MIBs), so it replaces.
+                    routing=payload["routing_neighbors"]
+                    expected["routing_neighbors"]=_expected_raw_rows(device,stamp,routing,
+                        "protocol neighbor remote_as router_id state admin_state established_seconds transitions","protocol neighbor")
+                    before=manager.db.get_routing_neighbors(device)
+                    manager.db.set_routing_neighbors(device,routing,observed_at=stamp)
+                    pending_routing=(before,routing)
                 if fdb:
                     mac=[{"mac":r.get("mac",""),"port":r.get("bridge_port",""),
                           "ifindex":r.get("ifindex",""),"ifdescr":r.get("ifdescr","")} for r in fdb]
@@ -925,6 +939,10 @@ def persist_snmp_raw(manager, dev, category, payload, *, observed_at, sample_tok
                         else _extra_raw_rows(conn,device,name))
                 if actual!=rows:
                     raise ValueError("Central SNMP raw evidence changed.")
+            if pending_routing is not None:
+                # NET-10: session alerts in the same transaction as the verified rows.
+                from .routing_neighbors import record_transitions
+                record_transitions(manager,device,pending_routing[0],manager.db.get_routing_neighbors(device))
             return checked(True,"collected" if conclusive else "unknown","" if conclusive else "RESPONSE_INVALID")
         history={}
         samples=manager.inv.set_interfaces(dev["name"],payload,history_seconds=HISTORY_SECONDS,

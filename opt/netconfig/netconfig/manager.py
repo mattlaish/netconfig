@@ -1422,7 +1422,17 @@ class Manager:
                                     dev["host"], port=port, version=version, community=community,
                                     v3=v3, timeout=self.settings.get("snmp_timeout", 2.0),
                                     ifdescr=ifdescr)
-                            batch.append(("network_tables",{"ip_neighbors":ip_neighbors,"vlan_fdb":vlan_fdb},network_stamp,uuid.uuid4().hex,credential_proof))
+                            tables={"ip_neighbors":ip_neighbors,"vlan_fdb":vlan_fdb}
+                            # NET-10: a failed BGP/OSPF walk keeps the saved view
+                            # (no key, so no replacement) and never fails the tables.
+                            try:
+                                with _snmp.trace_capture(trace_cb):
+                                    tables["routing_neighbors"] = _snmp.poll_routing_neighbors(
+                                        dev["host"], port=port, version=version, community=community,
+                                        v3=v3, timeout=self.settings.get("snmp_timeout", 2.0))
+                            except Exception as exc:
+                                _obs_event("central_routing_neighbors_failed",device=device_name,error=str(exc)[:200])
+                            batch.append(("network_tables",tables,network_stamp,uuid.uuid4().hex,credential_proof))
                             # Do not leave a partially appended discovery on
                             # an unexpected staging failure.
                             adjacency=[]

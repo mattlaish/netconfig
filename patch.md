@@ -1,3 +1,32 @@
+## PATCH-20261225-02 — NET-10 BGP/OSPF neighbour session monitoring
+
+- `snmp.poll_routing_neighbors`: walks the standard BGP4-MIB `bgpPeerTable`
+  (state, admin status, remote AS, established time, transitions) and
+  OSPF-MIB `ospfNbrTable` (router ID, state, events), IPv4 peers; unnumbered
+  OSPF neighbours keyed `ifindex:N`; agents without these MIBs return none.
+  Runs inside the existing network-table step for network devices; a failed
+  walk keeps the saved view and never fails the other tables.
+- New shared table `routing_neighbors` (SQLite and PostgreSQL), saved through
+  the existing durable SNMP cycle as an optional part of the network-table
+  payload (older staged payloads still validate), verified after writing,
+  fenced against older polls, cleaned on device delete and moved on rename.
+  A complete empty walk replaces the view.
+- `routing_neighbors.record_transitions` runs in the same save transaction:
+  a neighbour that was Established (BGP) or Full (OSPF) and leaves that
+  state, or disappears (OSPF drops lost adjacencies from its table), records
+  a MAJOR `ROUTING_NEIGHBOR` event that opens one alert; Established/Full
+  again records a recovery that resolves it. Admin-stopped BGP peers and
+  never-up neighbours (including the first poll) do not alert.
+- Device page (SNMP tab): "Routing neighbors" table (protocol, neighbor,
+  AS/router ID, state, up for, transitions, observed).
+- Not covered: IPv6 BGP peers (BGP4V2/vendor MIBs), route-count changes,
+  Site-collected devices, per-neighbour alert opt-out.
+- Capability register: NET-10 planned -> partial (19/128/11/2).
+- Tests: `tests/test_net10_routing_neighbors.py` (6, incl. two full polls)
+  and one native PostgreSQL test (poll, save, alert, resolve). Unit suite
+  6,061 passed (4 sandbox-only failures); PostgreSQL tier 99 passed (2 need
+  CI SSH/SNMP services). Release metadata regenerated.
+
 ## PATCH-20261225-01 — Per-exporter NetFlow sampling rate for exporters that do not report it
 
 - Settings → NetFlow gains "Sampling rate for exporters that do not report

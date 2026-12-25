@@ -619,6 +619,15 @@ CREATE TABLE IF NOT EXISTS ip_neighbors (
     PRIMARY KEY (device, ip, ifindex, mac)
 );
 CREATE INDEX IF NOT EXISTS idx_ip_neighbors_mac ON ip_neighbors(mac, ts);
+-- NET-10 BGP/OSPF neighbour sessions (current state per poll; text like the other raw tables)
+CREATE TABLE IF NOT EXISTS routing_neighbors (
+    device TEXT NOT NULL, protocol TEXT NOT NULL, neighbor TEXT NOT NULL,
+    remote_as TEXT NOT NULL DEFAULT '', router_id TEXT NOT NULL DEFAULT '',
+    state TEXT NOT NULL DEFAULT '', admin_state TEXT NOT NULL DEFAULT '',
+    established_seconds TEXT NOT NULL DEFAULT '', transitions TEXT NOT NULL DEFAULT '',
+    ts REAL,
+    PRIMARY KEY (device, protocol, neighbor)
+);
 CREATE TABLE IF NOT EXISTS vlan_fdb (
     device TEXT NOT NULL, vlan_id TEXT NOT NULL DEFAULT '', fdb_id TEXT NOT NULL DEFAULT '',
     mac TEXT NOT NULL, bridge_port TEXT NOT NULL DEFAULT '', ifindex TEXT NOT NULL DEFAULT '',
@@ -2058,6 +2067,34 @@ class Database:
                  e.get("ifindex", ""), e.get("ifdescr", ""), e.get("neighbor_type", ""),
                  e.get("state", ""), e.get("source", ""), now))
         self.conn.commit()
+
+    ROUTING_FIELDS = ("protocol", "neighbor", "remote_as", "router_id", "state", "admin_state",
+                      "established_seconds", "transitions")
+
+    def set_routing_neighbors(self, device, entries, *, observed_at=None):
+        """Replace one device's BGP/OSPF neighbour view (caller owns the transaction)."""
+        import time
+        now = time.time() if observed_at is None else float(observed_at)
+        self.conn.execute("DELETE FROM routing_neighbors WHERE device=?", (device,))
+        seen = set()
+        for e in entries:
+            key = (str(e.get("protocol", "")), str(e.get("neighbor", "")))
+            if key in seen:
+                continue
+            seen.add(key)
+            self.conn.execute(
+                "INSERT INTO routing_neighbors (device," + ",".join(self.ROUTING_FIELDS) + ",ts) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (device, *(str(e.get(k, "") if e.get(k) is not None else "") for k in self.ROUTING_FIELDS), now))
+
+    def get_routing_neighbors(self, device=None):
+        if device:
+            rows = self.conn.execute(
+                "SELECT * FROM routing_neighbors WHERE device=? ORDER BY protocol,neighbor", (device,)).fetchall()
+        else:
+            rows = self.conn.execute(
+                "SELECT * FROM routing_neighbors ORDER BY device,protocol,neighbor").fetchall()
+        return [dict(r) for r in rows]
 
     def get_ip_neighbors(self, device=None):
         if device:
