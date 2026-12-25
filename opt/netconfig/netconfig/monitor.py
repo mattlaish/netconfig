@@ -178,7 +178,9 @@ def endpoint_detail(result, tls=False):
     if error:
         detail = safe_check_detail(error)
         low = detail.lower()
-        if "issuer" in low or "self-signed" in low:
+        if "revoked" in low:
+            detail += " The certificate authority has revoked this certificate; replace it."
+        elif "issuer" in low or "self-signed" in low:
             detail += " Check the server certificate chain and the monitor's trusted CA certificates."
         elif "expired" in low:
             detail += " Renew the server certificate."
@@ -187,6 +189,11 @@ def endpoint_detail(result, tls=False):
         elif "timed out" in low or "timeout" in low:
             detail += " Check reachability, firewall rules and server response time."
         return detail
+    if tls:
+        from .tls_revocation import DETAILS
+        rev = evidence.get("revocation") or {}
+        if evidence.get("valid") and rev.get("status") in {"good", "unknown", "not_checked"}:
+            return DETAILS.get(rev.get("code"), "")
     if not tls and not result.get("ok"):
         return f'HTTP {result.get("status") or "unavailable"}; expected {result.get("expect") or "200–399"}.'
     return ""

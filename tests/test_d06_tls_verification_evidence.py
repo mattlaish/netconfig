@@ -21,8 +21,8 @@ def verification_error(code):
 
 @pytest.mark.parametrize("code, expected", [
     (2, "TLS_TRUST_PATH_FAILED"), (9, "TLS_CERT_NOT_YET_VALID"),
-    (10, "TLS_CERT_EXPIRED"), (18, "TLS_TRUST_PATH_FAILED"),
-    (19, "TLS_TRUST_PATH_FAILED"), (20, "TLS_TRUST_PATH_FAILED"),
+    (10, "TLS_CERT_EXPIRED"), (18, "TLS_SELF_SIGNED"),
+    (19, "TLS_UNTRUSTED_ROOT"), (20, "TLS_TRUST_PATH_FAILED"),
     (21, "TLS_TRUST_PATH_FAILED"), (23, "TLS_CERT_REVOKED"),
     (62, "TLS_NAME_MISMATCH"), (64, "TLS_NAME_MISMATCH"),
     (999, "TLS_VERIFY_FAILED"), (None, "TLS_VERIFY_FAILED"),

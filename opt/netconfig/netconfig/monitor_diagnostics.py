@@ -8,8 +8,11 @@ REASONS = {
     "TLS_NAME_MISMATCH": "Certificate name does not match the verified endpoint.",
     "TLS_CERT_EXPIRED": "Certificate verification reported an expired certificate in the path.",
     "TLS_CERT_NOT_YET_VALID": "Certificate verification reported a certificate not yet valid in the path.",
-    "TLS_TRUST_PATH_FAILED": "Certificate verification could not establish a trusted path. Missing intermediates and local trust configuration are not distinguished.",
-    "TLS_CERT_REVOKED": "Certificate verification reported a revoked certificate. Revocation checking coverage is not established.",
+    "TLS_TRUST_PATH_FAILED": "Certificate verification could not establish a trusted path. Review the server chain and the monitor's trusted CAs.",
+    "TLS_CHAIN_INCOMPLETE": "The server sent only its own certificate and the issuer is not trusted here. Usually the server is missing its intermediate certificate; otherwise add the private CA to the monitor's trusted CAs.",
+    "TLS_UNTRUSTED_ROOT": "The certificate chain does not lead to a CA this monitor trusts. Add the CA to the monitor's trusted CAs if it is a private CA.",
+    "TLS_SELF_SIGNED": "The server certificate is self-signed and not trusted here.",
+    "TLS_CERT_REVOKED": "The certificate authority reports this certificate as revoked (verified OCSP or CRL answer). Replace the certificate.",
     "NETWORK_TIMEOUT": "Collector timed out. Review connectivity and the execution deadline.",
     "CONNECTION_REFUSED": "The target refused the connection. Review service availability.",
     "NETWORK_ERROR": "Collector network error. Review connectivity and DNS.",
@@ -26,7 +29,8 @@ REASONS = {
 }
 
 TLS_VERIFICATION_CODES = frozenset({"TLS_VERIFY_FAILED", "TLS_NAME_MISMATCH", "TLS_CERT_EXPIRED",
-                                    "TLS_CERT_NOT_YET_VALID", "TLS_TRUST_PATH_FAILED", "TLS_CERT_REVOKED"})
+                                    "TLS_CERT_NOT_YET_VALID", "TLS_TRUST_PATH_FAILED", "TLS_CERT_REVOKED",
+                                    "TLS_CHAIN_INCOMPLETE", "TLS_UNTRUSTED_ROOT", "TLS_SELF_SIGNED"})
 
 
 def tls_verification_reason(exc):

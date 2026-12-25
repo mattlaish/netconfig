@@ -1300,7 +1300,10 @@
             "opt/netconfig/netconfig/portmon.py",
             "opt/netconfig/netconfig/snmp.py",
             "opt/netconfig/netconfig/vendor_profiles.py",
-            "opt/netconfig/netconfig/structured_protocols.py"
+            "opt/netconfig/netconfig/structured_protocols.py",
+            "opt/netconfig/netconfig/tls_revocation.py",
+            "tests/test_adp09_tls_revocation.py",
+            "tests/test_d06_tls_verification_evidence.py"
           ]
         },
         {
@@ -2301,6 +2304,6 @@
   ],
   "source_status_note": "SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段、交易投影、PG 後端、有限離線歷史、IF-MIB 明確空表、唯讀拓撲歷史與受控手動權威接管。來源實作與實機資格分開；SITE-04 保持 PARTIAL / Production NO-GO。",
   "planned_switch_note": "目前實作的九個選配：ICMP Ping、Device templates、Central service interval inheritance、Availability and coverage reports、Reviewed manual discovery、Site collectors、Site SNMP collection、High availability、Local IP address management，皆預設 Off；未實作的開關不增加空殼。",
-  "current_progress": "2026-12-22 狀態同步：D-series（PARITY-01～06、10）已有來源程式與測試的 35 項由「待實作」改為「部分實作」，各附程式與測試證據；沒有任何項目升為「已有來源功能」，完整驗收仍未達成。仍待實作 5 項：SITE-05/08/14、NET-09、CFG-08（2026-12-25 ADP-22 Kubernetes 唯讀叢集健康改為部分實作；2026-12-25 ADP-24 受控自訂程式 Sensor 改為部分實作；2026-12-25 ADP-17 先完成 LDAP／LDAPS，RADIUS 與 DHCP 仍待實作；2026-12-23 CFG-02 設定檔全文搜尋、2026-12-24 FLW-06 採樣比例與 exporter 時間、2026-12-25 NET-10 BGP／OSPF 鄰居、NOC-08 多時間序列對照、ADP-18 郵件服務檢查與 NET-07 主動逐跳探測改為部分實作）。原生 PostgreSQL／HA、實機與 AlmaLinux 均未執行；67.16 RPM 未重建。",
+  "current_progress": "2026-12-22 狀態同步：D-series（PARITY-01～06、10）已有來源程式與測試的 35 項由「待實作」改為「部分實作」，各附程式與測試證據；沒有任何項目升為「已有來源功能」，完整驗收仍未達成。仍待實作 5 項：SITE-05/08/14、NET-09、CFG-08（2026-12-25 ADP-22 Kubernetes 唯讀叢集健康改為部分實作；2026-12-25 ADP-24 受控自訂程式 Sensor 改為部分實作；2026-12-25 ADP-17 已完成 LDAP／LDAPS 與 RADIUS Status-Server，DHCP 仍待實作；2026-12-25 ADP-09 HTTPS 檢查已分開缺中繼憑證、不受信任根與自簽，並以已驗證的 OCSP／CRL 判定撤銷（郵件、LDAPS 等其他 TLS 檢查尚未做撤銷）；2026-12-23 CFG-02 設定檔全文搜尋、2026-12-24 FLW-06 採樣比例與 exporter 時間、2026-12-25 NET-10 BGP／OSPF 鄰居、NOC-08 多時間序列對照、ADP-18 郵件服務檢查與 NET-07 主動逐跳探測改為部分實作）。原生 PostgreSQL／HA、實機與 AlmaLinux 均未執行；67.16 RPM 未重建。",
   "source_delivery_note": "2026-12-22：狀態依原始碼與測試核對，全套測試 6,002 通過（4 項僅因沙盒權限失敗）。未執行原生 PostgreSQL、HA、實機、RPM 或部署，不宣稱平台資格或正式上線。"
 }

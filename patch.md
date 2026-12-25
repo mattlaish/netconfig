@@ -1,3 +1,42 @@
+## PATCH-20261225-10 — ADP-09 TLS chain diagnosis and verified revocation
+
+- Why: a certificate the CA has revoked (key leaked, mis-issued) still passed
+  the HTTPS check, because nothing asked the CA. And every trust failure read
+  the same "trusted path failed", so operators could not tell a server
+  missing its intermediate from a private CA the monitor doesn't trust.
+- New `tls_revocation.py`. On a handshake already verified against the
+  system trust store, central HTTPS checks ask the leaf's OCSP responder, then
+  its CRL. Addresses and issuer come from the verified chain only (plain
+  http, at most 2 each). `openssl` (already a package requirement) verifies
+  every answer with the verified issuer as the only anchor: OCSP signed by the
+  issuer or a delegated responder with OCSPSigning; CRL signed by the issuer.
+  Stale, unsigned, wrongly signed or unreadable answers are `unknown`, never
+  good and never revoked. CRL capped at 10 MB; the whole step has a 6 s
+  budget inside the worker deadline.
+- Revoked = certificate invalid (`TLS_CERT_REVOKED`), so the TLS channel goes
+  down and the existing alert opens. Good / unknown / not checked keep the
+  certificate valid and show a fixed-text note on the TLS row and in Test
+  connection (e.g. "Revocation: good (OCSP).").
+- Results cached per certificate under `$NETCONFIG_HOME/cache/tls-revocation`
+  (0600): good until the responder's next update, max 12 h; CRL good 6 h;
+  revoked 12 h; failures 15 min. Tampered entries with impossible expiry are
+  ignored. `NETCONFIG_TLS_REVOCATION=off` in /etc/default/netconfig stops
+  lookups for networks that cannot reach public CAs.
+- Trust failures now split using the chain the server sent:
+  `TLS_CHAIN_INCOMPLETE` (only the leaf sent, issuer unknown),
+  `TLS_UNTRUSTED_ROOT` (chain does not reach a trusted CA),
+  `TLS_SELF_SIGNED`. `TLS_TRUST_PATH_FAILED` remains when no chain is seen.
+- Site collector jobs do not do revocation lookups (central only). Mail,
+  LDAPS and TCP TLS checks are unchanged. ADP-09 stays partial.
+- Tests: `tests/test_adp09_tls_revocation.py` (22, real local PKI, TLS server,
+  OCSP responder and CRL endpoint: good/revoked, rogue signer, delegated
+  responder with and without OCSPSigning, stale answer, CRL fallback, forged
+  CRL, oversized CRL, cache and tampering, disabled, hung responder budget,
+  missing intermediate / untrusted root / self-signed, channel and alert);
+  D06 expectations updated for codes 18/19.
+- Unit suite 6,159 passed (4 sandbox-only failures); PostgreSQL tier 105
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
 ## PATCH-20261225-09 — ADP-17 RADIUS health by Status-Server (RFC 5997)
 
 - New `radius_adapter.py`, referenced per device with `radius-check=NAME`

@@ -1654,7 +1654,7 @@ class WebUxMixin:
                     spec = copied_monitor_urls(spec, source["host"], host)
                 except ValueError:
                     return out({"error": "Enter a valid new host and endpoint URL."}, 400)
-            for checked in appmon.check_all(spec, host, timeout=5.0):
+            for checked in appmon.check_all(spec, host, timeout=5.0, revocation=True):
                 results.append({"check": "HTTP " + checked["url"], "ok": bool(checked.get("ok")),
                                 "detail": monitor.endpoint_detail(checked) or f'HTTP {checked.get("status")}'})
                 if checked.get("tls"):

@@ -17,10 +17,11 @@ def collect(job, *, central_local=False):
         with admission(site):
             require_unheld()
             return _collect({k:v for k,v in job.items() if k != "_r8_collector_site"})
-    return _collect(job, central_local=central_local)
+    # Revocation lookups reach the certificate's CA; central checks only.
+    return _collect(job, central_local=central_local, revocation=True)
 
 
-def _collect(job, *, central_local=False):
+def _collect(job, *, central_local=False, revocation=False):
     if job["kind"] == "nxapi":
         from .site_nxapi import collect as collect_nxapi
         return collect_nxapi({k:v for k,v in job.items() if k!="hard_deadline"})
@@ -78,7 +79,7 @@ def _collect(job, *, central_local=False):
     from . import appmon
     from .monitor import endpoint_detail
     result = appmon.check_http(job["target"], timeout=float(job["timeout"]),
-                               expect=job.get("expected"))
+                               expect=job.get("expected"), revocation=revocation)
     if central_local:
         from .monitor_diagnostics import REASONS, DEFERRED_CODES, TLS_VERIFICATION_CODES
         def reason(evidence):
@@ -100,7 +101,7 @@ def _collect(job, *, central_local=False):
             verdict = "valid" if valid else "invalid" if why in TLS_VERIFICATION_CODES else "unknown"
             rows.append({"kind":"tls", "target":job["target"], "status":verdict,
                          "value":tls.get("expires_days") if valid else None,
-                         "detail":"" if valid else why})
+                         "detail":_revocation_detail(tls) if valid else why})
         return rows
     rows = [{"kind": "http", "target": job["target"],
              "status": str(result["status"]) if result.get("status") is not None else "down",
@@ -111,6 +112,13 @@ def _collect(job, *, central_local=False):
                      "status": "valid" if tls.get("valid") else "invalid",
                      "value": tls.get("expires_days"), "detail": endpoint_detail(result, tls=True)})
     return rows
+
+
+def _revocation_detail(tls):
+    """Fixed-vocabulary revocation note for a valid certificate row."""
+    from .tls_revocation import DETAILS
+    rev = tls.get("revocation") or {}
+    return DETAILS.get(rev.get("code"), "") if rev.get("status") in {"good","unknown","not_checked"} else ""
 
 
 def _start_local_watchdog():
