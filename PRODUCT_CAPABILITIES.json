@@ -1389,7 +1389,9 @@
           "acceptance": "測協定與驗證語義，不只看 port open。",
           "evidence": [
             "opt/netconfig/netconfig/ldap_adapter.py",
-            "tests/test_adp17_ldap_checks.py"
+            "tests/test_adp17_ldap_checks.py",
+            "opt/netconfig/netconfig/radius_adapter.py",
+            "tests/test_adp17_radius_checks.py"
           ]
         },
         {

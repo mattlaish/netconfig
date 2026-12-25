@@ -152,6 +152,9 @@ def _prepare(dev, results, source, now, *, local=True):
         if kind == "k8s":
             from .k8s_adapter import validate
             validate(result,targets[(kind,target)])
+        if kind == "radius":
+            from .radius_adapter import validate
+            validate(result,targets[(kind,target)])
         if kind == "dns":
             if status not in {"match", "mismatch", "not_found", "unknown"}:
                 raise ValueError("Unsupported DNS result status.")

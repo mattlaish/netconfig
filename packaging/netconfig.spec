@@ -66,6 +66,8 @@ install -d -m 0700 "%{buildroot}%{_localstatedir}/lib/netconfig"
 install -d -m 0755 "%{buildroot}%{_sysconfdir}/netconfig/sensors.d"
 # ADP-22: read-only Kubernetes profiles (root-owned; files root:netconfig 0640).
 install -d -m 0755 "%{buildroot}%{_sysconfdir}/netconfig/kubernetes.d"
+# ADP-17: RADIUS shared secrets (root-owned; files root:netconfig 0640).
+install -d -m 0755 "%{buildroot}%{_sysconfdir}/netconfig/radius.d"
 
 %pre
 getent group netconfig >/dev/null || groupadd -r netconfig
@@ -108,6 +110,7 @@ exit 0
 %dir %attr(0755,root,root) %{_sysconfdir}/netconfig
 %dir %attr(0755,root,root) %{_sysconfdir}/netconfig/sensors.d
 %dir %attr(0755,root,root) %{_sysconfdir}/netconfig/kubernetes.d
+%dir %attr(0755,root,root) %{_sysconfdir}/netconfig/radius.d
 
 %changelog
 * Wed Dec 02 2026 OpenAI <noreply@openai.com> - 2.0.0-67.16

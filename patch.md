@@ -1,3 +1,33 @@
+## PATCH-20261225-09 — ADP-17 RADIUS health by Status-Server (RFC 5997)
+
+- New `radius_adapter.py`, referenced per device with `radius-check=NAME`
+  (at most 4). The shared secret lives in an OS-admin profile
+  `/etc/netconfig/radius.d/NAME.json` (`NETCONFIG_RADIUS_DIR` override):
+  secret, port, type auth|acct. Directory and file root-owned and not
+  group/other writable, file not readable by others, no symlinks. The probe
+  goes to the device address only. No user name or password is ever sent.
+- Sends Status-Server with NAS-Identifier and the Message-Authenticator RFC
+  5997 requires (3 tries, 1.5 s each). A reply counts only after its Response
+  Authenticator, and Message-Authenticator when present, match the secret;
+  spoofed or wrong-secret replies are ignored (then `unknown`,
+  REPLY_NOT_AUTHENTIC, never healthy). Access-Accept (auth) or
+  Accounting-Response (acct) = up; another authenticated code =
+  unexpected_reply (down); silence or ICMP unreachable = unreachable (down).
+- Requires Status-Server on the server (FreeRADIUS `status_server = yes`;
+  Windows NPS does not support it).
+- Wired like the other adapters (scheduler, worker, validation, Channel
+  bundle `application.radius_service`, alerts/recovery, manual runs, pauses,
+  reports, editor, SQLite and PostgreSQL). RPM creates root-owned
+  `/etc/netconfig/radius.d` (0755).
+- ADP-17 stays partial: LDAP/LDAPS and RADIUS done, DHCP still open.
+- Tests: `tests/test_adp17_radius_checks.py` (8, fake RADIUS server with
+  server-side cryptography: request format, auth/acct, spoofed reply ignored,
+  wrong secret never healthy, reject, silence, nothing listening, profile
+  rules, worker-process manual run and alerts); radius added to the native
+  PostgreSQL adapter contract test.
+- Unit suite 6,140 passed (4 sandbox-only failures); PostgreSQL tier 105
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
 ## PATCH-20261225-08 — ADP-22 read-only Kubernetes cluster health
 
 - New `k8s_adapter.py`, referenced per device with `k8s-check=NAME` (at

@@ -37,8 +37,8 @@ def _binding(manager, item, *, legacy=False):
                 or item.get("context_key")!=context(manager,dev,item["resource"])):
             return None
         return 'v2:'+hashlib.sha256(json.dumps([recovery_binding(device,dev),item["id"],kind,item["resource"],item["source_key"],item["context_key"],item["revision"]],separators=(',',':')).encode()).hexdigest()
-    if kind in {"application.dns_answer","application.ntp_sync","application.sql_health","virtualization.vcenter_resource","virtualization.hyperv_resource","cloud.azure_resource_health","application.mail_service","application.ldap_service","application.custom_program","container.kubernetes_cluster"}:
-        adapter = {"container.kubernetes_cluster":"k8s","application.custom_program":"script","application.mail_service":"mail","application.ldap_service":"ldap","application.dns_answer":"dns","application.ntp_sync":"ntp","application.sql_health":"sql_health","virtualization.vcenter_resource":"vcenter","virtualization.hyperv_resource":"hyperv","cloud.azure_resource_health":"azure_health"}[kind]
+    if kind in {"application.dns_answer","application.ntp_sync","application.sql_health","virtualization.vcenter_resource","virtualization.hyperv_resource","cloud.azure_resource_health","application.mail_service","application.ldap_service","application.custom_program","container.kubernetes_cluster","application.radius_service"}:
+        adapter = {"application.radius_service":"radius","container.kubernetes_cluster":"k8s","application.custom_program":"script","application.mail_service":"mail","application.ldap_service":"ldap","application.dns_answer":"dns","application.ntp_sync":"ntp","application.sql_health":"sql_health","virtualization.vcenter_resource":"vcenter","virtualization.hyperv_resource":"hyperv","cloud.azure_resource_health":"azure_health"}[kind]
         from . import monitor, service_channels
         if (site or not service_channels.adapter_backend_allowed(manager,adapter) or (adapter,item["resource"]) not in monitor.saved_check_targets(dev)
                 or item.get("source_key") != str(getattr(manager,"cluster_owner_id","controller"))[:256]
