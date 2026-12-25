@@ -1,3 +1,22 @@
+## PATCH-20261225-03 — NOC-08 compare interface traffic across devices
+
+- New Monitor → Compare page (`/compare`, any signed-in role, read-only GET):
+  up to six device interfaces (incoming or outgoing) on one time axis
+  (UTC+8) for 1h / 6h / 24h / 7d windows (60 s / 5 min / 10 min / 1 h
+  intervals).
+- `series_compare.compare` averages every series into the same interval
+  grid from the seven-day history database when configured, otherwise the
+  local interface samples. An interval with no sample is a gap (the line
+  breaks; isolated points are dots), never zero. Per series: min, average,
+  max, latest and coverage (share of intervals with data); the page names
+  the source and interval.
+- Inline SVG chart, no external scripts.
+- Not done: other metric types (ping latency, sensor channels), per-series
+  colours chosen by the user, export.
+- Capability register: NOC-08 planned -> partial (19/129/10/2).
+- Tests: `tests/test_noc08_compare.py` (9). Unit suite 6,070 passed
+  (4 sandbox-only failures). Release metadata regenerated.
+
 ## PATCH-20261225-02 — NET-10 BGP/OSPF neighbour session monitoring
 
 - `snmp.poll_routing_neighbors`: walks the standard BGP4-MIB `bgpPeerTable`

@@ -21,13 +21,13 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 | 狀態 | 項目數 | 定義 |
 | --- | ---: | --- |
 | 已有來源功能 | 19 | 已有來源功能，不等於全廠牌或實機資格驗證完成 |
-| 部分實作 | 128 | 已有部分能力或基礎，本列完整驗收尚未達成 |
-| 待實作 | 11 | 待實作，不是已提供功能 |
+| 部分實作 | 129 | 已有部分能力或基礎，本列完整驗收尚未達成 |
+| 待實作 | 10 | 待實作，不是已提供功能 |
 | 待核對 | 2 | 須重新核對來源，未認定完成 |
 
 ## 分段交付
 
-2026-12-22 狀態同步：D-series（PARITY-01～06、10）已有來源程式與測試的 35 項由「待實作」改為「部分實作」，各附程式與測試證據；沒有任何項目升為「已有來源功能」，完整驗收仍未達成。仍待實作 11 項：SITE-05/08/14、NOC-08、ADP-17/18/22/24、NET-07/09、CFG-08（2026-12-23 CFG-02 設定檔全文搜尋、2026-12-24 FLW-06 採樣比例與 exporter 時間、2026-12-25 NET-10 BGP／OSPF 鄰居改為部分實作）。原生 PostgreSQL／HA、實機與 AlmaLinux 均未執行；67.16 RPM 未重建。 現有資料庫增長、介面噪音、路由過期和 UI 缺陷也在清單中，不能用新增功能取代修正。
+2026-12-22 狀態同步：D-series（PARITY-01～06、10）已有來源程式與測試的 35 項由「待實作」改為「部分實作」，各附程式與測試證據；沒有任何項目升為「已有來源功能」，完整驗收仍未達成。仍待實作 10 項：SITE-05/08/14、ADP-17/18/22/24、NET-07/09、CFG-08（2026-12-23 CFG-02 設定檔全文搜尋、2026-12-24 FLW-06 採樣比例與 exporter 時間、2026-12-25 NET-10 BGP／OSPF 鄰居與 NOC-08 多時間序列對照改為部分實作）。原生 PostgreSQL／HA、實機與 AlmaLinux 均未執行；67.16 RPM 未重建。 現有資料庫增長、介面噪音、路由過期和 UI 缺陷也在清單中，不能用新增功能取代修正。
 
 | 分段 | 可操作結果 | 範圍 | 進度 |
 | --- | --- | --- | --- |
@@ -199,10 +199,10 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 | NOC-05 | 告警、待辦、SLA、維護 Widget | 部分實作 | 必要審批待辦不因隱藏區域消失，遵守權限。 |
 | NOC-06 | 全螢幕自動刷新 | 部分實作 | 不重置篩選與滾動，也不延長閒置登入。 |
 | NOC-07 | 拓撲、站點及服務地圖 | 部分實作 | 讀保存證據，GET 不偷偷啟動掃描。 |
-| NOC-08 | 多時間序列對照 | 待實作 | 可比較不同設備同時間資料，缺口不畫成 0。 |
+| NOC-08 | 多時間序列對照 | 部分實作 | 可比較不同設備同時間資料，缺口不畫成 0。 |
 | NOC-09 | 分享範圍與撤銷 | 部分實作 | 不能用可重用管理員 token 建公開看板。 |
 
-已核對的來源入口：[operations_correlation.py](opt/netconfig/netconfig/operations_correlation.py)、[web_mc9.py](opt/netconfig/netconfig/web_mc9.py)、[web_noc_layout.py](opt/netconfig/netconfig/web_noc_layout.py)、[web_traffic.py](opt/netconfig/netconfig/web_traffic.py)、[web_ui.py](opt/netconfig/netconfig/web_ui.py)、[test_p2_noc020506_layout.py](tests/test_p2_noc020506_layout.py)。
+已核對的來源入口：[operations_correlation.py](opt/netconfig/netconfig/operations_correlation.py)、[series_compare.py](opt/netconfig/netconfig/series_compare.py)、[web_compare.py](opt/netconfig/netconfig/web_compare.py)、[web_mc9.py](opt/netconfig/netconfig/web_mc9.py)、[web_noc_layout.py](opt/netconfig/netconfig/web_noc_layout.py)、[web_traffic.py](opt/netconfig/netconfig/web_traffic.py)、[web_ui.py](opt/netconfig/netconfig/web_ui.py)、[test_noc08_compare.py](tests/test_noc08_compare.py)、[test_p2_noc020506_layout.py](tests/test_p2_noc020506_layout.py)。
 
 ### NTF · 通知、升級與送達政策
 

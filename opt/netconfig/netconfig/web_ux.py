@@ -317,7 +317,7 @@ def nav_groups(role, manager):
     if _can(role, "manage_devices"):
         admin.append(("/vault", "Vault"))
     admin += [("/audit", "Audit"), ("/mib", "MIB Library"), ("/help", "Help")]
-    monitor = [("/traffic", "Traffic")]
+    monitor = [("/traffic", "Traffic"), ("/compare", "Compare")]
     if workspaces.visible(manager, "alerts"):
         monitor.insert(0, ("/alerts", "Alerts"))
         if role == "admin" and getattr(getattr(manager, "db", None), "dialect", None) in ("sqlite", "postgres"):

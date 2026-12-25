@@ -40,7 +40,8 @@ views are masked for non-admins; `username … secret N` now scrubbed.
 PATCH-20261224-01: FLW-06 NetFlow sampling scale-up and exporter-time placement
 (live and PG history); PATCH-20261225-01 adds an admin-entered per-exporter
 rate for exporters that sample without reporting it. PATCH-20261225-02: NET-10
-BGP/OSPF neighbour sessions polled, saved (SQLite/PG) and alerted. HA failover between real machines, devices, AlmaLinux and RPM not
+BGP/OSPF neighbour sessions polled, saved (SQLite/PG) and alerted.
+PATCH-20261225-03: NOC-08 Compare page (interface traffic across devices). HA failover between real machines, devices, AlmaLinux and RPM not
 run.
 
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)
