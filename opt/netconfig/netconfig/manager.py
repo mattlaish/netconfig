@@ -1183,7 +1183,10 @@ class Manager:
                 persist_snmp_raw(self,dev,snapshot[0],snapshot[1],observed_at=snapshot[2],sample_token=snapshot[3],credential_proof=snapshot[4])
         profile=self.vendor_profiles.match(facts.get("sysobjectid", ""))
         roots=collection_specs(profile) if profile else self.mibindex.collection_roots(facts.get("sysobjectid", ""), max_roots=12)
-        if not roots:
+        # ADP-19: standard MIB-2 hardware tables, independent of any vendor profile.
+        from .hardware_mib import STANDARD_ROOTS
+        standard=STANDARD_ROOTS if self.settings.get("snmp_standard_hardware", True) else ()
+        if not roots and not standard:
             save_vendor([],0)
             return {"objects": 0, "roots": 0, "skipped": "no matching vendor profile or MIB objects"}
         previous = self.db.get_mib_poll_status(device_name)
@@ -1209,9 +1212,22 @@ class Manager:
                     found[oid]={"oid":oid,"name":detail["name"],"value":value,"mib_source":source}
             except Exception as exc:
                 errors.append(snmp_reason(exc))
+        hardware=0
+        for root,limit,label in standard:
+            try:
+                pairs=_snmp.walk_subtree(dev["host"],root,version=version,community=community,v3=v3,port=port,timeout=self.settings.get("snmp_timeout",2.0),max_vars=limit)
+            except Exception as exc:
+                errors.append(snmp_reason(exc))
+                continue
+            for oid,value in pairs:
+                oid=str(oid or "").lstrip(".")
+                if oid.startswith(root+".") and oid not in found:
+                    detail=self.mibindex.resolve_detail(oid)
+                    found[oid]={"oid":oid,"name":detail["name"],"value":value,"mib_source":"Standard hardware MIB: "+label}
+                    hardware+=1
         error='; '.join(errors[:5])
-        save_vendor(list(found.values()),len(roots),error)
-        return {"objects":len(found),"roots":len(roots),"error":error,"profile":profile.id if profile else ""}
+        save_vendor(list(found.values()),len(roots)+len(standard),error)
+        return {"objects":len(found),"roots":len(roots)+len(standard),"error":error,"profile":profile.id if profile else "","hardware_objects":hardware}
 
     def storage_status(self):
         try:

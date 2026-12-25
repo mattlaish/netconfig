@@ -1153,6 +1153,11 @@ def _vendor_entries(manager, evidence, profile, ts=None):
 
 
 
+def _hardware(rows, **kw):
+    from .hardware_mib import hardware_measurements
+    return hardware_measurements(rows, **kw)
+
+
 def _omitted_vendor_history(manager,conn,raw,dev,profile,evidence,job,diagnostic):
     """Null-valued history for a known previous typed resource omitted now.
 
@@ -1173,7 +1178,7 @@ def _omitted_vendor_history(manager,conn,raw,dev,profile,evidence,job,diagnostic
     ts=raw['observed_at']
     def specs(pairs):
         rows=_vendor_entries(manager,pairs,profile,ts)
-        return vendor_identity.unique_specs((normalize(profile,rows,include_evidence=True) if profile else [])+snmp_channels.host_measurements(rows,include_evidence=True))
+        return vendor_identity.unique_specs((normalize(profile,rows,include_evidence=True) if profile else [])+snmp_channels.host_measurements(rows,include_evidence=True)+_hardware(rows,include_evidence=True))
     observed={(r['sensor_type'],r['resource']):r for r in specs(evidence)}
     source=f"snmp:site:{raw['site']}:{raw['generation']}:{raw['instance']}:{raw['job_key']}"
     for spec in specs(previous['evidence']):
@@ -1242,7 +1247,7 @@ def _history_only(manager, conn, raw, dev, job, result, *, revise_history=False)
         # Without time-valid system identity, only standard host OIDs have
         # sufficient semantics. Never infer a historical vendor from today's model.
         rows=_vendor_entries(manager,result["evidence"],profile,ts)
-        specs=(normalize(profile,rows) if profile else [])+snmp_channels.host_measurements(rows)
+        specs=(normalize(profile,rows) if profile else [])+snmp_channels.host_measurements(rows)+_hardware(rows)
         if result.get('positive_only') is True:
             specs=vendor_identity.unique_specs(specs)
         for spec in specs:

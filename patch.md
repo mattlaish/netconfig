@@ -1,3 +1,36 @@
+## PATCH-20261226-02 — ADP-19 standard hardware health MIBs for any vendor
+
+- Why: vendor profiles may only read below the device's own enterprise OID,
+  so the standard hardware tables most devices implement (temperatures,
+  fans, power supplies, UPS battery) were never collected unless a vendor
+  profile happened to cover a private equivalent.
+- New `hardware_mib.py`. The vendor poll (same cadence and evidence-bound
+  save) now also walks fixed standard roots, bounded per root:
+  ENTITY-SENSOR-MIB entPhySensorTable, entPhysicalClass/Name,
+  ENTITY-STATE-MIB entStateTable, UPS-MIB battery, output and alarms.
+  `snmp_standard_hardware` (default on) turns the walks off.
+- Sensors (central and Site normalization, with channels and pruning like
+  the existing HOST-RESOURCES sensors):
+  - `hardware.temperature / fan_speed / voltage / current / power /
+    humidity / frequency / airflow / optical_power` per sensor, converted
+    with the row's own scale and precision; health is the device-reported
+    operational status (nonoperational = critical, unavailable = unknown).
+  - `hardware.power_supply` / `hardware.fan` from ENTITY-STATE: disabled =
+    critical, testing = warning; administratively locked units are not a
+    fault.
+  - UPS: battery status (low/depleted = critical), charge, minutes
+    remaining, seconds on battery, battery temperature, output source
+    (battery/bypass = warning, none = critical), per-line load, alarms
+    present (> 0 = warning).
+- No thresholds are guessed; operators can still set channel limits.
+  RAID and storage arrays still need vendor profiles; ADP-19 stays partial.
+- Tests: `tests/test_adp19_hardware_mib.py` (7: scaling and status,
+  PSU/fan state with admin lock, UPS-MIB, channel definitions for every
+  spec, absent tables, end-to-end poll with walks/sensors/channel and the
+  off switch, refresh and prune); vendor poll walk-count test updated.
+- Unit suite 6,213 passed (4 sandbox-only failures); PostgreSQL tier 107
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
 ## PATCH-20261226-01 — ADP-06 protocol-level UDP checks
 
 - Why: a UDP port check sent one zero byte and counted any datagram as

@@ -73,6 +73,7 @@ DEFAULT_SETTINGS = {
     "bulk_workers": 5,                 # concurrent SSH sessions for bulk jobs
     "snmp_workers": 8,                 # bounded concurrent SNMP polls
     "snmp_timeout": 2.0,
+    "snmp_standard_hardware": True,     # ADP-19 ENTITY-SENSOR / ENTITY-STATE / UPS-MIB walks
     "snmp_port": 161,
     "snmp_poll_interval": 0,           # seconds; >0 enables the background poller
     "snmp_history_seconds": 1800,      # rolling window kept for live graphs
