@@ -10,7 +10,7 @@ def collect(job, *, central_local=False):
     # HMAC. Hold the same retirement lock through actual network I/O.
     if "_r8_collector_site" in job:
         if job.get("kind") in ADAPTER_KINDS:
-            raise ValueError("Central-only Azure adapter is not a Site assignment." if job.get("kind")=="azure_health" else "Central-only Hyper-V adapter is not a Site assignment." if job.get("kind")=="hyperv" else "Central-only vCenter adapter is not a Site assignment." if job.get("kind")=="vcenter" else "Central-only mail check is not a Site assignment." if job.get("kind")=="mail" else "Central-only LDAP check is not a Site assignment." if job.get("kind")=="ldap" else "Central-only custom program sensor is not a Site assignment." if job.get("kind")=="script" else "Central-only Kubernetes check is not a Site assignment." if job.get("kind")=="k8s" else "Central-only RADIUS check is not a Site assignment." if job.get("kind")=="radius" else "Central-only DNS/NTP/SQL adapter is not a Site assignment.")
+            raise ValueError("Central-only Azure adapter is not a Site assignment." if job.get("kind")=="azure_health" else "Central-only Hyper-V adapter is not a Site assignment." if job.get("kind")=="hyperv" else "Central-only vCenter adapter is not a Site assignment." if job.get("kind")=="vcenter" else "Central-only mail check is not a Site assignment." if job.get("kind")=="mail" else "Central-only LDAP check is not a Site assignment." if job.get("kind")=="ldap" else "Central-only custom program sensor is not a Site assignment." if job.get("kind")=="script" else "Central-only Kubernetes check is not a Site assignment." if job.get("kind")=="k8s" else "Central-only RADIUS check is not a Site assignment." if job.get("kind")=="radius" else "Central-only HTTP content check is not a Site assignment." if job.get("kind")=="http_content" else "Central-only DNS/NTP/SQL adapter is not a Site assignment.")
         from .r8_collector_retirement import admission
         site = job["_r8_collector_site"]
         from .r8_hold import require_unheld
@@ -60,6 +60,9 @@ def _collect(job, *, central_local=False, revocation=False):
         return [collect(job)]
     if job["kind"] == "k8s":
         from .k8s_adapter import collect
+        return [collect(job)]
+    if job["kind"] == "http_content":
+        from .http_content_adapter import collect
         return [collect(job)]
     if job["kind"] == "radius":
         from .radius_adapter import collect

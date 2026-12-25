@@ -1,3 +1,42 @@
+## PATCH-20261225-13 — ADP-08 HTTP content and JSON checks
+
+- Why: an HTTP status code only says the web server answered. Health
+  endpoints report the real state in the body ("status": "degraded",
+  queue depth, a failed dependency), and that was not checked.
+- New `http_content_adapter.py`, `http-check=NAME` per device (at most 8),
+  defined in an OS-admin profile `/etc/netconfig/http.d/NAME.json`
+  (`NETCONFIG_HTTP_CHECK_DIR` override; root-owned, not readable by others,
+  no symlinks; RPM creates the directory):
+  - path, scheme, port, verify_tls; optional auth as bearer token, basic
+    user/password, or one named header (Host and framing headers refused).
+  - expect_status (default any 2xx), contains / not_contains text, up to 8
+    JSON assertions (eq, ne, lt, le, gt, ge, exists, contains) on dot paths
+    with list indexes, and up to 2 numeric values extracted as channels.
+    `true` never equals `1`; text never compares as a number.
+- Safety: the request always goes to the device address (the profile holds
+  a path, not a host), GET only, redirects never followed, body capped at
+  1 MiB. The token is only in the request header; results, details, alerts
+  and logs never contain it or any response content.
+- Statuses: match (up), mismatch (down, with which check failed:
+  status / required text #n / forbidden text #n / JSON assertion #n / not
+  JSON), unreachable (down), unknown (profile unavailable, TLS certificate
+  not verified, body too large). Alerts and channel messages use those
+  sentences, not the encoded detail.
+- Wired like the other adapters (scheduler, worker, validation, channels
+  `application.http_content` with response time, status code and two
+  extracted values, alerts/recovery, manual runs, pauses, reports, editor
+  group, SQLite and PostgreSQL). Form/session login flows are not
+  implemented; ADP-08 stays partial.
+- Tests: `tests/test_adp08_http_content.py` (13, local HTTP/HTTPS server:
+  assertions and extraction, auth header, mismatch per check, redirect not
+  followed, TLS verified/unverified, body cap, profile rules, validation,
+  comparison semantics, channels/alert/manual run); http_content added to
+  the native PostgreSQL adapter contract test.
+- Unit suite 6,196 passed (4 sandbox-only failures); PostgreSQL tier 107
+  passed (2 need CI SSH/SNMP services). Five PARITY-04 SLA tests failed once
+  when the run crossed 16:00:00 UTC (their windows are clock-aligned) and
+  passed on rerun; unrelated to this change. Release metadata regenerated.
+
 ## PATCH-20261225-12 — INV-05 IP conflicts from ARP history
 
 - Why: a duplicate IP (two hosts on one address) causes intermittent outages

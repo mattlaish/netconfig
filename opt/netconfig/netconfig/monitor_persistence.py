@@ -152,6 +152,9 @@ def _prepare(dev, results, source, now, *, local=True):
         if kind == "k8s":
             from .k8s_adapter import validate
             validate(result,targets[(kind,target)])
+        if kind == "http_content":
+            from .http_content_adapter import validate
+            validate(result,targets[(kind,target)])
         if kind == "radius":
             from .radius_adapter import validate
             validate(result,targets[(kind,target)])

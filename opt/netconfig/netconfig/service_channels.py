@@ -26,7 +26,7 @@ def adapter_backend_allowed(manager, kind):
     return dialect == "sqlite" or (dialect == "postgres" and kind in POSTGRES_ADAPTER_KINDS)
 
 
-PARENTS = {"port": "service.port_state", "http": "application.http_status", "tls": "application.tls_valid", "dns": "application.dns_answer", "ntp":"application.ntp_sync", "sql_health":"application.sql_health","vcenter":"virtualization.vcenter_resource","hyperv":"virtualization.hyperv_resource","azure_health":"cloud.azure_resource_health","cloud_read":"cloud.read_observation","mail":"application.mail_service","ldap":"application.ldap_service","script":"application.custom_program","k8s":"container.kubernetes_cluster","radius":"application.radius_service"}
+PARENTS = {"port": "service.port_state", "http": "application.http_status", "tls": "application.tls_valid", "dns": "application.dns_answer", "ntp":"application.ntp_sync", "sql_health":"application.sql_health","vcenter":"virtualization.vcenter_resource","hyperv":"virtualization.hyperv_resource","azure_health":"cloud.azure_resource_health","cloud_read":"cloud.read_observation","mail":"application.mail_service","ldap":"application.ldap_service","script":"application.custom_program","k8s":"container.kubernetes_cluster","radius":"application.radius_service","http_content":"application.http_content"}
 ALIASES = {
     "cloud.read_observation":"cloud.read_observation",
     "cloud.azure_resource_health":"cloud.azure_resource_health",
@@ -40,6 +40,7 @@ ALIASES = {
     "application.custom_program": "application.custom_program",
     "container.kubernetes_cluster": "container.kubernetes_cluster",
     "application.radius_service": "application.radius_service",
+    "application.http_content": "application.http_content",
     "service.port_state": "service.port_state",
     "application.http_status": "application.http_status",
     "application.response_time": "application.http_status",
@@ -59,6 +60,7 @@ LABELS = {
     "application.custom_program": "Custom program sensor (administrator-registered program)",
     "container.kubernetes_cluster": "Kubernetes cluster health (read-only counts)",
     "application.radius_service": "RADIUS Status-Server (RFC 5997, authenticated reply)",
+    "application.http_content": "HTTP content / JSON assertions",
     "service.port_state": "TCP / UDP",
     "application.http_status": "HTTP",
     "application.tls_valid": "TLS certificate",
@@ -101,6 +103,14 @@ DEFINITIONS = {
         {"id":"availability","label":"Authenticated Status-Server reply","type":"lookup","unit":"","required":True,
          "lookup":{"up":"OK","down":"CRITICAL","unknown":"UNKNOWN"}},
         {"id":"latency_ms","label":"Reply time","type":"number","unit":"ms"},
+    ],
+    "http_content": [
+        {"id":"availability","label":"Content and JSON assertions","type":"lookup","unit":"","required":True,
+         "lookup":{"up":"OK","down":"CRITICAL","unknown":"UNKNOWN"}},
+        {"id":"latency_ms","label":"Response time","type":"number","unit":"ms"},
+        {"id":"status_code","label":"HTTP status","type":"number","unit":"HTTP"},
+        {"id":"value_1","label":"First extracted value","type":"number","unit":""},
+        {"id":"value_2","label":"Second extracted value","type":"number","unit":""},
     ],
     "k8s": [
         {"id":"availability","label":"Cluster verdict","type":"lookup","unit":"","required":True,
@@ -192,7 +202,12 @@ DEFINITIONS = {
         {"id": "expiry_days", "label": "Days to expiry", "type": "number", "unit": "days"},
     ],
 }
-DEFAULT_PRIMARY = {"port": "state", "http": "status_code", "tls": "valid", "dns": "availability","ntp":"availability","sql_health":"availability","vcenter":"availability","hyperv":"availability","azure_health":"availability","cloud_read":"availability","mail":"availability","ldap":"availability","script":"availability","k8s":"availability","radius":"availability"}
+DEFAULT_PRIMARY = {"port": "state", "http": "status_code", "tls": "valid", "dns": "availability","ntp":"availability","sql_health":"availability","vcenter":"availability","hyperv":"availability","azure_health":"availability","cloud_read":"availability","mail":"availability","ldap":"availability","script":"availability","k8s":"availability","radius":"availability","http_content":"availability"}
+
+
+def _http_content_text(detail):
+    from .http_content_adapter import failure_text
+    return failure_text(detail)
 
 
 def number(value):
@@ -238,7 +253,7 @@ def current(manager, device, sensor_type, resource, now=None):
     remote = device in assigned_devices(manager)
     if kind in ADAPTER_KINDS and (remote or not adapter_backend_allowed(manager, kind)):
         return {"state":"unknown","item":item,"observed_at":item["observed_at"],
-                "reason":"Azure adapter runs only on the central controller" if kind=="azure_health" else "Hyper-V adapter runs only on the central controller" if kind=="hyperv" else "vCenter adapter runs only on the central controller" if kind=="vcenter" else "Mail check runs only on the central controller" if kind=="mail" else "LDAP check runs only on the central controller" if kind=="ldap" else "Custom program sensor runs only on the central controller" if kind=="script" else "Kubernetes check runs only on the central controller" if kind=="k8s" else "RADIUS check runs only on the central controller" if kind=="radius" else "DNS/NTP/SQL adapter runs only on the central controller"}
+                "reason":"Azure adapter runs only on the central controller" if kind=="azure_health" else "Hyper-V adapter runs only on the central controller" if kind=="hyperv" else "vCenter adapter runs only on the central controller" if kind=="vcenter" else "Mail check runs only on the central controller" if kind=="mail" else "LDAP check runs only on the central controller" if kind=="ldap" else "Custom program sensor runs only on the central controller" if kind=="script" else "Kubernetes check runs only on the central controller" if kind=="k8s" else "RADIUS check runs only on the central controller" if kind=="radius" else "HTTP content check runs only on the central controller" if kind=="http_content" else "DNS/NTP/SQL adapter runs only on the central controller"}
     if kind == "cloud_read":
         from .cloud_read_adapter import context as cloud_context
         if item["context_key"]!=cloud_context(manager,dev,resource):
@@ -412,6 +427,11 @@ def _project_storage(manager, dev, result, legacy_specs, *, observed_at, source_
         values = validate(result,monitor.saved_check_targets(dev)[(kind,target)])
         values["availability"] = monitor.check_availability(kind,status)
         bases = {"availability":spec_by_metric["radius_service"]["status"]}
+    elif kind == "http_content":
+        from .http_content_adapter import validate
+        values = validate(result,monitor.saved_check_targets(dev)[(kind,target)])
+        values["availability"] = monitor.check_availability(kind,status)
+        bases = {"availability":spec_by_metric["http_content"]["status"]}
     elif kind == "k8s":
         from .k8s_adapter import validate
         values = validate(result,monitor.saved_check_targets(dev)[(kind,target)])
@@ -499,7 +519,8 @@ def _project_storage(manager, dev, result, legacy_specs, *, observed_at, source_
         quality="unknown" if unknown else "valid",
         base_states=bases,
         message=(diagnostic_fields(status,result.get("detail") or "")["reason_summary"]
-                 if unknown and (kind in {"cloud_read","azure_health","hyperv","vcenter","sql_health","ntp","dns","mail","ldap","script","k8s","radius"} or str(result.get("detail")) in {"NETWORK_TIMEOUT","WORKER_FAILED"})
+                 if unknown and (kind in {"cloud_read","azure_health","hyperv","vcenter","sql_health","ntp","dns","mail","ldap","script","k8s","radius","http_content"} or str(result.get("detail")) in {"NETWORK_TIMEOUT","WORKER_FAILED"})
+                 else _http_content_text(result.get("detail")) if kind == "http_content"
                  else monitor.safe_check_detail(result.get("detail") or "")),
         observed_at=observed_at,
         context_key=(cloud_context(manager,dev,target,epoch=json.loads(result["detail"])["epoch"] if not unknown else None) if kind=="cloud_read" else observation_context(manager,dev,kind,target,epoch=json.loads(result["detail"]).get("epoch") if kind=="azure_health" and not unknown else None)),
@@ -530,6 +551,8 @@ def _project_storage(manager, dev, result, legacy_specs, *, observed_at, source_
             spec["status"] = worst(["availability"]+(["latency_ms"] if "latency_ms" in limits else []))
         elif kind == "radius":
             spec["status"] = worst(["availability"] + (["latency_ms"] if "latency_ms" in limits else []))
+        elif kind == "http_content":
+            spec["status"] = worst(["availability"] + [k for k in ("latency_ms","status_code","value_1","value_2") if k in limits])
         elif kind == "k8s":
             # Problem pods alone are a warning, never an outage.
             extra = ["WARNING"] if status == "degraded" else []

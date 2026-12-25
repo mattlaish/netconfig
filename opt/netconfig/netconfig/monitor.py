@@ -73,6 +73,9 @@ def check_availability(kind, status, expected=None):
     if kind == "radius":
         from .radius_adapter import availability
         return availability(status)
+    if kind == "http_content":
+        from .http_content_adapter import availability
+        return availability(status)
     if kind == "ntp":
         return "up" if status == "within_limit" else "down" if status in {"offset_exceeded","unsynchronized"} else "unknown"
     if kind == "dns":
@@ -268,6 +271,8 @@ def _run_device_checks(manager, dev):
         out.extend(k8s_manual(dev, manager=manager))
         from .radius_adapter import manual as radius_manual
         out.extend(radius_manual(dev, manager=manager))
+        from .http_content_adapter import manual as http_content_manual
+        out.extend(http_content_manual(dev, manager=manager))
     if "application" in types:
         from .monitor_schedule import manual_service_checks
         out.extend(manual_service_checks(manager,dev,"http"))
@@ -349,6 +354,8 @@ def _sensor_status_for_metric(manager, dev, metric, result):
     value = result.get("value")
     if metric in {"sql_health","vcenter","hyperv","azure_health","cloud_read"}:
         return {"normal":"OK","abnormal":"CRITICAL"}.get(status,"UNKNOWN"), []
+    if metric == "http_content":
+        return {"match":"OK","mismatch":"CRITICAL","unreachable":"CRITICAL"}.get(status,"UNKNOWN"), []
     if metric == "radius_service":
         return {"ok":"OK","unexpected_reply":"CRITICAL","unreachable":"CRITICAL"}.get(status,"UNKNOWN"), []
     if metric == "k8s_cluster":
@@ -417,6 +424,8 @@ def _monitor_sensor_specs(manager, dev, results):
             metrics = [("k8s_cluster","container.kubernetes_cluster",result.get("status"),"")]
         elif kind == "radius":
             metrics = [("radius_service","application.radius_service",result.get("status"),"")]
+        elif kind == "http_content":
+            metrics = [("http_content","application.http_content",result.get("status"),"")]
         elif kind == "dns":
             metrics = [("dns_answer", "application.dns_answer", result.get("status"), "")]
         elif kind == "port":
@@ -436,8 +445,12 @@ def _monitor_sensor_specs(manager, dev, results):
             threshold = "; ".join(
                 f'{r["metric"]} {r["op"]} {r["threshold"]}' for r in breached[:4])
             message = f'{metric} {status.lower()} for {target}'
-            if result.get("detail"):
-                message += ": " + result["detail"]
+            detail = result.get("detail")
+            if kind == "http_content" and detail:
+                from .http_content_adapter import failure_text
+                detail = failure_text(detail) or ("" if status == "OK" else detail)
+            if detail:
+                message += ": " + detail
             specs.append({
                 "metric": metric, "sensor_type": sensor_type, "device": dev["name"],
                 "resource": target, "value": "" if value is None else value,
