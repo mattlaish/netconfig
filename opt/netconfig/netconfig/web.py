@@ -457,6 +457,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/search": lambda s: self._search_page(q, s),
             "/config-search": lambda s: self._config_search_page(q, s),
             "/compare": lambda s: self._compare_page(q, s),
+            "/ip-conflicts": lambda s: self._ip_conflicts_page(q, s),
             "/account": lambda s: self._account_page(s),
             "/device-import": lambda s: self._device_import_page(q, s),
             "/device-templates": lambda s: self._templates_page(s),
@@ -2518,6 +2519,10 @@ The client secret is stored in the vault.</p>
         from .web_compare import page
         return page(self, query, sess)
 
+    def _ip_conflicts_page(self, query, sess):
+        from .web_ip_conflicts import page
+        return page(self, query, sess)
+
     def _config_search_page(self, query, sess):
         from .web_config_search import page
         return page(self, query, sess)
@@ -3243,6 +3248,7 @@ The client secret is stored in the vault.</p>
         inner = (f'<div class="panel"><h2>Endpoint lookup</h2><p><a class="btn ghost" href="{export_url}">Export CSV</a> <span class="muted">Export matching results; one row per IP address.</span></p><p class="muted">Search an IP or MAC. NetConfig joins ARP/IP-neighbor evidence from L3 devices to FDB/MAC evidence from switches before applying the device filter, so the gateway and access switch do not need to be the same device.</p>'
                  f'<p class="muted">{hidden_trunks} trunk-only result(s) hidden by default. Collected MAC/IP data is preserved.</p>'
                  f'<form method=get action="/endpoints"><label><input type="checkbox" name="show_trunk" value="1" {"checked" if show_trunk else ""}> Show trunk MACs</label><div class="row"><div><label>IP / MAC / switch / port</label><input name=q value="{html.escape(search)}" placeholder="e.g. 192.168.1.25"></div><div><label>Evidence device</label><select name=device>{"".join(opts)}</select></div><div style="flex:0"><label>&nbsp;</label><button>Find endpoint</button></div></div></form><p>{summary}</p>'
+                 '<p><a href="/ip-conflicts">IP address conflicts</a> <span class="muted">— addresses whose MAC keeps alternating in ARP.</span></p>'
                  '<p class="muted">A single FDB candidate is a possible observation location, not proof of direct attachment. Known neighbor-facing ports are transit observations. Multiple candidates, outdated data and unknown locations remain explicit; an unseen downstream switch may still exist.</p></div>'
                  + port_filter_panel(self, device, sess)
                  + f'<div class="panel"><div class="table-wrap"><table><tr><th>IP</th><th>MAC</th><th>Likely switch / port</th><th>VLAN</th><th>Result</th><th>Evidence chain</th><th>Candidates</th></tr>{table}</table></div></div>')

@@ -959,6 +959,10 @@ def persist_snmp_raw(manager, dev, category, payload, *, observed_at, sample_tok
                 # NET-10: session alerts in the same transaction as the verified rows.
                 from .routing_neighbors import record_transitions
                 record_transitions(manager,device,pending_routing[0],manager.db.get_routing_neighbors(device))
+            if category=="network_tables" and payload["ip_neighbors"]:
+                # INV-05: conflict alerts from the ARP history just recorded.
+                from .ip_conflicts import record_alerts
+                record_alerts(manager,device,now=stamp)
             return checked(True,"collected" if conclusive else "unknown","" if conclusive else "RESPONSE_INVALID")
         history={}
         samples=manager.inv.set_interfaces(dev["name"],payload,history_seconds=HISTORY_SECONDS,

@@ -27,7 +27,7 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 
 ## 分段交付
 
-2026-12-22 狀態同步：D-series（PARITY-01～06、10）已有來源程式與測試的 35 項由「待實作」改為「部分實作」，各附程式與測試證據；沒有任何項目升為「已有來源功能」，完整驗收仍未達成。仍待實作 5 項：SITE-05/08/14、NET-09、CFG-08（2026-12-25 ADP-22 Kubernetes 唯讀叢集健康改為部分實作；2026-12-25 ADP-24 受控自訂程式 Sensor 改為部分實作；2026-12-25 ADP-17 已完成 LDAP／LDAPS 與 RADIUS Status-Server，DHCP 仍待實作；2026-12-25 FLW-07 NetFlow v5／v9 接收端已分開序號缺口（沒收到）、作業系統緩衝丟棄、無模板／格式錯誤（解不了）與存檔佇列滿／無效紀錄，並處理匯出端重開機與模板逾期（IPFIX 另有自己的計數）；2026-12-25 ADP-09 HTTPS 檢查已分開缺中繼憑證、不受信任根與自簽，並以已驗證的 OCSP／CRL 判定撤銷（郵件、LDAPS 等其他 TLS 檢查尚未做撤銷）；2026-12-23 CFG-02 設定檔全文搜尋、2026-12-24 FLW-06 採樣比例與 exporter 時間、2026-12-25 NET-10 BGP／OSPF 鄰居、NOC-08 多時間序列對照、ADP-18 郵件服務檢查與 NET-07 主動逐跳探測改為部分實作）。原生 PostgreSQL／HA、實機與 AlmaLinux 均未執行；67.16 RPM 未重建。 現有資料庫增長、介面噪音、路由過期和 UI 缺陷也在清單中，不能用新增功能取代修正。
+2026-12-22 狀態同步：D-series（PARITY-01～06、10）已有來源程式與測試的 35 項由「待實作」改為「部分實作」，各附程式與測試證據；沒有任何項目升為「已有來源功能」，完整驗收仍未達成。仍待實作 5 項：SITE-05/08/14、NET-09、CFG-08（2026-12-25 ADP-22 Kubernetes 唯讀叢集健康改為部分實作；2026-12-25 ADP-24 受控自訂程式 Sensor 改為部分實作；2026-12-25 ADP-17 已完成 LDAP／LDAPS 與 RADIUS Status-Server，DHCP 仍待實作；2026-12-25 INV-05 依 ARP 歷史判定 IP 衝突：同一設備同一介面 MAC 來回交替（至少兩次回到舊 MAC、各 MAC 至少兩次輪詢）才算衝突，單次變更與 VRRP／HSRP／GLBP 虛擬 MAC 不算，可追到 MAC、介面、交換器埠與時間，並發出／解除告警（跨設備不比對）；2026-12-25 FLW-07 NetFlow v5／v9 接收端已分開序號缺口（沒收到）、作業系統緩衝丟棄、無模板／格式錯誤（解不了）與存檔佇列滿／無效紀錄，並處理匯出端重開機與模板逾期（IPFIX 另有自己的計數）；2026-12-25 ADP-09 HTTPS 檢查已分開缺中繼憑證、不受信任根與自簽，並以已驗證的 OCSP／CRL 判定撤銷（郵件、LDAPS 等其他 TLS 檢查尚未做撤銷）；2026-12-23 CFG-02 設定檔全文搜尋、2026-12-24 FLW-06 採樣比例與 exporter 時間、2026-12-25 NET-10 BGP／OSPF 鄰居、NOC-08 多時間序列對照、ADP-18 郵件服務檢查與 NET-07 主動逐跳探測改為部分實作）。原生 PostgreSQL／HA、實機與 AlmaLinux 均未執行；67.16 RPM 未重建。 現有資料庫增長、介面噪音、路由過期和 UI 缺陷也在清單中，不能用新增功能取代修正。
 
 | 分段 | 可操作結果 | 範圍 | 進度 |
 | --- | --- | --- | --- |
@@ -328,7 +328,7 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 | INV-06 | DHCP／DNS 對照與更新 | 部分實作 | 唯讀同步和寫入管理分開；寫入另走權限及稽核。 |
 | INV-07 | CMDB 介接與欄位匯出 | 部分實作 | 可選欄位和範圍，不匯出明文憑證。 |
 
-已核對的來源入口：[inventory.py](opt/netconfig/netconfig/inventory.py)、[ipam_asset_review.py](opt/netconfig/netconfig/ipam_asset_review.py)、[ipam_local.py](opt/netconfig/netconfig/ipam_local.py)、[ipam_offline_review.py](opt/netconfig/netconfig/ipam_offline_review.py)、[network_intelligence.py](opt/netconfig/netconfig/network_intelligence.py)、[web_evidence.py](opt/netconfig/netconfig/web_evidence.py)、[test_inv0305_asset_review.py](tests/test_inv0305_asset_review.py)、[test_inv04_local_ipam.py](tests/test_inv04_local_ipam.py)、[test_inv06_offline_review.py](tests/test_inv06_offline_review.py)。
+已核對的來源入口：[inventory.py](opt/netconfig/netconfig/inventory.py)、[ip_conflicts.py](opt/netconfig/netconfig/ip_conflicts.py)、[ipam_asset_review.py](opt/netconfig/netconfig/ipam_asset_review.py)、[ipam_local.py](opt/netconfig/netconfig/ipam_local.py)、[ipam_offline_review.py](opt/netconfig/netconfig/ipam_offline_review.py)、[network_intelligence.py](opt/netconfig/netconfig/network_intelligence.py)、[web_evidence.py](opt/netconfig/netconfig/web_evidence.py)、[web_ip_conflicts.py](opt/netconfig/netconfig/web_ip_conflicts.py)、[test_inv0305_asset_review.py](tests/test_inv0305_asset_review.py)、[test_inv04_local_ipam.py](tests/test_inv04_local_ipam.py)、[test_inv05_ip_conflicts.py](tests/test_inv05_ip_conflicts.py)、[test_inv06_offline_review.py](tests/test_inv06_offline_review.py)。
 
 ### OPS · 可靠性、安全、API 與操作完成度
 

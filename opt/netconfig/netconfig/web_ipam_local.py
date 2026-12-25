@@ -153,11 +153,32 @@ class WebIPAMLocalMixin:
         body+='</table><p><a href="'+e('/ipam?'+urlencode({'subnet':sid}))+'">Return to local IPAM</a></p></div>'
         return self._send(self._page('Offline DHCP / DNS review',body,sess),headers=[('Cache-Control','no-store')])
 
+    def _ipam_arp_conflict(self, address):
+        """INV-05 observation result from polled ARP; not part of the saved review basis."""
+        from . import ip_conflicts
+        try:
+            seen=self.manager.db.conn.execute('SELECT COUNT(*) AS n FROM ip_mac_history WHERE ip=?',(address,)).fetchone()['n']
+            found=ip_conflicts.for_address(self.manager.db,address)
+        except Exception:
+            return '<p>Actual network conflict: Unknown (ARP history unavailable).</p>'
+        if not seen:
+            return '<p>Actual network conflict: Unknown — this address was not seen in polled ARP tables in the last 7 days.</p>'
+        worst=found[0]['kind'] if found else None
+        link='<a href="/ip-conflicts?all=1">IP conflicts</a>'
+        if worst=='conflict':
+            return f'<p class="err">Actual network conflict: observed — the MAC for this address keeps alternating on {e(found[0]["device"])}. See {link}.</p>'
+        if worst=='suspected':
+            return f'<p>Actual network conflict: suspected — the MAC for this address returned to an earlier MAC once on {e(found[0]["device"])}. See {link}.</p>'
+        return ('<p>Actual network conflict: none observed in polled ARP tables in the last 24 hours'
+                +(' (the MAC changed once; see '+link+')' if worst=='changed' else '')
+                +'. Polling can miss a conflict between polls.</p>')
+
     def _ipam_asset_result(self, sess, data):
         sub=data['subnet']; address=data['address']
         body=('<div class="panel"><h2>Administrative asset history / duplicate record review</h2>'
               f'<p>Local subnet: {e(sub["cidr"])}. Exact address: {e(address)}.</p>'
-              '<p>Saved administrative records only. Actual use: Unknown. Actual network conflict: Unknown. Endpoint movement: Unknown. No MAC, interface, site or VRF identity is established.</p>'
+              '<p>Saved administrative records below. Actual use: Unknown. Endpoint movement: Unknown.</p>'
+              + self._ipam_arp_conflict(address) +
               '<p>Configured matches are exact canonical address strings only, including disabled records. Other spellings, DNS names and site namespaces are not reconciled. A duplicate configured address is not proof of an IP conflict; no match does not mean free.</p>'
               f'<p>Configured matches: {len(data["configured"])}. '+('Multiple configured records — administrative review required.' if data['configured_duplicate'] else 'No duplicate in this limited view; network conflict remains Unknown.')+'</p>'
               '<table><tr><th>Configured name</th><th>Type / enabled</th><th>Inventory created / updated UTC</th></tr>')

@@ -1,3 +1,36 @@
+## PATCH-20261225-12 — INV-05 IP conflicts from ARP history
+
+- Why: a duplicate IP (two hosts on one address) causes intermittent outages
+  that are hard to trace, and NetConfig said "Actual network conflict:
+  Unknown". The ARP data was there but only as the latest poll.
+- `db.set_arp` (central and Site paths) now records ARP history before
+  replacing the current table: `ip_mac_history` (MAC, interface, first/last
+  seen, poll count per device+IP) and `ip_mac_changes` (every MAC change for
+  an IP). Kept 7 days; same-timestamp rewrites count once. Both tables
+  follow device rename and delete; `ip_mac_changes` is a PostgreSQL serial
+  table.
+- New `ip_conflicts.py` classifies each IP whose MAC changed in the last
+  24 hours on one device:
+  - Conflict: returned to a MAC it already had at least twice, and at
+    least two MACs were each seen in two or more polls.
+  - Suspected: one return so far.
+  - Changed MAC: one-way change (new NIC, DHCP lease, moved host).
+  - First-hop redundancy: a VRRP/HSRP/GLBP virtual MAC is involved; never a
+    conflict.
+  The same IP on different routers is not compared (separate VRFs).
+- Alerts: inside the SNMP save transaction, a new conflict opens one MAJOR
+  `IP_CONFLICT` alert per device+IP naming the MACs; it resolves after 4
+  hours without a MAC change.
+- Web: `/ip-conflicts` (Inventory menu, linked from Endpoints) with result,
+  router/interface name, each MAC's polls and first/last seen, the MAC's
+  switch-port candidate from endpoint evidence, and the change timeline.
+  The IPAM address review shows the observed result (Unknown when the
+  address was never seen in ARP); it is not part of the saved review basis.
+- Tests: `tests/test_inv05_ip_conflicts.py` (10) and a native PostgreSQL
+  test (durable SNMP cycle, alert, rename, delete).
+- Unit suite 6,182 passed (4 sandbox-only failures); PostgreSQL tier 106
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
 ## PATCH-20261225-11 — FLW-07 NetFlow receiver health
 
 - Why: when traffic totals looked low, nothing told the operator whether

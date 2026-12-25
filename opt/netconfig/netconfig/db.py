@@ -1214,6 +1214,20 @@ CREATE TABLE IF NOT EXISTS path_traces (
     hops TEXT NOT NULL DEFAULT '[]', actor TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_path_traces_device ON path_traces(device, started_ts);
+-- INV-05 ARP observation history: which MACs answered for an IP on which
+-- interface, and every MAC change, kept 7 days. Basis for IP conflict review.
+CREATE TABLE IF NOT EXISTS ip_mac_history (
+    device TEXT NOT NULL, ip TEXT NOT NULL, mac TEXT NOT NULL, ifindex TEXT NOT NULL DEFAULT '',
+    first_seen REAL NOT NULL, last_seen REAL NOT NULL, polls INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (device, ip, mac, ifindex)
+);
+CREATE INDEX IF NOT EXISTS idx_ip_mac_history_ip ON ip_mac_history(ip, last_seen);
+CREATE TABLE IF NOT EXISTS ip_mac_changes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, device TEXT NOT NULL, ip TEXT NOT NULL,
+    ifindex TEXT NOT NULL DEFAULT '', old_mac TEXT NOT NULL, new_mac TEXT NOT NULL, ts REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ip_mac_changes_key ON ip_mac_changes(device, ip, ts);
+CREATE INDEX IF NOT EXISTS idx_ip_mac_changes_ts ON ip_mac_changes(ts);
 CREATE TABLE IF NOT EXISTS l3_interface_observations (
     id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL DEFAULT 'default',
     device TEXT NOT NULL, vrf TEXT NOT NULL DEFAULT 'default', interface TEXT NOT NULL,
@@ -2015,9 +2029,55 @@ class Database:
         q += " ORDER BY last_ts DESC LIMIT ?"; args.append(limit)
         return [dict(r) for r in self.conn.execute(q, args).fetchall()]
 
+    ARP_HISTORY_SECONDS = 7 * 86400
+
+    def _record_arp_history(self, device, entries, now):
+        """Append ARP observations before the current table is replaced.
+
+        A MAC change for an IP is compared with this device's previous
+        current entry; repeated writes at the same timestamp count once.
+        """
+        previous = {r["ip"]: dict(r) for r in self.conn.execute(
+            "SELECT ip, mac, ifindex, ts FROM arp_entries WHERE device=?", (device,)).fetchall()}
+        for e in entries:
+            ip, mac, ifindex = str(e.get("ip", "")), str(e.get("mac", "")).lower(), str(e.get("ifindex", ""))
+            if not ip or not mac:
+                continue
+            row = self.conn.execute(
+                "SELECT last_seen FROM ip_mac_history WHERE device=? AND ip=? AND mac=? AND ifindex=?",
+                (device, ip, mac, ifindex)).fetchone()
+            if row is None:
+                self.conn.execute(
+                    "INSERT INTO ip_mac_history (device, ip, mac, ifindex, first_seen, last_seen, polls) "
+                    "VALUES (?,?,?,?,?,?,1)", (device, ip, mac, ifindex, now, now))
+            elif row["last_seen"] < now:
+                self.conn.execute(
+                    "UPDATE ip_mac_history SET last_seen=?, polls=polls+1 "
+                    "WHERE device=? AND ip=? AND mac=? AND ifindex=?", (now, device, ip, mac, ifindex))
+            old = previous.get(ip)
+            if old and old["mac"] and str(old["mac"]).lower() != mac and (old["ts"] or 0) < now:
+                self.conn.execute(
+                    "INSERT INTO ip_mac_changes (device, ip, ifindex, old_mac, new_mac, ts) VALUES (?,?,?,?,?,?)",
+                    (device, ip, ifindex, str(old["mac"]).lower(), mac, now))
+        cutoff = now - self.ARP_HISTORY_SECONDS
+        self.conn.execute("DELETE FROM ip_mac_history WHERE device=? AND last_seen<?", (device, cutoff))
+        self.conn.execute("DELETE FROM ip_mac_changes WHERE device=? AND ts<?", (device, cutoff))
+
+    def ip_mac_changes(self, since):
+        return [dict(r) for r in self.conn.execute(
+            "SELECT device, ip, ifindex, old_mac, new_mac, ts FROM ip_mac_changes WHERE ts>=? "
+            "ORDER BY device, ip, ts, id", (since,)).fetchall()]
+
+    def ip_mac_history(self, device, ip):
+        return [dict(r) for r in self.conn.execute(
+            "SELECT device, ip, mac, ifindex, first_seen, last_seen, polls FROM ip_mac_history "
+            "WHERE device=? AND ip=? ORDER BY first_seen, mac", (device, ip)).fetchall()]
+
     def set_arp(self, device, entries, *, observed_at=None, positive_only=False):
         import time
         now = time.time() if observed_at is None else float(observed_at)
+        entries = list(entries)
+        self._record_arp_history(device, entries, now)
         if not positive_only:
             self.conn.execute("DELETE FROM arp_entries WHERE device=?", (device,))
         for e in entries:

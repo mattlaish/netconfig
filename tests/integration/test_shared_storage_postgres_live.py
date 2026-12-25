@@ -1127,6 +1127,44 @@ def test_native_routing_neighbors_poll_save_and_alert(isolated_schema,tmp_path,m
     finally:m.close()
 
 
+def test_native_ip_conflict_history_alert_and_cleanup(isolated_schema,tmp_path,monkeypatch):
+    """INV-05 on PostgreSQL: ARP history and MAC changes saved by the durable cycle; alternation alerts."""
+    from test_web_ux import _device
+    from test_interface_channels import row
+    from test_net10_routing_neighbors import tables
+    from netconfig import snmp, ip_conflicts
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'conflict-fixture')
+    try:
+        m.settings['workspace_alerts']='on'
+        _device(m,'core','192.0.2.3',device_type='network',snmp_version='v2c')
+        m.db.conn.execute("UPDATE devices SET created=?,updated=? WHERE name='core'",(time.time()-3600,time.time()-3600))
+        mac={'now':'00:11:22:33:44:01'}
+        def ips(*a,**kw):
+            return [dict(r,mac=mac['now']) for r in tables()['ip_neighbors']]
+        monkeypatch.setattr(snmp,'poll_system',lambda *a,**kw:{'reachable':True,'sysobjectid':'1.3.6.1.4.1.9','uptime_ticks':1000})
+        monkeypatch.setattr(snmp,'poll_interfaces',lambda *a,**kw:[row()])
+        monkeypatch.setattr(snmp,'poll_ip_neighbors',ips)
+        monkeypatch.setattr(snmp,'poll_vlan_fdb',lambda *a,**kw:tables()['vlan_fdb'])
+        monkeypatch.setattr(snmp,'poll_routing_neighbors',lambda *a,**kw:[])
+        monkeypatch.setattr(m,'_refresh_topology_identity',lambda *a,**kw:None)
+        monkeypatch.setattr(m,'_poll_vendor_mibs',lambda *a,**kw:{'objects':0})
+        monkeypatch.setattr(m,'_discover_neighbors_admitted',lambda *a,**kw:[])
+        for value in ('01','01','02','02','01','01','02'):
+            mac['now']='00:11:22:33:44:'+value
+            assert m.snmp_poll('core')['ok']
+            time.sleep(0.01)
+        found=ip_conflicts.analyze(m.db,device='core')
+        assert found[0]['kind']=='conflict' and found[0]['ip']=='192.0.2.10' and found[0]['returns']==2
+        assert {h['mac']:h['polls'] for h in m.db.ip_mac_history('core','192.0.2.10')}=={'00:11:22:33:44:01':4,'00:11:22:33:44:02':3}
+        alerts=m.db.list_operational_alerts(state='OPEN')
+        assert len(alerts)==1 and alerts[0]['event_type']=='IP_CONFLICT'
+        m.inv.rename('core','core2')
+        assert len(m.db.ip_mac_changes(0))==3
+        m.inv.delete('core2')
+        assert m.db.ip_mac_changes(0)==[] and m.db.ip_mac_history('core2','192.0.2.10')==[]
+    finally:m.close()
+
+
 def test_native_path_traces_save_history_and_cooldown(isolated_schema,tmp_path,monkeypatch):
     """NET-07 on PostgreSQL: a measured path is saved, annotated, compared and rate limited."""
     from test_web_ux import _device
