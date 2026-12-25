@@ -43,7 +43,8 @@ rate for exporters that sample without reporting it. PATCH-20261225-02: NET-10
 BGP/OSPF neighbour sessions polled, saved (SQLite/PG) and alerted.
 PATCH-20261225-03: NOC-08 Compare page (interface traffic across devices).
 PATCH-20261225-04: ADP-18 mail service checks (no login, no mail sent); adapter
-kinds now listed once in `adapter_kinds.py`. HA failover between real machines, devices, AlmaLinux and RPM not
+kinds now listed once in `adapter_kinds.py`. PATCH-20261225-05: NET-07 measured
+path (tracepath) with history on the device page. HA failover between real machines, devices, AlmaLinux and RPM not
 run.
 
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)

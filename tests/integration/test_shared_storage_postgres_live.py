@@ -1113,3 +1113,25 @@ def test_native_routing_neighbors_poll_save_and_alert(isolated_schema,tmp_path,m
         assert m.snmp_poll('core')['ok']
         assert m.db.list_operational_alerts(state='OPEN')==[]
     finally:m.close()
+
+
+def test_native_path_traces_save_history_and_cooldown(isolated_schema,tmp_path,monkeypatch):
+    """NET-07 on PostgreSQL: a measured path is saved, annotated, compared and rate limited."""
+    from test_web_ux import _device
+    from netconfig import path_probe
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'path-fixture')
+    try:
+        _device(m,'edge','192.0.2.1');_device(m,'srv','203.0.113.9')
+        clock=[time.time()]
+        monkeypatch.setattr(path_probe.time,'time',lambda: clock[0])
+        paths=[['192.0.2.1','198.51.100.7','203.0.113.9'],['192.0.2.1','198.51.100.99','203.0.113.9']]
+        run=lambda host: {'hops':[{'hop':n+1,'addresses':[a],'rtt_ms':1.0} for n,a in enumerate(paths.pop(0))],'reached':True,'error':''}
+        first=path_probe.start(m,'srv','tester',runner=run,background=False)
+        with pytest.raises(ValueError,match='less than a minute'):
+            path_probe.start(m,'srv','tester',runner=run,background=False)
+        clock[0]+=61
+        second=path_probe.start(m,'srv','tester',runner=run,background=False)
+        assert second>first
+        latest,older=path_probe.history(m,'srv')
+        assert latest['id']==second and latest['changed_hops']==[2] and latest['hops'][0]['devices']==['edge']
+    finally:m.close()

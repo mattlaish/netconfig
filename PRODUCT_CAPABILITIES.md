@@ -21,13 +21,13 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 | 狀態 | 項目數 | 定義 |
 | --- | ---: | --- |
 | 已有來源功能 | 19 | 已有來源功能，不等於全廠牌或實機資格驗證完成 |
-| 部分實作 | 130 | 已有部分能力或基礎，本列完整驗收尚未達成 |
-| 待實作 | 9 | 待實作，不是已提供功能 |
+| 部分實作 | 131 | 已有部分能力或基礎，本列完整驗收尚未達成 |
+| 待實作 | 8 | 待實作，不是已提供功能 |
 | 待核對 | 2 | 須重新核對來源，未認定完成 |
 
 ## 分段交付
 
-2026-12-22 狀態同步：D-series（PARITY-01～06、10）已有來源程式與測試的 35 項由「待實作」改為「部分實作」，各附程式與測試證據；沒有任何項目升為「已有來源功能」，完整驗收仍未達成。仍待實作 9 項：SITE-05/08/14、ADP-17/22/24、NET-07/09、CFG-08（2026-12-23 CFG-02 設定檔全文搜尋、2026-12-24 FLW-06 採樣比例與 exporter 時間、2026-12-25 NET-10 BGP／OSPF 鄰居、NOC-08 多時間序列對照與 ADP-18 郵件服務檢查改為部分實作）。原生 PostgreSQL／HA、實機與 AlmaLinux 均未執行；67.16 RPM 未重建。 現有資料庫增長、介面噪音、路由過期和 UI 缺陷也在清單中，不能用新增功能取代修正。
+2026-12-22 狀態同步：D-series（PARITY-01～06、10）已有來源程式與測試的 35 項由「待實作」改為「部分實作」，各附程式與測試證據；沒有任何項目升為「已有來源功能」，完整驗收仍未達成。仍待實作 8 項：SITE-05/08/14、ADP-17/22/24、NET-09、CFG-08（2026-12-23 CFG-02 設定檔全文搜尋、2026-12-24 FLW-06 採樣比例與 exporter 時間、2026-12-25 NET-10 BGP／OSPF 鄰居、NOC-08 多時間序列對照、ADP-18 郵件服務檢查與 NET-07 主動逐跳探測改為部分實作）。原生 PostgreSQL／HA、實機與 AlmaLinux 均未執行；67.16 RPM 未重建。 現有資料庫增長、介面噪音、路由過期和 UI 缺陷也在清單中，不能用新增功能取代修正。
 
 | 分段 | 可操作結果 | 範圍 | 進度 |
 | --- | --- | --- | --- |
@@ -269,13 +269,13 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 | NET-04 | 過期路由可見及更新 | 部分實作 | 最後已知路徑標過期並可更新，一小時後不能無聲消失。 |
 | NET-05 | ARP／FDB／Trunk 端點關聯 | 部分實作 | 保留原始證據，可過濾與例外，不把未知 Access 當必然端點。 |
 | NET-06 | IP→MAC→switch/port 查找匯出 | 已有來源功能 | 已有線索與匯出；不充分證據標 likely/歧義。 |
-| NET-07 | 主動逐跳探測與歷史 | 待實作 | 區分保存路由模擬與實測路徑，探測有範圍和負載限制。 |
+| NET-07 | 主動逐跳探測與歷史 | 部分實作 | 區分保存路由模擬與實測路徑，探測有範圍和負載限制。 |
 | NET-08 | WAN loss／latency／jitter／QoS | 部分實作 | 量測或 IPSLA 指標有來源，未知不能猜。 |
 | NET-09 | Wireless AP／client／radio | 待實作 | 控制器、AP 及漫遊訊號有正確來源。 |
 | NET-10 | BGP／OSPF／路由鄰居 | 部分實作 | 監控 session 和路由變化，不用靜態表代替協定健康。 |
 | NET-11 | 版面、圖例、標籤及 diagram 匯出 | 部分實作 | 保存位置與網路證據分開，匯出能實際用作網路圖。 |
 
-已核對的來源入口：[l3.py](opt/netconfig/netconfig/analytics/l3.py)、[endpoint_ports.py](opt/netconfig/netconfig/endpoint_ports.py)、[icmp.py](opt/netconfig/netconfig/icmp.py)、[l3topology.py](opt/netconfig/netconfig/l3topology.py)、[ping_monitor.py](opt/netconfig/netconfig/ping_monitor.py)、[routing_neighbors.py](opt/netconfig/netconfig/routing_neighbors.py)、[snmp.py](opt/netconfig/netconfig/snmp.py)、[topology.py](opt/netconfig/netconfig/topology.py)、[web_routing_neighbors.py](opt/netconfig/netconfig/web_routing_neighbors.py)、[web_ui.py](opt/netconfig/netconfig/web_ui.py)、[test_net10_routing_neighbors.py](tests/test_net10_routing_neighbors.py)、[test_sensor_channels_ping.py](tests/test_sensor_channels_ping.py)。
+已核對的來源入口：[l3.py](opt/netconfig/netconfig/analytics/l3.py)、[endpoint_ports.py](opt/netconfig/netconfig/endpoint_ports.py)、[icmp.py](opt/netconfig/netconfig/icmp.py)、[l3topology.py](opt/netconfig/netconfig/l3topology.py)、[path_probe.py](opt/netconfig/netconfig/path_probe.py)、[ping_monitor.py](opt/netconfig/netconfig/ping_monitor.py)、[routing_neighbors.py](opt/netconfig/netconfig/routing_neighbors.py)、[snmp.py](opt/netconfig/netconfig/snmp.py)、[topology.py](opt/netconfig/netconfig/topology.py)、[web_path_probe.py](opt/netconfig/netconfig/web_path_probe.py)、[web_routing_neighbors.py](opt/netconfig/netconfig/web_routing_neighbors.py)、[web_ui.py](opt/netconfig/netconfig/web_ui.py)、[test_net07_path_probe.py](tests/test_net07_path_probe.py)、[test_net10_routing_neighbors.py](tests/test_net10_routing_neighbors.py)、[test_sensor_channels_ping.py](tests/test_sensor_channels_ping.py)。
 
 ### FLW · 流量分析與接收品質
 

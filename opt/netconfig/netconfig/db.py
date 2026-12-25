@@ -1207,6 +1207,13 @@ CREATE INDEX IF NOT EXISTS idx_l3_route_next_device
     ON l3_route_observations(next_device, vrf, destination_prefix, observed_ts);
 CREATE INDEX IF NOT EXISTS idx_l3_route_collection
     ON l3_route_observations(device, source_kind, collection_id);
+-- NET-07 measured paths from this controller (tracepath), bounded history
+CREATE TABLE IF NOT EXISTS path_traces (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, device TEXT NOT NULL, target TEXT NOT NULL,
+    started_ts REAL NOT NULL, finished_ts REAL, reached INTEGER NOT NULL DEFAULT 0,
+    hops TEXT NOT NULL DEFAULT '[]', actor TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_path_traces_device ON path_traces(device, started_ts);
 CREATE TABLE IF NOT EXISTS l3_interface_observations (
     id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL DEFAULT 'default',
     device TEXT NOT NULL, vrf TEXT NOT NULL DEFAULT 'default', interface TEXT NOT NULL,

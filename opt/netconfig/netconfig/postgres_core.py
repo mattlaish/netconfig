@@ -21,7 +21,7 @@ from .db import (Database, _MIGRATIONS, _Result, _SCHEMA, _schema_statements,
                  backfill_operational_alert_correlation_keys)
 
 SERIAL_ID_TABLES = {
-    "runs", "scripts", "change_requests", "jobs", "job_results", "compliance_runs",
+    "path_traces", "runs", "scripts", "change_requests", "jobs", "job_results", "compliance_runs",
     "audit", "monitor_results", "alert_rules", "alerts", "syslog_events", "api_tokens",
     "digest_runs", "operational_events", "operational_suppressions", "operational_alerts",
     "maintenance_windows", "notification_deliveries", "report_schedules", "report_runs",

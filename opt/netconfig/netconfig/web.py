@@ -598,6 +598,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/account-password": lambda: self._do_account_password(form, sess),
             "/device-import": lambda: self._do_device_import(form, sess),
             "/device-run": lambda: self._do_device_run(form, sess),
+            "/path-trace": lambda: self._do_path_trace(form, sess),
             "/group-save": lambda: self._do_group_save(form, sess),
             "/group-delete": lambda: self._do_group_delete(form, sess),
             "/monitor-inheritance": lambda: self._do_monitor_inheritance(form, sess),
@@ -1065,12 +1066,14 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
         if managed and "network" in _dt:
             from .web_routing_neighbors import panel as routing_panel
             snmp_panel += routing_panel(m, name)
+        from .web_path_probe import panel as path_panel
+        path_html = path_panel(self, m, name, sess)
         inner = render_tabs([
             ("overview", "Overview", monitoring_trends + meta + (run_panel if managed else "")),
             ("config", "Configuration", config_tab),
             ("snmp", "SNMP", snmp_panel if managed else ""),
             ("traffic", "Traffic", netflow_panel),
-            ("monitoring", "Monitoring", ping_panel + portmon_panel + appmon_panel),
+            ("monitoring", "Monitoring", ping_panel + portmon_panel + appmon_panel + path_html),
             ("addresses", "ARP / MAC", addresses),
         ], "device-tabs")
         daily_link = "/device-history?" + urllib.parse.urlencode({"name": name})
@@ -2506,6 +2509,10 @@ The client secret is stored in the vault.</p>
             return self._send("no config", 404, "text/plain")
         # Secrets are masked unless the role may reveal them (admin).
         self._send(viewable_text(sess["role"], text), ctype="text/plain; charset=utf-8")
+
+    def _do_path_trace(self, form, sess):
+        from .web_path_probe import post
+        return post(self, form, sess)
 
     def _compare_page(self, query, sess):
         from .web_compare import page

@@ -187,7 +187,7 @@ class Inventory:
             for tbl, col in (("devices", "name"), ("device_facts", "device"),
                              ("interface_stats", "device"), ("interface_samples", "device"),
                              ("runs", "device"), ("group_members", "device_name"),
-                             ("routing_neighbors", "device")):
+                             ("routing_neighbors", "device"), ("path_traces", "device")):
                 self._conn.execute(f"UPDATE {tbl} SET {col}=? WHERE {col}=?", (new, old))
             # Inventory also runs without SensorEngine (CLI/selftest/low-level
             # consumers); do not require the optional Sensor snapshot schema.
@@ -235,6 +235,7 @@ class Inventory:
         self._conn.execute("DELETE FROM group_members WHERE device_name=?", (name,))
         self._conn.execute("DELETE FROM protocol_profiles WHERE device=?", (name,))
         self._conn.execute("DELETE FROM routing_neighbors WHERE device=?", (name,))
+        self._conn.execute("DELETE FROM path_traces WHERE device=?", (name,))
         self._conn.commit()
 
     def all(self, only_enabled=False):

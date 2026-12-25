@@ -1,3 +1,30 @@
+## PATCH-20261225-05 — NET-07 measured hop-by-hop path with history
+
+- New `path_probe.py`: runs the platform `tracepath -n` (iputils, already a
+  package requirement; unprivileged UDP probes, no shell or raw socket) to the
+  device address, at most 30 hops, 60 s and 64 KB of output. Parses hops,
+  ECMP addresses (up to 4 per hop), best RTT and whether the target was
+  reached; a timeout keeps the hops seen so far.
+- Device page, Monitoring tab: "Measured path from this controller" with a
+  "Trace path now" button (operator and above, CSRF, audited). Runs in the
+  background (page refreshes while running); one trace per device per
+  minute; at most two at once on the server; a failure never leaves a row
+  running, and restart leftovers show as interrupted.
+- History table `path_traces` (SQLite and PostgreSQL; last 50 per device,
+  7 days; removed with the device, moved on rename). Hops are named when
+  they are a managed device address or an observed interface address; a
+  change against the previous trace is flagged per hop.
+- Labelled as a measurement from the controller only, separate from the saved
+  route simulation, which it never changes.
+- Not done: scheduled traces, traces from Site collectors, ICMP/TCP probe
+  modes, alerts on path change.
+- Capability register: NET-07 planned -> partial (19/131/8/2).
+- Tests: `tests/test_net07_path_probe.py` (7, incl. a real tracepath to
+  localhost when installed) and one native PostgreSQL test. The panel steps
+  aside on minimal page-rendering stand-ins (legacy self-test). Unit suite
+  6,095 passed (4 sandbox-only failures); PostgreSQL tier 101 passed (2 need
+  CI SSH/SNMP services). Release metadata regenerated.
+
 ## PATCH-20261225-04 — ADP-18 mail service checks (SMTP / submission / IMAP / POP3)
 
 - Refactor first: the seven hard-coded copies of the adapter kind list in
