@@ -1168,6 +1168,26 @@ def test_native_ip_conflict_history_alert_and_cleanup(isolated_schema,tmp_path,m
     finally:m.close()
 
 
+def test_native_endpoint_history_sightings_moves_and_rename(isolated_schema,tmp_path,monkeypatch):
+    """INV-03 on PostgreSQL: sightings upsert, moves are serial rows, rename follows, retention prunes."""
+    from test_web_ux import _device
+    from test_inv03_endpoint_history import row, MAC
+    from netconfig import endpoint_history as eh
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'endpoint-fixture')
+    try:
+        t=time.time()-1000
+        eh.record(m,now=t,rows=[row()])
+        eh.record(m,now=t+300,rows=[row(device='acc2',port='Gi2/0/9',ifindex='9')])
+        eh.record(m,now=t+600,rows=[row(status='TRANSIT_ONLY',device='core')])
+        assert eh.sightings(m.db,[MAC])[MAC]['device']=='acc2' and eh.move_counts(m.db,[MAC],0)=={MAC:1}
+        _device(m,'acc1','192.0.2.5')
+        m.inv.rename('acc1','access-1')
+        assert eh.recent_moves(m.db,since=0)[0]['from_device']=='access-1'
+        eh.record(m,now=t+40*86400,rows=[])
+        assert eh.sightings(m.db,[MAC])=={} and eh.recent_moves(m.db,since=0)==[]
+    finally:m.close()
+
+
 def test_native_path_traces_save_history_and_cooldown(isolated_schema,tmp_path,monkeypatch):
     """NET-07 on PostgreSQL: a measured path is saved, annotated, compared and rate limited."""
     from test_web_ux import _device

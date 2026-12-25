@@ -1228,6 +1228,20 @@ CREATE TABLE IF NOT EXISTS ip_mac_changes (
 );
 CREATE INDEX IF NOT EXISTS idx_ip_mac_changes_key ON ip_mac_changes(device, ip, ts);
 CREATE INDEX IF NOT EXISTS idx_ip_mac_changes_ts ON ip_mac_changes(ts);
+-- INV-03 endpoint first/last seen, current direct location and moves (30 days).
+CREATE TABLE IF NOT EXISTS endpoint_sightings (
+    mac TEXT PRIMARY KEY, first_seen REAL NOT NULL, last_seen REAL NOT NULL,
+    last_ip TEXT NOT NULL DEFAULT '', device TEXT NOT NULL DEFAULT '', port TEXT NOT NULL DEFAULT '',
+    ifindex TEXT NOT NULL DEFAULT '', vlan TEXT NOT NULL DEFAULT '', located_ts REAL
+);
+CREATE INDEX IF NOT EXISTS idx_endpoint_sightings_seen ON endpoint_sightings(last_seen);
+CREATE TABLE IF NOT EXISTS endpoint_moves (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, mac TEXT NOT NULL, from_device TEXT NOT NULL,
+    from_port TEXT NOT NULL, to_device TEXT NOT NULL, to_port TEXT NOT NULL,
+    vlan TEXT NOT NULL DEFAULT '', ts REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_endpoint_moves_mac ON endpoint_moves(mac, ts);
+CREATE INDEX IF NOT EXISTS idx_endpoint_moves_ts ON endpoint_moves(ts);
 CREATE TABLE IF NOT EXISTS l3_interface_observations (
     id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL DEFAULT 'default',
     device TEXT NOT NULL, vrf TEXT NOT NULL DEFAULT 'default', interface TEXT NOT NULL,

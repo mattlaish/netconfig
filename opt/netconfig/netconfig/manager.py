@@ -1304,6 +1304,11 @@ class Manager:
         self.sensors.refresh_device_health(device_name)
         if refresh_aggregate:
             self.sensors.refresh_endpoint_evidence("")
+            try:
+                from .endpoint_history import maybe_record
+                maybe_record(self)
+            except Exception as exc:
+                _obs_event("endpoint_history_failed", device=device_name, error=str(exc)[:200])
         bridged = []
         transitioned_links = set()
         for transition in self.sensors.transitions_after_id(before_id, device=device_name):

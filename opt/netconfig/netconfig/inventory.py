@@ -190,6 +190,10 @@ class Inventory:
                              ("routing_neighbors", "device"), ("path_traces", "device"),
                              ("ip_mac_history", "device"), ("ip_mac_changes", "device")):
                 self._conn.execute(f"UPDATE {tbl} SET {col}=? WHERE {col}=?", (new, old))
+            # INV-03 history keeps the MAC history but follows the device name.
+            self._conn.execute("UPDATE endpoint_sightings SET device=? WHERE device=?", (new, old))
+            self._conn.execute("UPDATE endpoint_moves SET from_device=? WHERE from_device=?", (new, old))
+            self._conn.execute("UPDATE endpoint_moves SET to_device=? WHERE to_device=?", (new, old))
             # Inventory also runs without SensorEngine (CLI/selftest/low-level
             # consumers); do not require the optional Sensor snapshot schema.
             sensor_table = ("SELECT 1 FROM information_schema.tables WHERE table_schema=current_schema() AND table_name='sensors'"

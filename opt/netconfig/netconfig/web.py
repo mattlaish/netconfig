@@ -435,6 +435,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/topology": lambda s: self._topology_page(q, s),
             "/dependencies": lambda s: self._dependencies_page(q, s),
             "/endpoints": lambda s: self._endpoints_page(q, s),
+            "/endpoint-moves": lambda s: self._endpoint_moves_page(q, s),
             "/ipam": lambda s: self._ipam_page(q, s),
             "/duty-planning": lambda s: self._duty_page(q, s),
             "/events": lambda s: self._events_page(q, s),
@@ -3170,6 +3171,10 @@ The client secret is stored in the vault.</p>
         from .web_endpoint_ports import save_port_filters
         return save_port_filters(self, form, sess)
 
+    def _endpoint_moves_page(self, q, sess):
+        from .web_endpoint_moves import page
+        return page(self, q, sess)
+
     def _endpoints_page(self, q, sess):
         from . import network_intelligence as _ni
         from .endpoint_ports import visible_endpoints
@@ -3194,6 +3199,10 @@ The client secret is stored in the vault.</p>
             export_params["device"] = device
         export_url = html.escape("/endpoints?" + urllib.parse.urlencode(export_params), quote=True)
         stats = _ni.summary(rows)
+        from . import endpoint_history as _eh
+        _now = time.time()
+        seen_by_mac = _eh.sightings(self.manager.db, [r.get("mac") for r in rows])
+        moves_by_mac = _eh.move_counts(self.manager.db, [r.get("mac") for r in rows], _now - _eh.RETENTION)
         devices = self.manager.inv.all()
         opts = ['<option value="">All evidence devices</option>']
         for d in devices:
@@ -3241,10 +3250,16 @@ The client secret is stored in the vault.</p>
                 chain.append('transit evidence ' + ', '.join(sorted(set(transit_ports))[:4]))
             evidence_html = '<br><span class="muted">→</span> '.join(html.escape(x) for x in chain)
             candidates = len(r.get("candidates") or [])
+            sight = seen_by_mac.get(str(r.get("mac") or "").lower())
+            moved = moves_by_mac.get(str(r.get("mac") or "").lower(), 0)
+            mac_q = html.escape(urllib.parse.urlencode({"mac": r.get("mac", "")}), quote=True)
+            seen_html = (f'{_fmt_ts(sight["first_seen"])}<br>{_fmt_ts(sight["last_seen"])}'
+                         + (f'<br><a href="/endpoint-moves?{mac_q}">{moved} move(s)</a>' if moved else "")
+                         if sight else '<span class="muted">not yet recorded</span>')
             body_rows.append(
                 f'<tr><td>{ip_html}</td><td><code>{html.escape(r.get("mac", ""))}</code></td>'
                 f'<td>{loc}</td><td>{vlan}</td><td><span class="badge {badge}">{html.escape(r.get("status", ""))}</span><br><span class="muted">{html.escape(r.get("confidence", ""))}</span></td>'
-                f'<td>{evidence_html}</td><td class=right>{candidates}</td></tr>')
+                f'<td>{evidence_html}</td><td class=right>{candidates}</td><td class=muted>{seen_html}</td></tr>')
         summary = (f'<b>{stats["total"]}</b> observed · <b>{stats["candidate"]}</b> candidate location(s) · '
                    f'<b>{stats["ambiguous"]}</b> ambiguous · <b>{stats["transit_only"]}</b> transit-only · '
                    f'<b>{stats["stale"]}</b> stale · <b>{stats["with_ipv4"]}</b> with IPv4')
@@ -3252,14 +3267,15 @@ The client secret is stored in the vault.</p>
             "Matching MACs are on filtered trunk / uplink ports. Enable Show trunk MACs to review them."
             if hidden_trunks and not show_trunk else
             "No endpoint matches. Poll the L3 gateway/firewall for ARP/IP-neighbor evidence and switches for FDB/MAC evidence.")
-        table = "".join(body_rows) or f'<tr><td colspan="7" class="muted">{empty_message}</td></tr>'
+        table = "".join(body_rows) or f'<tr><td colspan="8" class="muted">{empty_message}</td></tr>'
         inner = (f'<div class="panel"><h2>Endpoint lookup</h2><p><a class="btn ghost" href="{export_url}">Export CSV</a> <span class="muted">Export matching results; one row per IP address.</span></p><p class="muted">Search an IP or MAC. NetConfig joins ARP/IP-neighbor evidence from L3 devices to FDB/MAC evidence from switches before applying the device filter, so the gateway and access switch do not need to be the same device.</p>'
                  f'<p class="muted">{hidden_trunks} trunk-only result(s) hidden by default. Collected MAC/IP data is preserved.</p>'
                  f'<form method=get action="/endpoints"><label><input type="checkbox" name="show_trunk" value="1" {"checked" if show_trunk else ""}> Show trunk MACs</label><div class="row"><div><label>IP / MAC / switch / port</label><input name=q value="{html.escape(search)}" placeholder="e.g. 192.168.1.25"></div><div><label>Evidence device</label><select name=device>{"".join(opts)}</select></div><div style="flex:0"><label>&nbsp;</label><button>Find endpoint</button></div></div></form><p>{summary}</p>'
                  '<p><a href="/ip-conflicts">IP address conflicts</a> <span class="muted">— addresses whose MAC keeps alternating in ARP.</span></p>'
                  '<p class="muted">A single FDB candidate is a possible observation location, not proof of direct attachment. Known neighbor-facing ports are transit observations. Multiple candidates, outdated data and unknown locations remain explicit; an unseen downstream switch may still exist.</p></div>'
                  + port_filter_panel(self, device, sess)
-                 + f'<div class="panel"><div class="table-wrap"><table><tr><th>IP</th><th>MAC</th><th>Likely switch / port</th><th>VLAN</th><th>Result</th><th>Evidence chain</th><th>Candidates</th></tr>{table}</table></div></div>')
+                 + f'<div class="panel"><div class="table-wrap"><table><tr><th>IP</th><th>MAC</th><th>Likely switch / port</th><th>VLAN</th><th>Result</th><th>Evidence chain</th><th>Candidates</th><th>First / last seen</th></tr>{table}</table></div></div>'
+                 + _endpoint_moves_panel(self.manager, _now))
         self._send(self._page("Endpoints", inner, sess))
 
     def _do_topology_discover(self, form, sess):
@@ -3481,3 +3497,8 @@ def serve(manager, bind="127.0.0.1", port=8778):
         if Console.syslog:
             Console.syslog.stop()
         httpd.shutdown()
+
+
+def _endpoint_moves_panel(manager, now):
+    from .web_endpoint_moves import panel
+    return panel(manager, now)

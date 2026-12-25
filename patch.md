@@ -1,3 +1,31 @@
+## PATCH-20261226-05 — INV-03 endpoint first/last seen and moves
+
+- Why: the Endpoints page only showed where a MAC is now. "When did this
+  device first appear?", "when was it last seen?" and "did it move?" had
+  no answer, so tracing a moved or rogue device meant guesswork.
+- New `endpoint_history.py`, a snapshot of the existing endpoint
+  correlation taken after SNMP polls (throttled, `endpoint_history_interval`
+  default 300 s, also across nodes via the saved time):
+  - `endpoint_sightings`: per MAC first/last seen, last IP and current
+    direct location (device, port, VLAN). Only fresh observations count.
+  - `endpoint_moves`: recorded only when a MAC located on exactly one
+    direct (non-trunk, non-neighbour-facing) port is next located on a
+    different direct port. Sightings through trunks/uplinks/neighbour ports
+    (the learned path) update last seen but never move it; ambiguous or
+    unresolved observations do not change the location.
+  - Retention 30 days, at most 50,000 MACs (oldest dropped first). Device
+    rename carries over; device delete keeps the MAC history.
+- Web: Endpoints table gains "First / last seen" with a move count link;
+  "Endpoint moves · last 24 hours" panel; `/endpoint-moves` (30 days, or
+  one MAC with its first/last seen, current location and last IP).
+- SQLite and PostgreSQL (`endpoint_moves` serial table).
+- Tests: `tests/test_inv03_endpoint_history.py` (6: first/last seen and a
+  real move, learned path and ambiguity never move, stale not counted,
+  retention and cap, throttle across nodes and rename, pages) and a native
+  PostgreSQL test.
+- Unit suite 6,230 passed (4 sandbox-only failures); PostgreSQL tier 109
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
 ## PATCH-20261226-04 — INV-02 hardware inventory from ENTITY-MIB
 
 - Why: NetConfig showed no model, serial number, software version or
