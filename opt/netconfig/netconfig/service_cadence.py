@@ -14,7 +14,7 @@ from .monitor_inheritance import effective, _interval
 from .storage_transactions import write_transaction
 from .site_roster import owner
 
-KINDS = {'service.port_state': 'port', 'application.http_status': 'http', 'application.dns_answer': 'dns', 'application.ntp_sync': 'ntp', 'application.sql_health':'sql_health','virtualization.vcenter_resource':'vcenter','virtualization.hyperv_resource':'hyperv','cloud.azure_resource_health':'azure_health','cloud.read_observation':'cloud_read'}
+KINDS = {'service.port_state': 'port', 'application.http_status': 'http', 'application.dns_answer': 'dns', 'application.ntp_sync': 'ntp', 'application.sql_health':'sql_health','virtualization.vcenter_resource':'vcenter','virtualization.hyperv_resource':'hyperv','cloud.azure_resource_health':'azure_health','cloud.read_observation':'cloud_read','application.mail_service':'mail'}
 MAX_POLICIES = 2000
 
 

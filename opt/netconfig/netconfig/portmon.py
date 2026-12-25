@@ -34,7 +34,7 @@ def parse_ports(spec, limit=64):
         if not tok:
             continue
         tok = tok.lower()
-        if tok.startswith(("dns-a=", "dns-aaaa=", "ntp-offset-ms=", "sql-health=", "vcenter-read=", "hyperv-read=", "azure-health=", "cloud-read=")):
+        if tok.startswith(("dns-a=", "dns-aaaa=", "ntp-offset-ms=", "sql-health=", "vcenter-read=", "hyperv-read=", "azure-health=", "cloud-read=", "mail-check=")):
             continue
         proto = "tcp"
         p = tok

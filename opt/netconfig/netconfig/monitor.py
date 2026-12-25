@@ -14,6 +14,7 @@ import uuid
 
 from . import portmon, appmon, mailer
 from .workspaces import enabled as workspace_enabled
+from .adapter_kinds import ADAPTER_KINDS
 
 _METRIC_KIND = {
     "port_state": "port",
@@ -57,6 +58,9 @@ def check_availability(kind, status, expected=None):
         return "unknown"
     if kind in {"sql_health","vcenter","hyperv","azure_health"}:
         return "up" if status=="normal" else "down" if status=="abnormal" else "unknown"
+    if kind == "mail":
+        from .mail_adapter import availability
+        return availability(status)
     if kind == "ntp":
         return "up" if status == "within_limit" else "down" if status in {"offset_exceeded","unsynchronized"} else "unknown"
     if kind == "dns":
@@ -122,7 +126,7 @@ def saved_availability(manager, dev, now, rows=None):
         if service:
             counts[service["state"] if service["state"] in counts else "unknown"]+=1
             continue
-        if key[0] in {"dns","ntp","sql_health","vcenter","hyperv","azure_health","cloud_read"}:
+        if key[0] in ADAPTER_KINDS:
             # No legacy scalar fallback for a new, typed, context-bound check.
             counts["unknown"] += 1
             continue
@@ -235,6 +239,8 @@ def _run_device_checks(manager, dev):
         out.extend(az_manual(manager,dev))
         from .cloud_read_adapter import manual as cloud_manual
         out.extend(cloud_manual(manager,dev))
+        from .mail_adapter import manual as mail_manual
+        out.extend(mail_manual(dev, manager=manager))
     if "application" in types:
         from .monitor_schedule import manual_service_checks
         out.extend(manual_service_checks(manager,dev,"http"))
@@ -316,6 +322,9 @@ def _sensor_status_for_metric(manager, dev, metric, result):
     value = result.get("value")
     if metric in {"sql_health","vcenter","hyperv","azure_health","cloud_read"}:
         return {"normal":"OK","abnormal":"CRITICAL"}.get(status,"UNKNOWN"), []
+    if metric == "mail_service":
+        return {"ok":"OK","tls_unverified":"WARNING","rejected":"CRITICAL","invalid_response":"CRITICAL",
+                "unreachable":"CRITICAL"}.get(status,"UNKNOWN"), []
     if metric == "ntp_sync":
         return {"within_limit":"OK","offset_exceeded":"CRITICAL","unsynchronized":"CRITICAL"}.get(status,"UNKNOWN"), []
     if metric == "dns_answer":
@@ -362,6 +371,8 @@ def _monitor_sensor_specs(manager, dev, results):
             metrics = [("sql_health","application.sql_health",result.get("status"),"")]
         elif kind == "ntp":
             metrics = [("ntp_sync","application.ntp_sync",result.get("status"),"")]
+        elif kind == "mail":
+            metrics = [("mail_service","application.mail_service",result.get("status"),"")]
         elif kind == "dns":
             metrics = [("dns_answer", "application.dns_answer", result.get("status"), "")]
         elif kind == "port":

@@ -10,6 +10,7 @@ from . import monitor, service_channels
 from .history_policy import HISTORY_SECONDS, history_space_available as filesystem_history_available
 from .sensor_channels import numeric
 from .storage_transactions import projection_transaction, write_transaction, table_present
+from .adapter_kinds import ADAPTER_KINDS
 
 # Existing configured maxima: 64 ports + 32 HTTP targets with optional TLS.
 MAX_ROWS = 128
@@ -138,6 +139,9 @@ def _prepare(dev, results, source, now, *, local=True):
             validate(result,expected)
         if kind == "ntp":
             from .ntp_adapter import validate
+            validate(result,targets[(kind,target)])
+        if kind == "mail":
+            from .mail_adapter import validate
             validate(result,targets[(kind,target)])
         if kind == "dns":
             if status not in {"match", "mismatch", "not_found", "unknown"}:
@@ -340,7 +344,7 @@ def _persist_storage(manager, dev, results):
         if any(row["kind"]=="cloud_read" or (row["kind"]=="azure_health" and azure_vault_profile(dev['host'],monitor.saved_check_targets(dev)[(row['kind'],row['target'])])) for _,_,row in prepared) and manager.vault.exists():
             stack.enter_context(manager.vault.guard())
         stack.enter_context(projection_transaction(conn))
-        advanced = any(row["kind"] in {"dns","ntp","sql_health","vcenter","hyperv","azure_health","cloud_read"}
+        advanced = any(row["kind"] in ADAPTER_KINDS
                        for _,_,row in prepared)
         if advanced and getattr(conn,"dialect","sqlite")=="postgres":
             # Serialize with inventory updates that may not take the shared
@@ -351,7 +355,7 @@ def _persist_storage(manager, dev, results):
         if (not current or not current["enabled"] or current["host"] != dev["host"]
                 or monitor.saved_check_targets(current) != monitor.saved_check_targets(dev)
                 or current.get("created") != dev.get("created")
-                or (any(row["sample_token"].startswith(BOUND_PREFIX) or row["kind"] in {"dns","ntp","sql_health","vcenter","hyperv","azure_health","cloud_read"}
+                or (any(row["sample_token"].startswith(BOUND_PREFIX) or row["kind"] in ADAPTER_KINDS
                         for _,_,row in prepared) and current.get("updated")!=dev.get("updated"))
                 or dev["name"] in assigned_devices(manager)):
             raise ValueError("Central monitor configuration or ownership changed; check again.")
@@ -441,7 +445,7 @@ def _persist_storage(manager, dev, results):
         try:
             rows = [row for _, _, row in prepared]
             if getattr(conn, "dialect", "sqlite") == "postgres" and any(
-                    row["kind"] in {"dns","ntp","sql_health","vcenter","hyperv","azure_health","cloud_read"} for row in rows):
+                    row["kind"] in ADAPTER_KINDS for row in rows):
                 # Complete storage path inside this strict transaction. Public
                 # persist() and normalize_results() refuse adapters not yet
                 # verified on PostgreSQL (service_channels.POSTGRES_ADAPTER_KINDS).

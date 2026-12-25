@@ -180,7 +180,7 @@ def test_native_legacy_delivery_interrupted_after_admission(isolated_schema,tmp_
     finally:m.close()
 
 
-@pytest.mark.parametrize('kind',['dns','ntp','sql_health','vcenter','hyperv','azure_health'])
+@pytest.mark.parametrize('kind',['dns','ntp','sql_health','vcenter','hyperv','azure_health','mail'])
 def test_native_verified_adapter_saves_replays_and_goes_down(isolated_schema,tmp_path,monkeypatch,kind):
     """Verified adapters use the normal save path and Channel state on PostgreSQL."""
     from netconfig.manager import Manager
@@ -204,6 +204,9 @@ def test_native_verified_adapter_saves_replays_and_goes_down(isolated_schema,tmp
         elif kind=='vcenter':
             import test_parity04_vcenter_adapter as fx; fx.setup(m,monkeypatch); name='vc-test'
             up,down=fx.result('POWERED_ON',stamp),fx.result('POWERED_OFF',stamp+5)
+        elif kind=='mail':
+            import test_adp18_mail_checks as fx; fx.setup(m); name='mail-test'
+            up,down=fx.result('ok',stamp),fx.result('rejected',stamp+5)
         elif kind=='azure_health':
             import test_parity04_azure_health as fx; fx.setup(m,monkeypatch); name=fx.DEVICE
             up,down=fx.result('Available',stamp),fx.result('Unavailable',stamp+5)

@@ -1,3 +1,32 @@
+## PATCH-20261225-04 — ADP-18 mail service checks (SMTP / submission / IMAP / POP3)
+
+- Refactor first: the seven hard-coded copies of the adapter kind list in
+  `monitor.py`, `monitor_worker.py`, `monitor_persistence.py` and
+  `service_channels.py` now use one `adapter_kinds.ADAPTER_KINDS`
+  (behaviour-neutral; adapter tests unchanged).
+- New `mail_adapter.py`, opted in per device with `mail-check=PROTOCOL:PORT`
+  (smtp, submission, smtps, imap, imaps, pop3, pop3s; each once, at most 8).
+  Checks the protocol, not just the port: SMTP 220, IMAP `* OK`/`* PREAUTH`,
+  POP3 `+OK`; plain sessions query capabilities (EHLO / CAPABILITY / CAPA)
+  to record whether STARTTLS is offered; implicit-TLS ports verify the
+  certificate for the device host (an untrusted certificate is reported as
+  `tls_unverified`, a warning, after checking the protocol on a second
+  unverified connection). Statuses: ok, tls_unverified (up); rejected,
+  invalid_response, unreachable (down); unknown. No login, no credentials,
+  and no message is ever sent (no test-send feature exists); sessions end
+  with QUIT/LOGOUT. Bounded replies, 5 s timeout, central only.
+- Wired like the other adapters: scheduler jobs, worker process, strict
+  validation before save, Channel bundle `application.mail_service`
+  (availability, latency, STARTTLS offered, certificate valid), alerts and
+  recovery, manual "Run checks", Stop-check cadence, notification pauses,
+  availability reports, editor group, SQLite and PostgreSQL.
+- Capability register: ADP-18 planned -> partial (19/130/9/2).
+- Tests: `tests/test_adp18_mail_checks.py` (17, local fake servers incl.
+  TLS with untrusted and trusted test CAs, and a worker-process manual run);
+  mail added to the native PostgreSQL adapter contract test. Unit suite
+  6,088 passed (4 sandbox-only failures); PostgreSQL tier 100 passed (2 need
+  CI SSH/SNMP services). Release metadata regenerated.
+
 ## PATCH-20261225-03 — NOC-08 compare interface traffic across devices
 
 - New Monitor → Compare page (`/compare`, any signed-in role, read-only GET):

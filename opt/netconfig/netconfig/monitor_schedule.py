@@ -189,6 +189,10 @@ def jobs_for(dev, *, central=True):
         from .cloud_read_adapter import configured as cloud_configured
         for (_,target),expected in cloud_configured(dev).items():
             jobs.append({**common,"kind":"cloud_read","target":target,"expected":expected,"timeout":3.0})
+    if central and "system" in types:
+        from .mail_adapter import configured as mail_configured, TIMEOUT as MAIL_TIMEOUT
+        for (_,target),expected in mail_configured(dev).items():
+            jobs.append({**common,"kind":"mail","target":target,"expected":expected,"timeout":MAIL_TIMEOUT})
     for job in jobs:
         job["key"] = hashlib.sha256(json.dumps(job, sort_keys=True).encode()).hexdigest()
     return jobs
@@ -495,7 +499,7 @@ class MonitorSchedule:
             return
         for row in rows:
             if row.get("target") != job["target"] or row.get("kind") not in (
-                    {"ping"} if job["kind"] == "ping" else {job["kind"]} if job["kind"] in {"port","dns","ntp","sql_health","vcenter","hyperv","azure_health","cloud_read"} else {"http", "tls"}):
+                    {"ping"} if job["kind"] == "ping" else {job["kind"]} if job["kind"] in {"port","dns","ntp","sql_health","vcenter","hyperv","azure_health","cloud_read","mail"} else {"http", "tls"}):
                 raise ValueError("Network result does not match its assignment")
         if job["kind"] == "ping":
             if len(rows) != 1 or rows[0].get("status") not in {"up","down","unknown"}:
