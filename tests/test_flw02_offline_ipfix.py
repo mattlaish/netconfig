@@ -126,6 +126,7 @@ def test_existing_v5_parser_unchanged():
     record[38] = 6
     # Decoded fields unchanged; FLW-06 adds time/sampling provenance. A zero
     # exporter clock and zero sampling field mean receive time, unsampled.
+    # FLW-09 adds the v5 ToS byte as DSCP (always present in v5; 0 = best effort).
     flow = NetflowParser().parse(header+record,'192.0.2.10',now=100)
     assert flow == [dict(ts=100,exporter='192.0.2.10',src='192.0.2.1',dst='198.51.100.2',sport=12345,dport=443,proto='TCP',packets=3,bytes=400,
-                         raw_bytes=400,raw_packets=3,sampling=1,sampling_source='none',start=100,time_source='received')]
+                         dscp=0,raw_bytes=400,raw_packets=3,sampling=1,sampling_source='none',start=100,time_source='received')]

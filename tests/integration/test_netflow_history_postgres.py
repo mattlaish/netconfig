@@ -77,3 +77,36 @@ def test_real_postgres_history_keeps_flow_start_and_sampling_and_upgrades_old_ta
             assert rows["old"]["start"] == now - 30 and rows["old"]["sampling"] == 1  # old rows: point, unsampled
         finally:
             admin.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
+
+
+def test_real_postgres_history_keeps_exporter_classification():
+    """FLW-09: DSCP, AS and exporter application survive a PostgreSQL round trip; old rows stay readable."""
+    dsn = os.environ.get("NETCONFIG_TEST_FLOW_PG_DSN")
+    if not dsn:
+        pytest.skip("NETCONFIG_TEST_FLOW_PG_DSN required for isolated-schema PostgreSQL qualification")
+    psycopg = pytest.importorskip("psycopg")
+    from psycopg import sql
+    from psycopg.conninfo import make_conninfo
+    from netconfig.netflow_history import FlowHistory
+    schema = "flow_test_" + uuid.uuid4().hex
+    with psycopg.connect(dsn, connect_timeout=5, autocommit=True) as admin:
+        admin.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
+        try:
+            backend = PgFlowHistory(conninfo=make_conninfo(dsn, options=f"-c search_path={schema}"))
+            assert backend.check_flow_ready()["ok"]
+            worker = FlowHistory(lambda: backend)
+            now = time.time()
+            base = {"exporter": "192.0.2.1", "src": "10.0.0.2", "dst": "203.0.113.2", "sport": 50000,
+                    "dport": 443, "proto": "TCP", "packets": 3, "bytes": 400}
+            worker.submit([dict(base, ts=now - 10, dscp=46, src_as=64512, dst_as=15169, app="ms-teams",
+                                app_source="exporter"),
+                           dict(base, ts=now - 9),
+                           dict(base, ts=now - 8, app="guess", app_source="port")])
+            assert worker.flush_once(now) and worker.status()["pending"] == 0
+            rows = sorted(backend.read(now - 3600, now)[0], key=lambda r: r["ts"])
+            assert (rows[0]["dscp"], rows[0]["src_as"], rows[0]["dst_as"], rows[0]["app"], rows[0]["app_source"]) == \
+                (46, 64512, 15169, "ms-teams", "exporter")
+            assert not {"dscp", "src_as", "dst_as", "app"} & set(rows[1])
+            assert "app" not in rows[2]          # only exporter classification is stored
+        finally:
+            admin.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))

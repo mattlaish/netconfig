@@ -25,6 +25,31 @@ TABLE = "netconfig_flow_history"
 PROVENANCE = "ipfix_provenance"
 # FLW-06 additive columns; older tables without them stay readable.
 TIMING = ("start_ts", "sampling")
+# FLW-09 additive classification columns (exporter-reported; NULL when absent).
+CLASS = ("dscp", "src_as", "dst_as", "app")
+_CLASS_TYPES = (("dscp", "smallint"), ("src_as", "bigint"), ("dst_as", "bigint"), ("app", "text"))
+
+
+def _classification(flow):
+    """Validated exporter classification fields of one record ({} when none)."""
+    out = {}
+    dscp = flow.get("dscp")
+    if dscp is not None:
+        if type(dscp) is not int or not 0 <= dscp <= 63:
+            raise ValueError("invalid DSCP")
+        out["dscp"] = dscp
+    for key in ("src_as", "dst_as"):
+        value = flow.get(key)
+        if value is not None:
+            if type(value) is not int or not 0 < value < 1 << 32:
+                raise ValueError("invalid AS number")
+            out[key] = value
+    app = flow.get("app")
+    if app is not None and flow.get("app_source") == "exporter":
+        if not isinstance(app, str) or not 0 < len(app) <= 64 or not app.isprintable():
+            raise ValueError("invalid application name")
+        out["app"] = app
+    return out
 MAX_SAMPLING = 1 << 24
 
 
@@ -80,7 +105,7 @@ class PgFlowHistory(ifhistory.PgHistory):
                   "sport integer NOT NULL, dport integer NOT NULL, proto text NOT NULL, "
                   "packets numeric(20,0) NOT NULL, bytes numeric(20,0) NOT NULL)")
         present = [d[0] for d in c.execute(f"SELECT * FROM {TABLE} LIMIT 0").description]
-        for column, kind in (("start_ts", "double precision"), ("sampling", "integer")):
+        for column, kind in (("start_ts", "double precision"), ("sampling", "integer"), *_CLASS_TYPES):
             if column not in present:
                 c.execute(f"ALTER TABLE {TABLE} ADD COLUMN {column} {kind}")
         c.execute(f"CREATE INDEX IF NOT EXISTS idx_{TABLE}_ts ON {TABLE} (ts)")
@@ -107,10 +132,12 @@ class PgFlowHistory(ifhistory.PgHistory):
     def _insert(c, flows):
         legacy, ipfix = [], []
         timed = any(k in f for f in flows for k in TIMING)
-        if timed:
-            present = [d[0] for d in c.execute(f"SELECT * FROM {TABLE} LIMIT 0").description]
-            timed = all(k in present for k in TIMING)
-        names = (*COLUMNS, *TIMING) if timed else COLUMNS
+        classified = any(k in f for f in flows for k in CLASS)
+        present = ([d[0] for d in c.execute(f"SELECT * FROM {TABLE} LIMIT 0").description]
+                   if timed or classified else [])
+        timed = timed and all(k in present for k in TIMING)
+        names = ((*COLUMNS, *TIMING) if timed else COLUMNS) + tuple(
+            k for k in CLASS if classified and k in present)
         for f in flows:
             row = tuple(f.get(k) for k in names)
             provenance = _provenance(f)
@@ -215,7 +242,7 @@ class PgFlowHistory(ifhistory.PgHistory):
             # Old tables without D01's optional column remain readable. The
             # fixed table schema is inspected without DDL or external data.
             columns = [d[0] for d in c.execute(f"SELECT * FROM {TABLE} LIMIT 0").description]
-            selected = (*COLUMNS, *(k for k in TIMING if k in columns),
+            selected = (*COLUMNS, *(k for k in TIMING if k in columns), *(k for k in CLASS if k in columns),
                         *((PROVENANCE,) if PROVENANCE in columns else ()))
             rows = c.execute(f"SELECT {','.join(selected)} FROM {TABLE} WHERE {where} "
                              "ORDER BY ts DESC, record_id DESC LIMIT %s", args).fetchall()
@@ -226,6 +253,12 @@ class PgFlowHistory(ifhistory.PgHistory):
             f["start"] = f["ts"] if start is None else float(start)
             sampling = f.pop("sampling", None)
             f["sampling"] = 1 if sampling is None else int(sampling)
+            for key in CLASS:
+                value = f.pop(key, None)
+                if value is not None:
+                    f[key] = value if key == "app" else int(value)
+            if "app" in f:
+                f["app_source"] = "exporter"
             raw = f.pop(PROVENANCE, None)
             if raw is not None:
                 f[PROVENANCE] = json.loads(raw)
@@ -315,6 +348,7 @@ class FlowHistory:
                     if not math.isfinite(row["ts"]):
                         raise ValueError("invalid timestamp")
                     row["start_ts"], row["sampling"] = _timing(f, row["ts"])
+                    row.update(_classification(f))
                     for key in ("sport", "dport", "packets", "bytes"):
                         row[key] = int(row[key])
                         upper = 65535 if key in ("sport", "dport") else (1 << 64) - 1
@@ -456,6 +490,8 @@ class FlowHistory:
                        and (not exporter or f["exporter"] == exporter)]
         for f in pending:  # same shape as rows read back from PostgreSQL
             f["start"] = f.pop("start_ts", f["ts"])
+            if "app" in f:
+                f["app_source"] = "exporter"
         backend = None
         try:
             backend = self.provider()

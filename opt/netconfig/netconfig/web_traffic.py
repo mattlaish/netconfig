@@ -18,7 +18,8 @@ from .netflow import REVERSE_DNS, analyze_traffic
 from .web_ui import _fmt_bps
 
 VIEWS = (("sources", "Sources"), ("destinations", "Destinations"), ("services", "Services"),
-         ("connections", "Connections"), ("exporters", "Exporters"), ("daily", "Daily history"))
+         ("connections", "Connections"), ("classification", "QoS / AS / Apps"), ("exporters", "Exporters"),
+         ("daily", "Daily history"))
 WINDOWS = ((60, "Now"), (300, "5 min"), (3600, "1 hour"), (86400, "24 hours"), (604800, "7 days"))
 _BUCKET = {60: 10, 300: 60, 3600: 120, 86400: 1800, 604800: 3600}
 _BAR_W, _BAR_H = 140, 10
@@ -195,6 +196,23 @@ def _e(value):
     return html.escape(str(value if value is not None else ""), quote=True)
 
 
+def _flow_class(flow):
+    """Exporter-reported fields of one record: app, DSCP, AS, interfaces, direction."""
+    from .netflow import dscp_name
+    parts = []
+    if flow.get("app"):
+        parts.append(str(flow["app"]))
+    if flow.get("dscp") is not None:
+        parts.append(dscp_name(int(flow["dscp"])))
+    if flow.get("src_as") or flow.get("dst_as"):
+        parts.append(f'AS{flow.get("src_as") or "?"}→AS{flow.get("dst_as") or "?"}')
+    if flow.get("in_if") or flow.get("out_if"):
+        parts.append(f'if {flow.get("in_if") or "?"}→{flow.get("out_if") or "?"}')
+    if flow.get("direction"):
+        parts.append(str(flow["direction"]))
+    return " · ".join(parts) or "—"
+
+
 def fmt_bytes(n):
     """Decimal units, as FortiGate/FortiView report them (kB / MB / GB)."""
     n = float(n or 0)
@@ -367,6 +385,51 @@ def services_table(analysis, base, params, limit=None, drill=True):
             '<th>Average rate</th><th class="num">Local hosts</th><th class="num">Destinations</th></tr>'
             + ("".join(body) or '<tr><td colspan=6 class=muted>No services in this period.</td></tr>')
             + '</table></div>')
+
+
+def classification_tables(analysis, base, params):
+    """FLW-09: DSCP, AS and exporter-classified applications, with their source stated."""
+    c = analysis.get("classification") or {}
+    rep = c.get("reported") or {}
+    total = rep.get("records") or 0
+
+    def coverage(key, what):
+        n = rep.get(key) or 0
+        return (f'<p class="muted">{_fmt_count(n)} of {_fmt_count(total)} records carried {what}.'
+                + ('' if n else ' The exporter did not send this field; nothing is inferred.') + '</p>')
+
+    def table(rows, head, cells, empty):
+        mb = _max(rows, "bytes")
+        body = "".join(
+            '<tr>' + cells(r) + f'<td class="bar">{meter(r["bytes"], mb, fmt_bytes(r["bytes"]))}{_e(fmt_bytes(r["bytes"]))}</td>'
+            f'<td class="num">{_fmt_count(r["records"])}</td><td class="num">{_e(_fmt_bps(r["avg_bps"]))}</td></tr>'
+            for r in rows)
+        return ('<div class="table-wrap"><table class="nf-table"><tr>' + head
+                + '<th>Bytes</th><th class="num">Records</th><th class="num">Average rate</th></tr>'
+                + (body or f'<tr><td colspan=6 class=muted>{_e(empty)}</td></tr>') + '</table></div>')
+
+    apps = table(c.get("applications") or [], '<th>Application</th><th class="num">Local hosts</th>',
+                 lambda r: f'<td>{_link(base, params, "<b>" + _e(r["app"]) + "</b>", view="sources", q=r["app"])}</td>'
+                           f'<td class="num">{_fmt_count(r["source_count"])}</td>',
+                 "No exporter-classified applications in this period.")
+    qos = table(c.get("dscp") or [], '<th>DSCP class</th><th class="num">Value</th>',
+                lambda r: f'<td><b>{_e(r["name"])}</b></td><td class="num">{r["dscp"]}</td>',
+                "No DSCP values in this period.")
+    ases = table(c.get("as_pairs") or [], '<th>Source AS</th><th>Destination AS</th>',
+                 lambda r: f'<td>{_e("AS" + str(r["src_as"]) if r["src_as"] else "—")}</td>'
+                           f'<td>{_e("AS" + str(r["dst_as"]) if r["dst_as"] else "—")}</td>',
+                 "No AS numbers in this period.")
+    return ('<h3>Applications (classified by the exporter)</h3>'
+            '<p class="muted">Application IDs sent by the exporter (e.g. Cisco NBAR / AVC), named from its '
+            'application table when it exports one. This is the exporter\'s classification. The Services view '
+            'only guesses from port numbers and is not application detection.</p>'
+            + coverage("app", "an application ID") + apps
+            + '<h3>QoS (DSCP)</h3><p class="muted">The DSCP value in each flow\'s ToS field as marked when the '
+            'exporter saw it; it shows how traffic is marked, not how it was queued.</p>'
+            + coverage("dscp", "a ToS/DSCP value") + qos
+            + '<h3>Autonomous systems</h3><p class="muted">Source and destination AS numbers as reported by the '
+            'exporter (needs BGP or AS data on the exporter; 0 means unknown and is not shown).</p>'
+            + coverage("as", "an AS number") + ases)
 
 
 def connections_table(analysis, base, params):
@@ -690,6 +753,9 @@ def render_traffic_body(handler, q, *, lookup_destinations=False):
     elif view == "connections":
         table = legend() + connections_table(a, base, params)
         title = "Top connections"
+    elif view == "classification":
+        table = classification_tables(a, base, params)
+        title = "QoS, AS and applications"
     elif view == "raw":
         table = ""
         title = "Raw records"
@@ -706,6 +772,7 @@ def render_traffic_body(handler, q, *, lookup_destinations=False):
         f'<tr><td>{_e(time.strftime("%H:%M:%S", time.localtime(float(x.get("ts") or 0))))}</td>'
         f'<td>{_e(x.get("exporter"))}{raw_provenance(x)}</td><td>{_e(x.get("src"))}:{int(x.get("sport") or 0)}</td>'
         f'<td>{_e(x.get("dst"))}:{int(x.get("dport") or 0)}</td><td>{_e(x.get("proto"))}</td>'
+        f'<td>{_e(_flow_class(x))}</td>'
         f'<td class="num">{_e(fmt_bytes(x.get("bytes")))}</td></tr>' for x in raw_records[:raw_limit])
     if view == "raw":
         main = (f'<div class="panel"><h2>Raw records · up to {raw_limit} latest matches</h2>'
@@ -713,8 +780,8 @@ def render_traffic_body(handler, q, *, lookup_destinations=False):
                 '(upstream list capped at 200; total matching records may be larger). '
                 'Raw records appear only after an IP address or service filter is applied.</p>'
                 '<div class="table-wrap"><table class="nf-table"><tr><th>Time</th><th>Exporter</th><th>Source</th>'
-                '<th>Destination</th><th>Protocol</th><th class="num">Bytes</th></tr>'
-                + (raw or '<tr><td colspan=6 class=muted>No matching flow records in this period.</td></tr>')
+                '<th>Destination</th><th>Protocol</th><th>Reported by exporter</th><th class="num">Bytes</th></tr>'
+                + (raw or '<tr><td colspan=7 class=muted>No matching flow records in this period.</td></tr>')
                 + '</table></div></div>')
     else:
         if view == "exporters":

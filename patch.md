@@ -1,3 +1,34 @@
+## PATCH-20261226-03 — FLW-09 NetFlow QoS, AS, direction and exporter applications
+
+- Why: the Traffic page could only rank by addresses and port-guessed
+  services. QoS marking, AS paths and the router's own application
+  classification (Cisco NBAR/AVC) were already in the exports but dropped.
+- Parser (`netflow.py`):
+  - v5: ToS byte -> DSCP, source/destination AS, input/output ifIndex.
+  - v9: SRC_TOS (5) -> DSCP, SRC_AS/DST_AS (16/17), INPUT/OUTPUT_SNMP
+    (10/14), DIRECTION (61: ingress/egress), APPLICATION_ID (95).
+  - Application names from the exporter's options data (APPLICATION_ID 95
+    + APPLICATION_NAME 96), per exporter and source ID (at most 4096);
+    unnamed IDs show as "app engine:selector". All-zero IDs, AS 0 and
+    ifIndex 0 mean "not known" and are dropped, never shown as values.
+- `analyze_traffic` ranks DSCP classes (RFC names), AS pairs and
+  exporter-classified applications, and counts how many records carried
+  each field. Search also matches exporter application names.
+- Traffic page: new "QoS / AS / Apps" view with three rankings, each
+  stating its source and coverage ("N of M records carried an
+  application ID"; "nothing is inferred" when absent). It says plainly
+  that the Services view only guesses from ports and is not application
+  detection. Raw records gain a "Reported by exporter" column.
+- PostgreSQL flow history: additive nullable columns dscp, src_as, dst_as,
+  app (old tables upgraded in place, old rows read back without them);
+  only exporter classification is stored; invalid values are rejected
+  before queueing.
+- IPFIX records do not map these fields yet; FLW-09 stays partial.
+- Tests: `tests/test_flw09_classification.py` (5) and a native PostgreSQL
+  round-trip test; the v5 shape guard test now includes `dscp`.
+- Unit suite 6,218 passed (4 sandbox-only failures); PostgreSQL tier 108
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
 ## PATCH-20261226-02 — ADP-19 standard hardware health MIBs for any vendor
 
 - Why: vendor profiles may only read below the device's own enterprise OID,

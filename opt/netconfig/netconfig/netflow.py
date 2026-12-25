@@ -58,7 +58,40 @@ _V9_FIELDS = {
     48: "sampler",    # FLOW_SAMPLER_ID (per record)
     152: "start_ms",  # flowStartMilliseconds (absolute)
     153: "end_ms",    # flowEndMilliseconds (absolute)
+    # FLW-09 classification, all as reported by the exporter.
+    5: "tos",         # SRC_TOS (DSCP is the top six bits)
+    10: "in_if",      # INPUT_SNMP
+    14: "out_if",     # OUTPUT_SNMP
+    16: "src_as",     # SRC_AS
+    17: "dst_as",     # DST_AS
+    61: "direction",  # DIRECTION: 0 ingress, 1 egress
+    95: "app_id",     # APPLICATION_ID (classification engine + selector, e.g. NBAR)
 }
+MAX_APP_NAMES = 4096   # per exporter
+# Common DSCP names (RFC 2474/2597/3246/5865); others are shown as numbers.
+DSCP_NAMES = {0: "BE (CS0)", 8: "CS1", 10: "AF11", 12: "AF12", 14: "AF13", 16: "CS2", 18: "AF21",
+              20: "AF22", 22: "AF23", 24: "CS3", 26: "AF31", 28: "AF32", 30: "AF33", 32: "CS4",
+              34: "AF41", 36: "AF42", 38: "AF43", 40: "CS5", 44: "VOICE-ADMIT", 46: "EF",
+              48: "CS6", 56: "CS7"}
+
+
+def dscp_name(value):
+    return DSCP_NAMES.get(value, f"DSCP {value}")
+
+
+def _classify(rec):
+    """Derived classification fields; absent when the exporter did not send them."""
+    tos = rec.pop("tos", None)
+    if tos is not None:
+        rec["dscp"] = (int(tos) >> 2) & 0x3F
+    for key in ("src_as", "dst_as", "in_if", "out_if"):
+        if key in rec and not rec[key]:
+            del rec[key]            # 0 = not known to the exporter
+    if "direction" in rec:
+        rec["direction"] = {0: "ingress", 1: "egress"}.get(rec["direction"])
+        if rec["direction"] is None:
+            del rec["direction"]
+    return rec
 
 # Exporter flow times are trusted only inside this window around receipt:
 # no more than an hour old (active timeouts are shorter) or 5 minutes ahead.
@@ -175,6 +208,7 @@ class NetflowParser:
         # (exporter, source_id) -> interval; (exporter, source_id, sampler) -> interval
         self.sampling = {}
         self.template_seen = {}
+        self.app_names = {}      # exporter -> {(source_id, app_id hex): name}
         self._seq = {}
         self.health = {}
         self._health_lock = threading.Lock()
@@ -289,9 +323,12 @@ class NetflowParser:
             d_pkts, d_oct, first, last = struct.unpack(">IIII", r[16:32])
             sport, dport = struct.unpack(">HH", r[32:36])
             prot = r[38]
-            rec = {"ts": now, "exporter": exporter, "src": _ip(src), "dst": _ip(dst),
-                   "sport": sport, "dport": dport, "proto": proto_name(prot),
-                   "packets": d_pkts, "bytes": d_oct}
+            in_if, out_if = struct.unpack(">HH", r[12:16])
+            src_as, dst_as = struct.unpack(">HH", r[40:44])
+            rec = _classify({"ts": now, "exporter": exporter, "src": _ip(src), "dst": _ip(dst),
+                             "sport": sport, "dport": dport, "proto": proto_name(prot),
+                             "packets": d_pkts, "bytes": d_oct, "tos": r[39], "in_if": in_if,
+                             "out_if": out_if, "src_as": src_as, "dst_as": dst_as})
             sampling, source = self._reported_or_override(exporter, interval, "header")
             out.append(_finish(rec, now, sampling=sampling, source=source,
                                start=_uptime_time(clock, sys_uptime, first),
@@ -389,7 +426,17 @@ class NetflowParser:
             for ftype, flen in tmpl:
                 if ftype in (34, 48, 50) and 1 <= flen <= 8:
                     values[ftype] = _int(body[p:p + flen])
+                elif ftype == 95 and 1 <= flen <= 16:
+                    values[95] = body[p:p + flen].hex()
+                elif ftype == 96 and 1 <= flen <= 256:
+                    values[96] = body[p:p + flen].split(b"\0", 1)[0].decode("utf-8", "replace").strip()
                 p += flen
+            if values.get(95) and values.get(96):
+                # NBAR/AVC application table: application ID -> name.
+                names = self.app_names.setdefault(exporter, {})
+                if (source_id, values[95]) in names or len(names) < MAX_APP_NAMES:
+                    names[(source_id, values[95])] = "".join(
+                        c for c in values[96][:64] if c.isprintable())
             if 48 in values and _sampling(values.get(50)):
                 self.sampling[(exporter, source_id, values[48])] = values[50]
             elif _sampling(values.get(34)):
@@ -420,6 +467,9 @@ class NetflowParser:
                         rec[key] = addr
                 elif key == "proto":
                     rec[key] = proto_name(_int(raw))
+                elif key == "app_id":
+                    if 1 <= len(raw) <= 16 and any(raw):
+                        rec[key] = raw.hex()
                 else:
                     rec[key] = _int(raw)
             out.append(self._v9_finish(rec, exporter, now, header))
@@ -443,6 +493,13 @@ class NetflowParser:
             sampling, source = self.sampling.get((exporter, source_id)), "options"
         for key in ("first", "last", "sampler", "start_ms", "end_ms"):
             rec.pop(key, None)
+        app_id = rec.pop("app_id", None)
+        if app_id:
+            name = self.app_names.get(exporter, {}).get((source_id, app_id))
+            engine, selector = int(app_id[:2], 16), app_id[2:]
+            rec["app"] = name or f"app {engine}:{int(selector, 16) if selector else 0}"
+            rec["app_source"] = "exporter"
+        _classify(rec)
         rec.pop("sampling", None)
         sampling, source = self._reported_or_override(exporter, sampling, source)
         return _finish(rec, now, sampling=sampling, source=source, start=start, end=end)
@@ -742,7 +799,8 @@ def flow_matches_query(flow, query):
     src, dst = str(flow.get("src") or ""), str(flow.get("dst") or "")
     name, _port, _side = service_for(
         flow.get("proto"), flow.get("sport"), flow.get("dport"))
-    return needle in src.lower() or needle in dst.lower() or needle in name.lower()
+    return (needle in src.lower() or needle in dst.lower() or needle in name.lower()
+            or needle in str(flow.get("app") or "").lower())
 
 
 def analyze_traffic(flows, *, window_seconds=3600, now=None, bucket_seconds=300,
@@ -783,6 +841,11 @@ def analyze_traffic(flows, *, window_seconds=3600, now=None, bucket_seconds=300,
                                     "labels": defaultdict(int)})
     convs = defaultdict(lambda: {"sent": 0, "received": 0, "sessions": set()})
     trend = defaultdict(float)
+    # FLW-09: only what the exporter reported; records without a field are counted, not guessed.
+    dscp = defaultdict(lambda: {"bytes": 0, "packets": 0, "records": 0})
+    as_pairs = defaultdict(lambda: {"bytes": 0, "packets": 0, "records": 0})
+    apps = defaultdict(lambda: {"bytes": 0, "packets": 0, "records": 0, "sources": set()})
+    reported = {"dscp": 0, "as": 0, "app": 0}
     sampled = set()
     first_ts = None
     total_b = total_p = records = 0
@@ -849,6 +912,19 @@ def analyze_traffic(flows, *, window_seconds=3600, now=None, bucket_seconds=300,
         cv = convs[(local, remote, name)]
         cv["sent" if outbound else "received"] += b
         cv["sessions"].add(sess)
+        if f.get("dscp") is not None:
+            reported["dscp"] += 1
+            row = dscp[int(f["dscp"])]
+            row["bytes"] += b; row["packets"] += p; row["records"] += 1
+        if f.get("src_as") or f.get("dst_as"):
+            reported["as"] += 1
+            row = as_pairs[(int(f.get("src_as") or 0), int(f.get("dst_as") or 0))]
+            row["bytes"] += b; row["packets"] += p; row["records"] += 1
+        if f.get("app") and f.get("app_source") == "exporter":
+            reported["app"] += 1
+            row = apps[str(f["app"])]
+            row["bytes"] += b; row["packets"] += p; row["records"] += 1
+            row["sources"].add(local)
 
     # Coverage is measured on the interval grid (first spanned interval through
     # the current one), so the average is the mean interval rate and can never
@@ -894,6 +970,22 @@ def analyze_traffic(flows, *, window_seconds=3600, now=None, bucket_seconds=300,
     conv_rows.sort(key=lambda r: (r["bytes"], r["sessions"]), reverse=True)
     trend_rows = [{"ts": t, "bytes": int(round(trend[t])), "bps": trend[t] * 8.0 / bucket_seconds}
                   for t in sorted(trend)]
+    def ranked(table, make):
+        rows = [make(k, v) for k, v in table.items()]
+        rows.sort(key=lambda r: (r["bytes"], r["records"]), reverse=True)
+        return rows[:limit]
+    classification = {
+        "reported": dict(reported, records=records),
+        "dscp": ranked(dscp, lambda k, v: {"dscp": k, "name": dscp_name(k), "bytes": v["bytes"],
+                                           "packets": v["packets"], "records": v["records"],
+                                           "avg_bps": rate(v["bytes"])}),
+        "as_pairs": ranked(as_pairs, lambda k, v: {"src_as": k[0], "dst_as": k[1], "bytes": v["bytes"],
+                                                   "packets": v["packets"], "records": v["records"],
+                                                   "avg_bps": rate(v["bytes"])}),
+        "applications": ranked(apps, lambda k, v: {"app": k, "bytes": v["bytes"], "packets": v["packets"],
+                                                   "records": v["records"], "source_count": len(v["sources"]),
+                                                   "avg_bps": rate(v["bytes"])}),
+    }
     return {
         "window_seconds": window_seconds, "bucket_seconds": bucket_seconds,
         "coverage_seconds": coverage, "first_bucket_ts": first_bucket, "query": needle,
@@ -906,6 +998,7 @@ def analyze_traffic(flows, *, window_seconds=3600, now=None, bucket_seconds=300,
                    "sampling": sorted(sampled)},
         "sources": host_rows(sources), "destinations": host_rows(dests),
         "services": svc_rows[:limit], "conversations": conv_rows[:limit], "trend": trend_rows,
+        "classification": classification,
     }
 
 
