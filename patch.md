@@ -1,3 +1,32 @@
+## PATCH-20261225-07 — ADP-24 controlled custom program sensors
+
+- New `script_adapter.py`, referenced per device with `script-check=NAME`
+  (at most 4). Registration is a file-system act by the OS administrator:
+  a program counts only when it is a regular file (not a symlink) directly
+  in the sensor directory (`/etc/netconfig/sensors.d`, overridable with
+  `NETCONFIG_SENSOR_DIR`), and both are root-owned and not group/other
+  writable. The web console can only reference a registered name; strict
+  device validation reports an unregistered or unsafe program.
+- Each run: no shell, minimal environment (PATH=/usr/bin:/bin, LANG=C),
+  device address as the only argument, cwd "/", stdin closed, own process
+  group; 10 s wall time (whole group killed), RLIMIT CPU 10 s, address space
+  256 MiB, 64 files, no file writes, no core; output capped at 64 KiB. Output
+  must be one JSON object {status: ok|warning|critical, value, message};
+  anything else is `invalid_output` (never healthy). No credentials passed.
+  Central only (never a Site assignment).
+- Wired like the other adapters (scheduler, worker process, validation,
+  Channel bundle `application.custom_program` with verdict, reported status
+  incl. WARNING, and value; alerts/recovery, manual runs, pauses, reports,
+  editor, SQLite and PostgreSQL).
+- RPM: creates root-owned `/etc/netconfig/sensors.d` (0755).
+- Capability register: ADP-24 planned -> partial (19/133/6/2).
+- Tests: `tests/test_adp24_script_sensors.py` (16, real shell programs:
+  verdicts, invalid outputs, time/output/write limits, minimal environment,
+  every registration rule, worker-process manual run and alerts); script
+  added to the native PostgreSQL adapter contract test. Unit suite 6,121
+  passed (4 sandbox-only failures); PostgreSQL tier 103 passed (2 need CI
+  SSH/SNMP services). Release metadata regenerated.
+
 ## PATCH-20261225-06 — ADP-17 directory checks: LDAP / LDAPS (RADIUS and DHCP still open)
 
 - New `ldap_adapter.py`, opted in per device with `ldap-check=ldap:PORT` or

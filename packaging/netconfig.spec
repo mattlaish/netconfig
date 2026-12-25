@@ -62,6 +62,8 @@ install -D -m 0644 etc/profile.d/netconfig.sh "%{buildroot}%{_sysconfdir}/profil
 install -d "%{buildroot}%{_datadir}/netconfig/snmp-profiles"
 install -m 0644 usr/share/netconfig/snmp-profiles/*.json "%{buildroot}%{_datadir}/netconfig/snmp-profiles/"
 install -d -m 0700 "%{buildroot}%{_localstatedir}/lib/netconfig"
+# ADP-24: custom program sensors are registered here by the OS administrator (root-owned, not group/other writable).
+install -d -m 0755 "%{buildroot}%{_sysconfdir}/netconfig/sensors.d"
 
 %pre
 getent group netconfig >/dev/null || groupadd -r netconfig
@@ -101,6 +103,8 @@ exit 0
 %dir %{_datadir}/netconfig/snmp-profiles
 %{_datadir}/netconfig/snmp-profiles/*.json
 %dir %attr(0700,netconfig,netconfig) %{_localstatedir}/lib/netconfig
+%dir %attr(0755,root,root) %{_sysconfdir}/netconfig
+%dir %attr(0755,root,root) %{_sysconfdir}/netconfig/sensors.d
 
 %changelog
 * Wed Dec 02 2026 OpenAI <noreply@openai.com> - 2.0.0-67.16

@@ -8,10 +8,10 @@ from . import appmon, portmon
 
 def advanced_checks(dev, *, strict=False):
     """Parse existing explicit central adapter markers using their own validators."""
-    from . import (dns_adapter, ntp_adapter, sql_health_adapter, vcenter_adapter, mail_adapter, ldap_adapter,
+    from . import (dns_adapter, ntp_adapter, sql_health_adapter, vcenter_adapter, mail_adapter, ldap_adapter, script_adapter,
                    hyperv_adapter, azure_health_adapter, cloud_read_adapter)
     result = {}
-    for adapter in (dns_adapter, ntp_adapter, sql_health_adapter, vcenter_adapter, mail_adapter, ldap_adapter,
+    for adapter in (dns_adapter, ntp_adapter, sql_health_adapter, vcenter_adapter, mail_adapter, ldap_adapter, script_adapter,
                     hyperv_adapter, azure_health_adapter, cloud_read_adapter):
         result.update(adapter.configured(dev, strict=strict))
     return result
@@ -205,7 +205,7 @@ def sync_inventory_config(conn, before, after):
 
 # Configuration lineage only. Historical observations lack this UUID and must
 # never be attributed by matching a name, target string or timestamp.
-_IDENTITY_KINDS = frozenset(('port', 'http', 'dns', 'ntp', 'sql_health', 'mail', 'ldap',
+_IDENTITY_KINDS = frozenset(('port', 'http', 'dns', 'ntp', 'sql_health', 'mail', 'ldap', 'script',
                              'vcenter', 'hyperv', 'azure_health', 'cloud_read'))
 
 
@@ -318,6 +318,7 @@ EDITOR_GROUPS = (
     ('cloud', 'Cloud read', ('cloud-read=',)),
     ('mail', 'Mail services', ('mail-check=',)),
     ('ldap', 'Directory (LDAP)', ('ldap-check=',)),
+    ('script', 'Custom program sensors', ('script-check=',)),
 )
 EDITOR_FIELDS = ('monitor_editor', 'monitor_editor_token', 'monitor_replace',
                  'monitor_edit_http', 'monitor_edit_http_row', 'monitor_edit_http_status', 'monitor_edit_ntp_limit') + tuple('monitor_edit_'+kind for kind, _, _ in EDITOR_GROUPS)

@@ -21,13 +21,13 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 | 狀態 | 項目數 | 定義 |
 | --- | ---: | --- |
 | 已有來源功能 | 19 | 已有來源功能，不等於全廠牌或實機資格驗證完成 |
-| 部分實作 | 132 | 已有部分能力或基礎，本列完整驗收尚未達成 |
-| 待實作 | 7 | 待實作，不是已提供功能 |
+| 部分實作 | 133 | 已有部分能力或基礎，本列完整驗收尚未達成 |
+| 待實作 | 6 | 待實作，不是已提供功能 |
 | 待核對 | 2 | 須重新核對來源，未認定完成 |
 
 ## 分段交付
 
-2026-12-22 狀態同步：D-series（PARITY-01～06、10）已有來源程式與測試的 35 項由「待實作」改為「部分實作」，各附程式與測試證據；沒有任何項目升為「已有來源功能」，完整驗收仍未達成。仍待實作 7 項：SITE-05/08/14、ADP-22/24、NET-09、CFG-08（2026-12-25 ADP-17 先完成 LDAP／LDAPS，RADIUS 與 DHCP 仍待實作；2026-12-23 CFG-02 設定檔全文搜尋、2026-12-24 FLW-06 採樣比例與 exporter 時間、2026-12-25 NET-10 BGP／OSPF 鄰居、NOC-08 多時間序列對照、ADP-18 郵件服務檢查與 NET-07 主動逐跳探測改為部分實作）。原生 PostgreSQL／HA、實機與 AlmaLinux 均未執行；67.16 RPM 未重建。 現有資料庫增長、介面噪音、路由過期和 UI 缺陷也在清單中，不能用新增功能取代修正。
+2026-12-22 狀態同步：D-series（PARITY-01～06、10）已有來源程式與測試的 35 項由「待實作」改為「部分實作」，各附程式與測試證據；沒有任何項目升為「已有來源功能」，完整驗收仍未達成。仍待實作 6 項：SITE-05/08/14、ADP-22、NET-09、CFG-08（2026-12-25 ADP-24 受控自訂程式 Sensor 改為部分實作；2026-12-25 ADP-17 先完成 LDAP／LDAPS，RADIUS 與 DHCP 仍待實作；2026-12-23 CFG-02 設定檔全文搜尋、2026-12-24 FLW-06 採樣比例與 exporter 時間、2026-12-25 NET-10 BGP／OSPF 鄰居、NOC-08 多時間序列對照、ADP-18 郵件服務檢查與 NET-07 主動逐跳探測改為部分實作）。原生 PostgreSQL／HA、實機與 AlmaLinux 均未執行；67.16 RPM 未重建。 現有資料庫增長、介面噪音、路由過期和 UI 缺陷也在清單中，不能用新增功能取代修正。
 
 | 分段 | 可操作結果 | 範圍 | 進度 |
 | --- | --- | --- | --- |
@@ -253,9 +253,9 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 | ADP-21 | AWS／Azure／Microsoft 365 | 部分實作 | 最小權限 API、請求預算、受控範本及 vault 憑證。 |
 | ADP-22 | Container／Kubernetes | 待實作 | 節點、容器、工作負載及資源，限制高基數標籤。 |
 | ADP-23 | 自訂 SNMP／REST／JSON Sensor | 部分實作 | 統一 Channel 對應、縮放、門檻和預覽。 |
-| ADP-24 | 受控自訂程式 Sensor | 待實作 | 只允許管理員登記程式，限輸出、時間、資源與權限。 |
+| ADP-24 | 受控自訂程式 Sensor | 部分實作 | 只允許管理員登記程式，限輸出、時間、資源與權限。 |
 
-已核對的來源入口：[adapter_kinds.py](opt/netconfig/netconfig/adapter_kinds.py)、[appmon.py](opt/netconfig/netconfig/appmon.py)、[azure_health_adapter.py](opt/netconfig/netconfig/azure_health_adapter.py)、[cloud_read_adapter.py](opt/netconfig/netconfig/cloud_read_adapter.py)、[dns_adapter.py](opt/netconfig/netconfig/dns_adapter.py)、[hyperv_adapter.py](opt/netconfig/netconfig/hyperv_adapter.py)、[icmp.py](opt/netconfig/netconfig/icmp.py)、[ldap_adapter.py](opt/netconfig/netconfig/ldap_adapter.py)、[mail_adapter.py](opt/netconfig/netconfig/mail_adapter.py)、[ntp_adapter.py](opt/netconfig/netconfig/ntp_adapter.py)、[ping_monitor.py](opt/netconfig/netconfig/ping_monitor.py)、[portmon.py](opt/netconfig/netconfig/portmon.py)、[sensor_channels.py](opt/netconfig/netconfig/sensor_channels.py)、[snmp.py](opt/netconfig/netconfig/snmp.py)、[sql_health_adapter.py](opt/netconfig/netconfig/sql_health_adapter.py)、[structured_protocols.py](opt/netconfig/netconfig/structured_protocols.py)、[vcenter_adapter.py](opt/netconfig/netconfig/vcenter_adapter.py)、[vendor_profiles.py](opt/netconfig/netconfig/vendor_profiles.py)、[web_channels.py](opt/netconfig/netconfig/web_channels.py)、[test_adp17_ldap_checks.py](tests/test_adp17_ldap_checks.py)、[test_adp18_mail_checks.py](tests/test_adp18_mail_checks.py)、[test_adp21_cloud_read.py](tests/test_adp21_cloud_read.py)、[test_parity04_azure_health.py](tests/test_parity04_azure_health.py)、[test_parity04_dns_system_resolver.py](tests/test_parity04_dns_system_resolver.py)、[test_parity04_hyperv_snapshot.py](tests/test_parity04_hyperv_snapshot.py)、[test_parity04_ntp_adapter.py](tests/test_parity04_ntp_adapter.py)、[test_parity04_sql_profiles.py](tests/test_parity04_sql_profiles.py)、[test_parity04_vcenter_adapter.py](tests/test_parity04_vcenter_adapter.py)、[test_sensor_channels_ping.py](tests/test_sensor_channels_ping.py)。
+已核對的來源入口：[adapter_kinds.py](opt/netconfig/netconfig/adapter_kinds.py)、[appmon.py](opt/netconfig/netconfig/appmon.py)、[azure_health_adapter.py](opt/netconfig/netconfig/azure_health_adapter.py)、[cloud_read_adapter.py](opt/netconfig/netconfig/cloud_read_adapter.py)、[dns_adapter.py](opt/netconfig/netconfig/dns_adapter.py)、[hyperv_adapter.py](opt/netconfig/netconfig/hyperv_adapter.py)、[icmp.py](opt/netconfig/netconfig/icmp.py)、[ldap_adapter.py](opt/netconfig/netconfig/ldap_adapter.py)、[mail_adapter.py](opt/netconfig/netconfig/mail_adapter.py)、[ntp_adapter.py](opt/netconfig/netconfig/ntp_adapter.py)、[ping_monitor.py](opt/netconfig/netconfig/ping_monitor.py)、[portmon.py](opt/netconfig/netconfig/portmon.py)、[script_adapter.py](opt/netconfig/netconfig/script_adapter.py)、[sensor_channels.py](opt/netconfig/netconfig/sensor_channels.py)、[snmp.py](opt/netconfig/netconfig/snmp.py)、[sql_health_adapter.py](opt/netconfig/netconfig/sql_health_adapter.py)、[structured_protocols.py](opt/netconfig/netconfig/structured_protocols.py)、[vcenter_adapter.py](opt/netconfig/netconfig/vcenter_adapter.py)、[vendor_profiles.py](opt/netconfig/netconfig/vendor_profiles.py)、[web_channels.py](opt/netconfig/netconfig/web_channels.py)、[test_adp17_ldap_checks.py](tests/test_adp17_ldap_checks.py)、[test_adp18_mail_checks.py](tests/test_adp18_mail_checks.py)、[test_adp21_cloud_read.py](tests/test_adp21_cloud_read.py)、[test_adp24_script_sensors.py](tests/test_adp24_script_sensors.py)、[test_parity04_azure_health.py](tests/test_parity04_azure_health.py)、[test_parity04_dns_system_resolver.py](tests/test_parity04_dns_system_resolver.py)、[test_parity04_hyperv_snapshot.py](tests/test_parity04_hyperv_snapshot.py)、[test_parity04_ntp_adapter.py](tests/test_parity04_ntp_adapter.py)、[test_parity04_sql_profiles.py](tests/test_parity04_sql_profiles.py)、[test_parity04_vcenter_adapter.py](tests/test_parity04_vcenter_adapter.py)、[test_sensor_channels_ping.py](tests/test_sensor_channels_ping.py)。
 
 ### NET · 網路拓撲、路徑與品質
 

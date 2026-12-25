@@ -197,6 +197,10 @@ def jobs_for(dev, *, central=True):
         from .ldap_adapter import configured as ldap_configured, TIMEOUT as LDAP_TIMEOUT
         for (_,target),expected in ldap_configured(dev).items():
             jobs.append({**common,"kind":"ldap","target":target,"expected":expected,"timeout":LDAP_TIMEOUT})
+    if central and "system" in types:
+        from .script_adapter import configured as script_configured, TIMEOUT as SCRIPT_TIMEOUT
+        for (_,target),expected in script_configured(dev).items():
+            jobs.append({**common,"kind":"script","target":target,"expected":expected,"timeout":SCRIPT_TIMEOUT})
     for job in jobs:
         job["key"] = hashlib.sha256(json.dumps(job, sort_keys=True).encode()).hexdigest()
     return jobs
@@ -503,7 +507,7 @@ class MonitorSchedule:
             return
         for row in rows:
             if row.get("target") != job["target"] or row.get("kind") not in (
-                    {"ping"} if job["kind"] == "ping" else {job["kind"]} if job["kind"] in {"port","dns","ntp","sql_health","vcenter","hyperv","azure_health","cloud_read","mail","ldap"} else {"http", "tls"}):
+                    {"ping"} if job["kind"] == "ping" else {job["kind"]} if job["kind"] in {"port","dns","ntp","sql_health","vcenter","hyperv","azure_health","cloud_read","mail","ldap","script"} else {"http", "tls"}):
                 raise ValueError("Network result does not match its assignment")
         if job["kind"] == "ping":
             if len(rows) != 1 or rows[0].get("status") not in {"up","down","unknown"}:

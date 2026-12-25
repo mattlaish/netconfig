@@ -146,6 +146,9 @@ def _prepare(dev, results, source, now, *, local=True):
         if kind == "ldap":
             from .ldap_adapter import validate
             validate(result,targets[(kind,target)])
+        if kind == "script":
+            from .script_adapter import validate
+            validate(result,targets[(kind,target)])
         if kind == "dns":
             if status not in {"match", "mismatch", "not_found", "unknown"}:
                 raise ValueError("Unsupported DNS result status.")
