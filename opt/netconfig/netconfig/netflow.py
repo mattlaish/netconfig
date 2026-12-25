@@ -16,6 +16,19 @@ import threading
 import time
 from collections import deque, defaultdict
 
+# Receiver accounting (FLW-07). Separates traffic that never arrived
+# (sequence gaps), arrived but was discarded by the OS socket buffer, and
+# arrived but could not be decoded (no current template, malformed).
+SEQ_MAX_GAP = 1 << 20          # larger jumps are a counter reset, not loss
+SEQ_REORDER_WINDOW = 1000      # this far behind = a late packet, not a reset
+TEMPLATE_MAX_AGE = 2 * 3600    # v9 templates not refreshed for 2 h are dropped
+MAX_TRACKED_EXPORTERS = 4096
+_UPTIME_WRAP = 1 << 32         # sysUpTime is milliseconds modulo 2^32
+HEALTH_KEYS = ("packets", "flows", "missing_flows", "missing_packets", "late_packets",
+               "sequence_resets", "exporter_restarts", "no_template_flowsets",
+               "no_template_bytes", "templates_expired", "malformed", "unsupported_version")
+SO_RXQ_OVFL = getattr(socket, "SO_RXQ_OVFL", 40)
+
 _PROTO = {1: "ICMP", 2: "IGMP", 6: "TCP", 17: "UDP", 47: "GRE", 50: "ESP",
           51: "AH", 58: "ICMPv6", 89: "OSPF", 132: "SCTP"}
 
@@ -161,6 +174,70 @@ class NetflowParser:
         self.option_templates = {}
         # (exporter, source_id) -> interval; (exporter, source_id, sampler) -> interval
         self.sampling = {}
+        self.template_seen = {}
+        self._seq = {}
+        self.health = {}
+        self._health_lock = threading.Lock()
+        self._now = None
+
+    # ---- receiver accounting -------------------------------------------
+    def count(self, exporter, key, n=1):
+        with self._health_lock:
+            h = self.health.get(exporter)
+            if h is None:
+                if len(self.health) >= MAX_TRACKED_EXPORTERS:
+                    return
+                h = self.health[exporter] = dict.fromkeys(HEALTH_KEYS, 0)
+            h[key] = max(0, h[key] + n)
+
+    def health_snapshot(self):
+        with self._health_lock:
+            out = {e: dict(h) for e, h in self.health.items()}
+        for (exporter, _source, _tid) in list(self.templates):
+            if exporter in out:
+                out[exporter]["templates"] = out[exporter].get("templates", 0) + 1
+        return out
+
+    def _sequence(self, exporter, key, seq, uptime, advance, unit):
+        """Track one export sequence. Returns True when the exporter restarted.
+
+        v5 counts flows (``advance`` = records in the packet); v9 counts export
+        packets (``advance`` = 1, RFC 3954). A backwards sysUpTime that is not
+        the 49.7-day wrap is a restart: no loss is claimed across it.
+        """
+        prev = self._seq.get(key)
+        nxt = (seq + advance) % (1 << 32)
+        if prev is None:
+            if len(self._seq) < MAX_TRACKED_EXPORTERS * 4:
+                self._seq[key] = (nxt, uptime)
+            return False
+        expected, last_uptime = prev
+        wrapped = last_uptime > _UPTIME_WRAP - 3600_000 and uptime < 3600_000
+        if uptime + 1000 < last_uptime and not wrapped:
+            self.count(exporter, "exporter_restarts")
+            self._seq[key] = (nxt, uptime)
+            return True
+        diff = (seq - expected) % (1 << 32)
+        if diff == 0:
+            self._seq[key] = (nxt, uptime)
+        elif diff <= SEQ_MAX_GAP:
+            self.count(exporter, unit, diff)
+            self._seq[key] = (nxt, uptime)
+        elif diff >= (1 << 32) - SEQ_REORDER_WINDOW * max(1, advance):
+            # Arrived after a later packet; it was counted missing then.
+            self.count(exporter, "late_packets")
+            self.count(exporter, unit, -advance)
+        else:
+            self.count(exporter, "sequence_resets")
+            self._seq[key] = (nxt, uptime)
+        return False
+
+    def _forget_source(self, exporter, source_id):
+        for table in (self.templates, self.option_templates, self.template_seen):
+            for key in [k for k in table if k[0] == exporter and k[1] == source_id]:
+                del table[key]
+        for key in [k for k in self.sampling if k[0] == exporter and k[1] == source_id]:
+            del self.sampling[key]
 
     def _reported_or_override(self, exporter, sampling, source):
         """Exporter-reported sampling wins; else the administrator's rate."""
@@ -171,21 +248,34 @@ class NetflowParser:
 
     def parse(self, data, exporter, now=None):
         now = now or time.time()
+        self.count(exporter, "packets")
         if len(data) < 2:
+            self.count(exporter, "malformed")
             return []
         version = struct.unpack(">H", data[:2])[0]
         if version == 5:
-            return self._v5(data, exporter, now)
-        if version == 9:
-            return self._v9(data, exporter, now)
-        return []  # IPFIX/other: ignored for now
+            out = self._v5(data, exporter, now)
+        elif version == 9:
+            out = self._v9(data, exporter, now)
+        else:
+            self.count(exporter, "unsupported_version")
+            return []
+        if out:
+            self.count(exporter, "flows", len(out))
+        return out
 
     # ---- NetFlow v5: fixed 24-byte header + 48-byte records ----
     def _v5(self, data, exporter, now):
         if len(data) < 24:
+            self.count(exporter, "malformed")
             return []
         count = struct.unpack(">H", data[2:4])[0]
         sys_uptime, unix_secs, unix_nsecs = struct.unpack(">III", data[4:16])
+        flow_sequence = struct.unpack(">I", data[16:20])[0]
+        if 24 + 48 * count > len(data):
+            self.count(exporter, "malformed")
+        self._sequence(exporter, (exporter, 5, data[20:22]), flow_sequence, sys_uptime,
+                       count, "missing_flows")
         clock = unix_secs + unix_nsecs / 1e9
         # Header sampling: top 2 bits mode, low 14 bits interval (0 = none).
         interval = struct.unpack(">H", data[22:24])[0] & 0x3FFF
@@ -212,17 +302,23 @@ class NetflowParser:
     # ---- NetFlow v9: template-based ----
     def _v9(self, data, exporter, now):
         if len(data) < 20:
+            self.count(exporter, "malformed")
             return []
         count = struct.unpack(">H", data[2:4])[0]
-        sys_uptime, unix_secs = struct.unpack(">II", data[4:12])
+        sys_uptime, unix_secs, sequence = struct.unpack(">III", data[4:16])
         source_id = struct.unpack(">I", data[16:20])[0]
         header = (sys_uptime, unix_secs, source_id)
+        self._now = now
+        if self._sequence(exporter, (exporter, 9, source_id), sequence, sys_uptime, 1, "missing_packets"):
+            # Template IDs are not stable across an exporter restart.
+            self._forget_source(exporter, source_id)
         out = []
         off = 20
         seen = 0
         while off + 4 <= len(data) and seen < count:
             fsid, length = struct.unpack(">HH", data[off:off + 4])
             if length < 4 or off + length > len(data):
+                self.count(exporter, "malformed")
                 break
             body = data[off + 4:off + length]
             if fsid == 0:               # template flowset
@@ -231,12 +327,21 @@ class NetflowParser:
                 self._v9_option_templates(body, exporter, source_id)
             elif fsid >= 256:           # data flowset
                 key = (exporter, source_id, fsid)
+                if (key in self.template_seen and now - self.template_seen[key] > TEMPLATE_MAX_AGE):
+                    self.templates.pop(key, None)
+                    self.option_templates.pop(key, None)
+                    del self.template_seen[key]
+                    self.count(exporter, "templates_expired")
                 tmpl = self.templates.get(key)
                 if tmpl:
-                    out.extend(self._v9_records(body, tmpl, exporter, now, header))
-                    seen += len(out)
+                    records = self._v9_records(body, tmpl, exporter, now, header)
+                    out.extend(records)
+                    seen += len(records)
                 elif key in self.option_templates:
                     self._v9_options(body, self.option_templates[key], exporter, source_id)
+                else:
+                    self.count(exporter, "no_template_flowsets")
+                    self.count(exporter, "no_template_bytes", len(body))
             off += length
         return out
 
@@ -254,6 +359,7 @@ class NetflowParser:
                 o += 4
             if fields:
                 self.templates[(exporter, source_id, tid)] = fields
+                self.template_seen[(exporter, source_id, tid)] = self._now or time.time()
 
     def _v9_option_templates(self, body, exporter, source_id):
         o = 0
@@ -267,6 +373,7 @@ class NetflowParser:
             scopes = scope_len // 4
             self.option_templates[(exporter, source_id, tid)] = [
                 (None if i < scopes else ftype, flen) for i, (ftype, flen) in enumerate(fields)]
+            self.template_seen[(exporter, source_id, tid)] = self._now or time.time()
             o += scope_len + option_len
             if len(body) - o < 6:        # padding
                 return
@@ -422,6 +529,9 @@ class Collector:
         self.last_error = None
         self.total_packets = 0
         self.total_flows = 0
+        # Cumulative datagrams the kernel discarded because the socket buffer
+        # was full (Linux SO_RXQ_OVFL); None where the OS cannot report it.
+        self.socket_drops = None
 
     def start(self):
         if self._running:
@@ -435,6 +545,11 @@ class Collector:
             s.close()
             raise
         s.settimeout(0.5)
+        try:
+            s.setsockopt(socket.SOL_SOCKET, SO_RXQ_OVFL, 1)
+            self.socket_drops = 0
+        except (OSError, AttributeError):
+            self.socket_drops = None
         self._sock = s
         self._running = True
         self.started_at = time.time()
@@ -444,14 +559,24 @@ class Collector:
             self.history.start()
 
     def _loop(self):
+        counted = self.socket_drops is not None
         while self._running:
             try:
-                data, addr = self._sock.recvfrom(65535)
+                if counted:
+                    data, ancillary, _flags, addr = self._sock.recvmsg(65535, socket.CMSG_SPACE(4))
+                    self._note_drops(ancillary)
+                else:
+                    data, addr = self._sock.recvfrom(65535)
             except socket.timeout:
                 continue
             except OSError:
                 break
             self.accept_datagram(data, addr)
+
+    def _note_drops(self, ancillary):
+        for level, kind, value in ancillary:
+            if level == socket.SOL_SOCKET and kind == SO_RXQ_OVFL and len(value) >= 4:
+                self.socket_drops = struct.unpack("=I", value[:4])[0]
 
     def accept_datagram(self, data, addr, *, now=None, monotonic=None):
         """The existing UDP receive path, also callable with isolated fixtures.
@@ -464,6 +589,7 @@ class Collector:
         try:
             flows = self._parser.parse(data, exporter, now=now)
         except Exception:
+            self._parser.count(exporter, "malformed")
             return False
         self._publish(exporter, flows)
         return True
@@ -505,11 +631,22 @@ class Collector:
         with self._lock:
             return dict(self._counts)
 
+    def receiver_health(self):
+        """Per-exporter loss accounting for NetFlow v5/v9 since this collector started."""
+        exporters = self._parser.health_snapshot()
+        totals = dict.fromkeys(HEALTH_KEYS, 0)
+        for h in exporters.values():
+            for key in HEALTH_KEYS:
+                totals[key] += h.get(key, 0)
+        return {"socket_drops": self.socket_drops, "totals": totals, "exporters": exporters,
+                "template_max_age": TEMPLATE_MAX_AGE}
+
     def status(self):
         result = {"running": self._running, "port": self.port, "bind": self.bind,
                   "started_at": self.started_at, "total_packets": self.total_packets,
                   "total_flows": self.total_flows, "exporters": len(self._counts),
-                  "last_error": self.last_error}
+                  "last_error": self.last_error,
+                  "receiver": self.receiver_health()}
         if self.ipfix is not None:
             result["ipfix"] = self.ipfix.status()
         return result

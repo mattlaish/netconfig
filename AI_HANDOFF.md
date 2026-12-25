@@ -50,7 +50,9 @@ program sensors (root-owned /etc/netconfig/sensors.d, hard limits). PATCH-202612
 ADP-22 read-only Kubernetes cluster health (/etc/netconfig/kubernetes.d profiles).
 PATCH-20261225-09: ADP-17 RADIUS Status-Server (DHCP still open). PATCH-20261225-10:
 ADP-09 HTTPS chain diagnosis (missing intermediate / untrusted root / self-signed) and
-verified OCSP/CRL revocation (central checks only; mail/LDAPS TLS not yet). HA failover between real machines, devices, AlmaLinux and RPM not
+verified OCSP/CRL revocation (central checks only; mail/LDAPS TLS not yet). PATCH-20261225-11:
+FLW-07 NetFlow v5/v9 receiver health (sequence gaps, OS socket drops, no-template/malformed,
+restart/template expiry, history invalid vs queue-full). HA failover between real machines, devices, AlmaLinux and RPM not
 run.
 
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)

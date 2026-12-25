@@ -27,7 +27,7 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 
 ## 分段交付
 
-2026-12-22 狀態同步：D-series（PARITY-01～06、10）已有來源程式與測試的 35 項由「待實作」改為「部分實作」，各附程式與測試證據；沒有任何項目升為「已有來源功能」，完整驗收仍未達成。仍待實作 5 項：SITE-05/08/14、NET-09、CFG-08（2026-12-25 ADP-22 Kubernetes 唯讀叢集健康改為部分實作；2026-12-25 ADP-24 受控自訂程式 Sensor 改為部分實作；2026-12-25 ADP-17 已完成 LDAP／LDAPS 與 RADIUS Status-Server，DHCP 仍待實作；2026-12-25 ADP-09 HTTPS 檢查已分開缺中繼憑證、不受信任根與自簽，並以已驗證的 OCSP／CRL 判定撤銷（郵件、LDAPS 等其他 TLS 檢查尚未做撤銷）；2026-12-23 CFG-02 設定檔全文搜尋、2026-12-24 FLW-06 採樣比例與 exporter 時間、2026-12-25 NET-10 BGP／OSPF 鄰居、NOC-08 多時間序列對照、ADP-18 郵件服務檢查與 NET-07 主動逐跳探測改為部分實作）。原生 PostgreSQL／HA、實機與 AlmaLinux 均未執行；67.16 RPM 未重建。 現有資料庫增長、介面噪音、路由過期和 UI 缺陷也在清單中，不能用新增功能取代修正。
+2026-12-22 狀態同步：D-series（PARITY-01～06、10）已有來源程式與測試的 35 項由「待實作」改為「部分實作」，各附程式與測試證據；沒有任何項目升為「已有來源功能」，完整驗收仍未達成。仍待實作 5 項：SITE-05/08/14、NET-09、CFG-08（2026-12-25 ADP-22 Kubernetes 唯讀叢集健康改為部分實作；2026-12-25 ADP-24 受控自訂程式 Sensor 改為部分實作；2026-12-25 ADP-17 已完成 LDAP／LDAPS 與 RADIUS Status-Server，DHCP 仍待實作；2026-12-25 FLW-07 NetFlow v5／v9 接收端已分開序號缺口（沒收到）、作業系統緩衝丟棄、無模板／格式錯誤（解不了）與存檔佇列滿／無效紀錄，並處理匯出端重開機與模板逾期（IPFIX 另有自己的計數）；2026-12-25 ADP-09 HTTPS 檢查已分開缺中繼憑證、不受信任根與自簽，並以已驗證的 OCSP／CRL 判定撤銷（郵件、LDAPS 等其他 TLS 檢查尚未做撤銷）；2026-12-23 CFG-02 設定檔全文搜尋、2026-12-24 FLW-06 採樣比例與 exporter 時間、2026-12-25 NET-10 BGP／OSPF 鄰居、NOC-08 多時間序列對照、ADP-18 郵件服務檢查與 NET-07 主動逐跳探測改為部分實作）。原生 PostgreSQL／HA、實機與 AlmaLinux 均未執行；67.16 RPM 未重建。 現有資料庫增長、介面噪音、路由過期和 UI 缺陷也在清單中，不能用新增功能取代修正。
 
 | 分段 | 可操作結果 | 範圍 | 進度 |
 | --- | --- | --- | --- |
@@ -295,7 +295,7 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 | FLW-10 | 7 天明細／30 天每日總量 | 已有來源功能 | 保留目前政策，缺口和彙總範圍可查。 |
 | FLW-11 | 流量、健康、SLA 與拓撲聯動 | 部分實作 | 由繁忙介面下鑽來源目的，對照同時間健康。 |
 
-已核對的來源入口：[ipfix_offline.py](opt/netconfig/netconfig/ipfix_offline.py)、[ipfix_runtime.py](opt/netconfig/netconfig/ipfix_runtime.py)、[netflow.py](opt/netconfig/netconfig/netflow.py)、[netflow_history.py](opt/netconfig/netconfig/netflow_history.py)、[web_traffic.py](opt/netconfig/netconfig/web_traffic.py)、[test_netflow_history_postgres.py](tests/integration/test_netflow_history_postgres.py)、[test_d01_ipfix_integration.py](tests/test_d01_ipfix_integration.py)、[test_flw02_offline_ipfix.py](tests/test_flw02_offline_ipfix.py)、[test_flw06_sampling_time.py](tests/test_flw06_sampling_time.py)。
+已核對的來源入口：[ipfix_offline.py](opt/netconfig/netconfig/ipfix_offline.py)、[ipfix_runtime.py](opt/netconfig/netconfig/ipfix_runtime.py)、[netflow.py](opt/netconfig/netconfig/netflow.py)、[netflow_history.py](opt/netconfig/netconfig/netflow_history.py)、[web_traffic.py](opt/netconfig/netconfig/web_traffic.py)、[test_netflow_history_postgres.py](tests/integration/test_netflow_history_postgres.py)、[test_d01_ipfix_integration.py](tests/test_d01_ipfix_integration.py)、[test_flw02_offline_ipfix.py](tests/test_flw02_offline_ipfix.py)、[test_flw06_sampling_time.py](tests/test_flw06_sampling_time.py)、[test_flw07_receiver_health.py](tests/test_flw07_receiver_health.py)。
 
 ### CFG · 設定、合規與變更管理
 

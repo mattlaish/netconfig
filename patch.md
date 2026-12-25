@@ -1,3 +1,41 @@
+## PATCH-20261225-11 — FLW-07 NetFlow receiver health
+
+- Why: when traffic totals looked low, nothing told the operator whether
+  exports never arrived, arrived but the OS dropped them, arrived but could
+  not be decoded, or were received but not saved. The Traffic page said
+  those counts were "Unknown here".
+- Parser (`netflow.py`) now keeps per-exporter accounting since the
+  collector started:
+  - Not received: v5 flow-sequence gaps (missing flows, per engine) and v9
+    packet-sequence gaps (missing export packets, per source ID). A late
+    packet corrects the gap it caused. Jumps over 2^20 are counter resets,
+    not loss.
+  - Exporter restart: sysUpTime going backwards (not the 49.7-day wrap)
+    restarts the sequence without claiming loss and clears that source's v9
+    templates, options and sampling, because template IDs are not stable
+    across a reboot.
+  - Not decoded: data sets with no current template (count and bytes);
+    templates not refreshed for 2 hours expire; malformed/truncated packets
+    and unsupported versions are counted.
+- Fixed: a v9 packet with three or more data sets stopped decoding after
+  the second (cumulative counter bug), silently losing records.
+- Collector: Linux `SO_RXQ_OVFL` reports datagrams the kernel discarded
+  because the socket buffer was full ("Unknown" where unsupported). Parse
+  exceptions count as malformed. `status()["receiver"]` carries totals and
+  per-exporter counters.
+- History writer: "not admitted" is now split into invalid records and save
+  queue full (total kept). During a database outage records wait in the
+  queue, so a long outage shows as queue full alongside the write error.
+- Traffic page: a "NetFlow receiver health" section (open when anything was
+  lost) with the counters for all exporters or the selected one, and a
+  list of exporters with loss. IPFIX keeps its own existing counters.
+- Tests: `tests/test_flw07_receiver_health.py` (13: v5/v9 gaps, late packet,
+  restart, uptime wrap, reset, template expiry, multi-data-set decode,
+  malformed, parse exceptions, real socket-buffer drops, live receive loop,
+  history split, page text); presentation test updated.
+- Unit suite 6,172 passed (4 sandbox-only failures); PostgreSQL tier 105
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
 ## PATCH-20261225-10 — ADP-09 TLS chain diagnosis and verified revocation
 
 - Why: a certificate the CA has revoked (key leaked, mis-issued) still passed

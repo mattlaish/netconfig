@@ -616,6 +616,8 @@ def render_traffic_body(handler, q, *, lookup_destinations=False):
     if st.get("ipfix"):
         from .web_ipfix import status_text
         notes.append(status_text(st["ipfix"]))
+    if st.get("receiver"):
+        notes.append(receiver_health(st["receiver"], params["exporter"] or None))
     storage = data.get("storage") or {"source": "memory"}
     if storage.get("source") == "postgres":
         notes.append('<p class="muted nf-status">Retention: 7 days detail · daily totals through 30 days</p>')
@@ -733,23 +735,90 @@ def render_traffic_body(handler, q, *, lookup_destinations=False):
             + main + '</div>')
 
 
+def _count_text(value):
+    return f"{value:,}" if type(value) is int and value >= 0 and value.bit_length() <= 1023 else "Unknown"
+
+
 def _history_completeness(status):
-    """Display existing writer-instance counters, not packet-loss or parser metrics."""
+    """Writer-instance counters: what was received but not saved, and why."""
     def count(key):
-        value = status.get(key)
-        return f"{value:,}" if type(value) is int and value >= 0 and value.bit_length() <= 1023 else "Unknown"
+        return _count_text(status.get(key))
 
     dropped, expired = count("dropped"), count("expired")
     lost = any(v not in ("0", "Unknown") for v in (dropped, expired))
     incomplete = ('<p class="err">History is incomplete: records were rejected or expired before saving.</p>'
                   if lost else '')
+    split = (f' (invalid records: {count("rejected")} · save queue full: {count("queue_full")})'
+             if "rejected" in status or "queue_full" in status else '')
     return (incomplete + '<p class="muted">History writer: pending now: '
             f'{count("pending")} · Saved this run: {count("written")} · '
-            f'Not admitted to save queue: {dropped} · Expired before saving: {expired}. '
+            f'Not admitted to save queue: {dropped}{split} · Expired before saving: {expired}. '
             'Saved/rejected/expired counters cover this writer instance, not the selected time range or exporter. '
-            'Not admitted combines invalid records and capacity rejection; separate counts are Unknown. '
-            'UDP packet loss, sequence gaps, parser failure and template expiry counts are Unknown here. '
+            'While the database cannot be written, records wait in the queue; a long outage fills the queue '
+            'and then counts as "save queue full". '
             'Write errors are status, not a count of lost records. Zero counters do not establish complete coverage.</p>')
+
+
+_LOSS_ROWS = (
+    ("missing_flows", "Flows never received (v5 sequence gaps)"),
+    ("missing_packets", "Export packets never received (v9 sequence gaps)"),
+    ("late_packets", "Late packets (arrived out of order)"),
+    ("exporter_restarts", "Exporter restarts (sequence restarted, templates cleared)"),
+    ("sequence_resets", "Sequence counter jumps (not counted as loss)"),
+    ("no_template_flowsets", "Data sets not decoded: no current template"),
+    ("templates_expired", "Templates expired (not refreshed)"),
+    ("malformed", "Malformed or truncated packets"),
+    ("unsupported_version", "Packets in an unsupported version"),
+)
+
+
+def receiver_health(receiver, exporter=None):
+    """NetFlow v5/v9 receiver accounting since the collector started.
+
+    Separates traffic that never arrived (sequence gaps), arrived but the OS
+    discarded (socket buffer full), and arrived but could not be decoded.
+    """
+    if not isinstance(receiver, dict):
+        return ""
+    exporters = receiver.get("exporters") if isinstance(receiver.get("exporters"), dict) else {}
+    counters = exporters.get(exporter) if exporter else receiver.get("totals")
+    if exporter and counters is None:
+        return ""
+    counters = counters if isinstance(counters, dict) else {}
+    drops = receiver.get("socket_drops")
+    drop_text = (f"{_count_text(drops)} datagrams discarded by the OS before NetConfig read them (all exporters)"
+                 if drops is not None else "Unknown on this system")
+    rows = "".join(f"<tr><td>{_e(label)}</td><td>{_count_text(counters.get(key, 0))}</td></tr>"
+                   for key, label in _LOSS_ROWS)
+    lossy = [(e, h) for e, h in exporters.items() if isinstance(h, dict)
+             and any(h.get(k) for k in ("missing_flows", "missing_packets", "no_template_flowsets", "malformed"))]
+    lossy.sort(key=lambda item: -(item[1].get("missing_flows", 0) + item[1].get("missing_packets", 0)
+                                  + item[1].get("no_template_flowsets", 0) + item[1].get("malformed", 0)))
+    per = ""
+    if lossy and not exporter:
+        per = ("<details><summary>Exporters with loss</summary><table><tr><th>Exporter</th><th>Flows missing (v5)</th>"
+               "<th>Packets missing (v9)</th><th>No template</th><th>Malformed</th></tr>"
+               + "".join(f"<tr><td>{_e(e)}</td><td>{_count_text(h.get('missing_flows', 0))}</td>"
+                         f"<td>{_count_text(h.get('missing_packets', 0))}</td>"
+                         f"<td>{_count_text(h.get('no_template_flowsets', 0))}</td>"
+                         f"<td>{_count_text(h.get('malformed', 0))}</td></tr>" for e, h in lossy[:20])
+               + "</table></details>")
+    missing = counters.get("missing_flows", 0) or counters.get("missing_packets", 0)
+    undecoded = counters.get("no_template_flowsets", 0) or counters.get("malformed", 0)
+    warn = ""
+    if missing or (drops or 0) or undecoded:
+        warn = ('<p class="err">Traffic totals are incomplete: '
+                + " · ".join(t for t, on in (("exports were lost before reaching NetConfig", missing),
+                                             ("the OS discarded datagrams", drops),
+                                             ("some data could not be decoded", undecoded)) if on)
+                + '.</p>')
+    scope = f"exporter {exporter}" if exporter else "all exporters"
+    return (f'<details class="nf-status"{" open" if warn else ""}><summary>NetFlow receiver health ({_e(scope)}, '
+            f'since the collector started)</summary>{warn}<p class="muted">OS socket buffer: {_e(drop_text)}. '
+            'Sequence gaps mean exports were sent but never arrived (network or exporter loss); '
+            'OS discards mean they arrived faster than NetConfig read them; '
+            'undecoded data arrived but its template was missing or expired. IPFIX is counted separately.</p>'
+            f'<table>{rows}</table>{per}</details>')
 
 
 def history_notice(storage):

@@ -290,7 +290,7 @@ class FlowHistory:
         # buffered and nothing is reported as lost (memory mode is the setup).
         self._configured = None
         self._status = {"enabled": True, "configured": None, "retention_hours": HISTORY_HOURS, "written": 0,
-                        "dropped": 0, "expired": 0, "last_write_ts": None,
+                        "dropped": 0, "rejected": 0, "queue_full": 0, "expired": 0, "last_write_ts": None,
                         "last_maintenance_ts": None, "write_error": "Waiting for database connection.",
                         "read_error": "", "maintenance_error": ""}
 
@@ -322,9 +322,11 @@ class FlowHistory:
                             raise ValueError("invalid counter/port")
                 except (KeyError, TypeError, ValueError, OverflowError):
                     self._status["dropped"] += 1
+                    self._status["rejected"] += 1
                     continue
                 if len(self._pending) >= self.capacity:
                     self._status["dropped"] += 1
+                    self._status["queue_full"] += 1
                 else:
                     self._pending.append(dict(row, record_id=uuid.uuid4().hex))
             ready = len(self._pending) >= self.batch_size

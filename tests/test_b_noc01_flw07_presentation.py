@@ -57,10 +57,10 @@ def test_traffic_same_read_and_writer_counts(monkeypatch,view):
     for text in (body,notice):
         assert 'pending now: 12' in text and 'Saved this run: 3,456' in text
         assert 'Not admitted to save queue: 8' in text and 'Expired before saving: 2' in text
-        assert 'invalid records and capacity rejection' in text
+        assert 'records wait in the queue' in text
         assert 'not the selected time range or exporter' in text
         assert 'History is incomplete' in text and 'could not be queued' not in text
-        assert 'UDP packet loss, sequence gaps, parser failure and template expiry counts are Unknown here' in text
+        assert 'Unknown here' not in text
     assert data==before
 
 
