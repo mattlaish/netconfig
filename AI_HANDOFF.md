@@ -46,7 +46,8 @@ PATCH-20261225-04: ADP-18 mail service checks (no login, no mail sent); adapter
 kinds now listed once in `adapter_kinds.py`. PATCH-20261225-05: NET-07 measured
 path (tracepath) with history on the device page. PATCH-20261225-06: ADP-17 LDAP/LDAPS
 root DSE checks (RADIUS and DHCP still open). PATCH-20261225-07: ADP-24 custom
-program sensors (root-owned /etc/netconfig/sensors.d, hard limits). HA failover between real machines, devices, AlmaLinux and RPM not
+program sensors (root-owned /etc/netconfig/sensors.d, hard limits). PATCH-20261225-08:
+ADP-22 read-only Kubernetes cluster health (/etc/netconfig/kubernetes.d profiles). HA failover between real machines, devices, AlmaLinux and RPM not
 run.
 
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)

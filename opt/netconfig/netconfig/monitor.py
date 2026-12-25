@@ -67,6 +67,9 @@ def check_availability(kind, status, expected=None):
     if kind == "script":
         from .script_adapter import availability
         return availability(status)
+    if kind == "k8s":
+        from .k8s_adapter import availability
+        return availability(status)
     if kind == "ntp":
         return "up" if status == "within_limit" else "down" if status in {"offset_exceeded","unsynchronized"} else "unknown"
     if kind == "dns":
@@ -251,6 +254,8 @@ def _run_device_checks(manager, dev):
         out.extend(ldap_manual(dev, manager=manager))
         from .script_adapter import manual as script_manual
         out.extend(script_manual(dev, manager=manager))
+        from .k8s_adapter import manual as k8s_manual
+        out.extend(k8s_manual(dev, manager=manager))
     if "application" in types:
         from .monitor_schedule import manual_service_checks
         out.extend(manual_service_checks(manager,dev,"http"))
@@ -332,6 +337,8 @@ def _sensor_status_for_metric(manager, dev, metric, result):
     value = result.get("value")
     if metric in {"sql_health","vcenter","hyperv","azure_health","cloud_read"}:
         return {"normal":"OK","abnormal":"CRITICAL"}.get(status,"UNKNOWN"), []
+    if metric == "k8s_cluster":
+        return {"normal":"OK","degraded":"WARNING","abnormal":"CRITICAL","unreachable":"CRITICAL"}.get(status,"UNKNOWN"), []
     if metric == "script_result":
         return {"ok":"OK","warning":"WARNING","critical":"CRITICAL"}.get(status,"UNKNOWN"), []
     if metric == "ldap_service":
@@ -392,6 +399,8 @@ def _monitor_sensor_specs(manager, dev, results):
             metrics = [("ldap_service","application.ldap_service",result.get("status"),"")]
         elif kind == "script":
             metrics = [("script_result","application.custom_program",result.get("status"),"")]
+        elif kind == "k8s":
+            metrics = [("k8s_cluster","container.kubernetes_cluster",result.get("status"),"")]
         elif kind == "dns":
             metrics = [("dns_answer", "application.dns_answer", result.get("status"), "")]
         elif kind == "port":

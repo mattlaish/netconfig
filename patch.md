@@ -1,3 +1,37 @@
+## PATCH-20261225-08 — ADP-22 read-only Kubernetes cluster health
+
+- New `k8s_adapter.py`, referenced per device with `k8s-check=NAME` (at
+  most 4). Access is configured by the OS administrator in a profile
+  `/etc/netconfig/kubernetes.d/NAME.json` (`NETCONFIG_K8S_DIR` override):
+  server (https only), bearer token, optional CA file and namespace. Directory
+  and file root-owned and not group/other writable; the file must not be
+  readable by others; symlinks refused; the server host must equal the device
+  address. Strict device validation reports why a profile cannot be used.
+- GET only, through a dedicated opener with no proxy and no redirects (a
+  redirect could carry the token elsewhere). Reads nodes, Deployments and
+  pods not Running/Succeeded (limit 500 each, 8 MB per response, 5 s each).
+  Only counts are kept, so a large cluster cannot create unbounded sensors:
+  nodes Ready/total, Deployments below desired replicas, problem pods, API
+  response time, truncation flag.
+- Verdict: nodes not all Ready or any unavailable Deployment = abnormal
+  (down); problem pods only = degraded (up, WARNING); 401/403 = unknown
+  (AUTH_FAILED); API unreachable = down. The saved verdict is re-checked
+  against its counts before saving.
+- Wired like the other adapters (scheduler, worker, validation, Channel
+  bundle `container.kubernetes_cluster`, alerts/recovery, manual runs,
+  pauses, reports, editor, SQLite and PostgreSQL). RPM creates root-owned
+  `/etc/netconfig/kubernetes.d` (0755).
+- Not done: per-workload drill-down, other container runtimes (Docker /
+  Podman), metrics-server resource usage.
+- Capability register: ADP-22 planned -> partial (19/134/5/2).
+- Tests: `tests/test_adp22_k8s_checks.py` (9, fake HTTPS API: verdicts,
+  GET-only with bearer, namespace scope, truncation, auth failure, redirect
+  and proxy refusal, profile rules, worker-process manual run and alerts);
+  k8s added to the native PostgreSQL adapter contract test. Unit suite 6,130
+  passed plus the metadata check after regeneration (4 sandbox-only
+  failures); PostgreSQL tier 104 passed (2 need CI SSH/SNMP services).
+  Release metadata regenerated.
+
 ## PATCH-20261225-07 — ADP-24 controlled custom program sensors
 
 - New `script_adapter.py`, referenced per device with `script-check=NAME`
