@@ -458,6 +458,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/config-search": lambda s: self._config_search_page(q, s),
             "/compare": lambda s: self._compare_page(q, s),
             "/ip-conflicts": lambda s: self._ip_conflicts_page(q, s),
+            "/hardware-inventory": lambda s: self._hardware_inventory_page(q, s),
             "/account": lambda s: self._account_page(s),
             "/device-import": lambda s: self._device_import_page(q, s),
             "/device-templates": lambda s: self._templates_page(s),
@@ -1067,6 +1068,9 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
         if managed and "network" in _dt:
             from .web_routing_neighbors import panel as routing_panel
             snmp_panel += routing_panel(m, name)
+        if managed and dev.get("snmp_version"):
+            from .web_hardware_inventory import panel as hardware_panel
+            snmp_panel += hardware_panel(m, name)
         from .web_path_probe import panel as path_panel
         path_html = path_panel(self, m, name, sess)
         inner = render_tabs([
@@ -2517,6 +2521,10 @@ The client secret is stored in the vault.</p>
 
     def _compare_page(self, query, sess):
         from .web_compare import page
+        return page(self, query, sess)
+
+    def _hardware_inventory_page(self, query, sess):
+        from .web_hardware_inventory import page
         return page(self, query, sess)
 
     def _ip_conflicts_page(self, query, sess):

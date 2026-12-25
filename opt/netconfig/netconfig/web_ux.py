@@ -328,7 +328,7 @@ def nav_groups(role, manager):
     groups = [
         ("Overview", [("/dashboard", "Dashboard"), ("/search", "Search")]),
         ("Monitor", monitor),
-        ("Inventory", [("/", "Devices"), ("/groups", "Groups"), ("/endpoints", "Endpoints"), ("/ip-conflicts", "IP conflicts"),
+        ("Inventory", [("/", "Devices"), ("/groups", "Groups"), ("/endpoints", "Endpoints"), ("/ip-conflicts", "IP conflicts"), ("/hardware-inventory", "Hardware"),
                        ("/topology", "Topology"), ("/topology?view=l3", "Routing topology"), ("/dependencies", "Dependencies")]),
         ("Compliance", [("/compliance", "Compliance & drift"), ("/config-search", "Config search")]),
         ("Collection", [("/operations", "Operations"), ("/snmp", "SNMP"), ("/runs", "Run Log"),

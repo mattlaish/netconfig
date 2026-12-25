@@ -1,3 +1,32 @@
+## PATCH-20261226-04 — INV-02 hardware inventory from ENTITY-MIB
+
+- Why: NetConfig showed no model, serial number, software version or
+  module list for a device, so asset records, RMA and EoL checks needed
+  manual lookups on each box.
+- The standard hardware walk (ADP-19) now also reads ENTITY-MIB
+  entPhysicalDescr, HardwareRev, FirmwareRev, SoftwareRev, SerialNum and
+  ModelName (bounded per column, same cadence and evidence-bound save).
+- `hardware_mib.hardware_inventory()` lists chassis, modules, power
+  supplies, fans, stack members, CPUs and batteries (ports, sensors and
+  containers excluded) with name, description, model, serial, revisions
+  and observation time. Values are exactly what the device reported
+  (control characters removed); empty fields stay empty and nothing is
+  guessed from sysDescr, which is shown separately and unparsed.
+- Web: a "Hardware inventory" panel on the device SNMP tab; a new
+  Inventory → Hardware page (`/hardware-inventory`) with one row per
+  chassis/stack member, coverage ("N of M SNMP devices reported"), and a
+  CSV export of all components with source and UTC observation time
+  (spreadsheet formulas neutralised).
+- Devices without ENTITY-MIB are listed as not reporting. INV-02 stays
+  partial (no change history of components on the central path yet).
+- Tests: `tests/test_inv02_hardware_inventory.py` (6: reported-only
+  values, control characters, roots, poll → device panel → page → CSV,
+  CSV formula neutralisation, device without ENTITY-MIB).
+- The panel returns nothing for minimal stores without a database
+  connection (legacy self-test), as the NET-07 panel does.
+- Unit suite 6,224 passed (4 sandbox-only failures); PostgreSQL tier 108
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
 ## PATCH-20261226-03 — FLW-09 NetFlow QoS, AS, direction and exporter applications
 
 - Why: the Traffic page could only rank by addresses and port-guessed

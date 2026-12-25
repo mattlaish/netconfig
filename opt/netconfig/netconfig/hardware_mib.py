@@ -32,6 +32,13 @@ STANDARD_ROOTS = (
     ("1.3.6.1.2.1.99.1.1.1", 1024, "ENTITY-SENSOR-MIB entPhySensorTable"),
     ("1.3.6.1.2.1.47.1.1.1.1.5", 512, "ENTITY-MIB entPhysicalClass"),
     ("1.3.6.1.2.1.47.1.1.1.1.7", 512, "ENTITY-MIB entPhysicalName"),
+    # INV-02 component inventory (descr, hardware/firmware/software revision, serial, model).
+    ("1.3.6.1.2.1.47.1.1.1.1.2", 512, "ENTITY-MIB entPhysicalDescr"),
+    ("1.3.6.1.2.1.47.1.1.1.1.8", 512, "ENTITY-MIB entPhysicalHardwareRev"),
+    ("1.3.6.1.2.1.47.1.1.1.1.9", 512, "ENTITY-MIB entPhysicalFirmwareRev"),
+    ("1.3.6.1.2.1.47.1.1.1.1.10", 512, "ENTITY-MIB entPhysicalSoftwareRev"),
+    ("1.3.6.1.2.1.47.1.1.1.1.11", 512, "ENTITY-MIB entPhysicalSerialNum"),
+    ("1.3.6.1.2.1.47.1.1.1.1.13", 512, "ENTITY-MIB entPhysicalModelName"),
     ("1.3.6.1.2.1.131.1.1.1", 512, "ENTITY-STATE-MIB entStateTable"),
     ("1.3.6.1.2.1.33.1.2", 16, "UPS-MIB upsBattery"),
     ("1.3.6.1.2.1.33.1.4", 64, "UPS-MIB upsOutput"),
@@ -191,3 +198,43 @@ def hardware_measurements(rows, *, include_evidence=False):
     values = {str(r["oid"]).lstrip("."): r for r in rows or ()}
     return (_entity_sensors(values, include_evidence) + _unit_states(values, include_evidence)
             + _ups(values, include_evidence))
+
+
+# -- INV-02 component inventory -------------------------------------------------
+ENT = "1.3.6.1.2.1.47.1.1.1.1."
+INVENTORY_CLASSES = {"3": "chassis", "9": "module", "6": "power supply", "7": "fan", "11": "stack",
+                     "12": "CPU", "14": "battery"}
+_INV_COLUMNS = {"descr": 2, "hw_rev": 8, "fw_rev": 9, "sw_rev": 10, "serial": 11, "model": 13, "name": 7}
+
+
+def _text(row):
+    value = str(row["value"]).strip() if row else ""
+    return "".join(c for c in value if c.isprintable())[:120]
+
+
+def hardware_inventory(rows):
+    """Components as the device reports them in ENTITY-MIB (chassis, modules,
+    power supplies, fans, stack members, CPUs, batteries). Empty fields stay
+    empty: a model or serial is never derived from descriptions or sysDescr."""
+    values = {str(r["oid"]).lstrip("."): r for r in rows or ()}
+    out = []
+    for oid, row in values.items():
+        if not oid.startswith(ENT + "5."):
+            continue
+        index = oid[len(ENT + "5."):]
+        kind = INVENTORY_CLASSES.get(str(row["value"]))
+        if kind is None:
+            continue
+        item = {"index": index, "class": kind}
+        stamps = [row.get("ts")]
+        for key, col in _INV_COLUMNS.items():
+            found = values.get(f"{ENT}{col}.{index}")
+            item[key] = _text(found)
+            if found:
+                stamps.append(found.get("ts"))
+        known = [t for t in stamps if isinstance(t, (int, float))]
+        item["observed_at"] = min(known) if known else None
+        out.append(item)
+    order = list(INVENTORY_CLASSES.values())
+    out.sort(key=lambda i: (order.index(i["class"]), int(i["index"]) if i["index"].isdigit() else 0))
+    return out[:512]

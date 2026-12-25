@@ -57,7 +57,8 @@ conflicts from ARP history (MAC alternation on one interface; alerts; /ip-confli
 PATCH-20261225-13: ADP-08 HTTP content/JSON checks (http-check=NAME, /etc/netconfig/http.d; form login not yet).
 PATCH-20261226-01: ADP-06 protocol-level UDP probes (DNS/NTP/SNMPv3/TFTP/NetBIOS/SSDP/SIP; ICMP closed).
 PATCH-20261226-02: ADP-19 standard hardware MIBs for any vendor (ENTITY-SENSOR, ENTITY-STATE PSU/fan, UPS-MIB).
-PATCH-20261226-03: FLW-09 NetFlow DSCP/AS/interfaces/direction and exporter (NBAR) applications; Traffic "QoS / AS / Apps". HA failover between real machines, devices, AlmaLinux and RPM not
+PATCH-20261226-03: FLW-09 NetFlow DSCP/AS/interfaces/direction and exporter (NBAR) applications; Traffic "QoS / AS / Apps".
+PATCH-20261226-04: INV-02 ENTITY-MIB hardware inventory (model/serial/revisions/modules; device panel, /hardware-inventory, CSV). HA failover between real machines, devices, AlmaLinux and RPM not
 run.
 
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)
