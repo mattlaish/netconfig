@@ -15,7 +15,7 @@ from .history_policy import HISTORY_SECONDS
 from .topology_snapshot import snapshot
 from .optional_features import enabled
 
-SUPPORTED = {'network.ping', 'service.port_state', 'application.http_status', 'application.tls_valid', 'application.dns_answer', 'application.ntp_sync','application.sql_health','virtualization.vcenter_resource','virtualization.hyperv_resource','cloud.azure_resource_health','application.mail_service'}
+SUPPORTED = {'network.ping', 'service.port_state', 'application.http_status', 'application.tls_valid', 'application.dns_answer', 'application.ntp_sync','application.sql_health','virtualization.vcenter_resource','virtualization.hyperv_resource','cloud.azure_resource_health','application.mail_service','application.ldap_service'}
 MAX_SAMPLES = 12000
 MAX_WINDOWS = 2000
 SCHEMA = 1
@@ -100,7 +100,7 @@ def observation(manager, kind, device, resource, values, quality, context, sourc
         if target not in monitor.saved_check_targets(dev) or context != service_channels.observation_context(manager,dev, adapter, resource):
             return None
         seconds = max(10,int(manager.settings.get('monitor_poll_interval') or 60)) if site else effective_target(manager, device, adapter, resource)['seconds']
-        if kind in {'application.dns_answer','application.ntp_sync','application.sql_health','virtualization.vcenter_resource','virtualization.hyperv_resource','cloud.azure_resource_health','application.mail_service'}:
+        if kind in {'application.dns_answer','application.ntp_sync','application.sql_health','virtualization.vcenter_resource','virtualization.hyperv_resource','cloud.azure_resource_health','application.mail_service','application.ldap_service'}:
             if kind=='cloud.azure_resource_health':
                 from .azure_health_adapter import admitted
                 if not admitted(dev['host'],monitor.saved_check_targets(dev)[target],manager=manager):

@@ -61,6 +61,9 @@ def check_availability(kind, status, expected=None):
     if kind == "mail":
         from .mail_adapter import availability
         return availability(status)
+    if kind == "ldap":
+        from .ldap_adapter import availability
+        return availability(status)
     if kind == "ntp":
         return "up" if status == "within_limit" else "down" if status in {"offset_exceeded","unsynchronized"} else "unknown"
     if kind == "dns":
@@ -241,6 +244,8 @@ def _run_device_checks(manager, dev):
         out.extend(cloud_manual(manager,dev))
         from .mail_adapter import manual as mail_manual
         out.extend(mail_manual(dev, manager=manager))
+        from .ldap_adapter import manual as ldap_manual
+        out.extend(ldap_manual(dev, manager=manager))
     if "application" in types:
         from .monitor_schedule import manual_service_checks
         out.extend(manual_service_checks(manager,dev,"http"))
@@ -322,6 +327,9 @@ def _sensor_status_for_metric(manager, dev, metric, result):
     value = result.get("value")
     if metric in {"sql_health","vcenter","hyperv","azure_health","cloud_read"}:
         return {"normal":"OK","abnormal":"CRITICAL"}.get(status,"UNKNOWN"), []
+    if metric == "ldap_service":
+        return {"ok":"OK","tls_unverified":"WARNING","invalid_response":"CRITICAL",
+                "unreachable":"CRITICAL"}.get(status,"UNKNOWN"), []
     if metric == "mail_service":
         return {"ok":"OK","tls_unverified":"WARNING","rejected":"CRITICAL","invalid_response":"CRITICAL",
                 "unreachable":"CRITICAL"}.get(status,"UNKNOWN"), []
@@ -373,6 +381,8 @@ def _monitor_sensor_specs(manager, dev, results):
             metrics = [("ntp_sync","application.ntp_sync",result.get("status"),"")]
         elif kind == "mail":
             metrics = [("mail_service","application.mail_service",result.get("status"),"")]
+        elif kind == "ldap":
+            metrics = [("ldap_service","application.ldap_service",result.get("status"),"")]
         elif kind == "dns":
             metrics = [("dns_answer", "application.dns_answer", result.get("status"), "")]
         elif kind == "port":

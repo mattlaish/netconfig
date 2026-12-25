@@ -1,3 +1,28 @@
+## PATCH-20261225-06 — ADP-17 directory checks: LDAP / LDAPS (RADIUS and DHCP still open)
+
+- New `ldap_adapter.py`, opted in per device with `ldap-check=ldap:PORT` or
+  `ldap-check=ldaps:PORT` (each once, at most 4). Sends one anonymous
+  base-object search of the root DSE (RFC 4512) built with a small BER
+  encoder, reads SearchResultEntry/SearchResultDone, then Unbind. No bind,
+  no credentials, no writes. Records the LDAP result code, supported LDAP
+  versions, number of naming contexts, whether StartTLS
+  (1.3.6.1.4.1.1466.20037) is offered, and on LDAPS whether the certificate
+  is valid for the device host (untrusted = warning, checked on a second
+  unverified connection). Any valid LDAP answer, including a refused root
+  DSE, means the directory service is up; non-LDAP replies and no
+  connection are down. Bounded replies (64 KB), 5 s timeout, central only.
+- Wired like the other adapters (scheduler, worker, validation, Channel
+  bundle `application.ldap_service`, alerts/recovery, manual runs, pauses,
+  reports, editor, SQLite and PostgreSQL) using the shared adapter list.
+- Capability register: ADP-17 planned -> partial (19/132/7/2); RADIUS
+  (needs a shared secret) and DHCP (needs privileged ports) remain.
+- Tests: `tests/test_adp17_ldap_checks.py` (9, fake directory servers incl.
+  split replies, refused root DSE, LDAPS with untrusted and trusted test CAs,
+  worker-process manual run); ldap added to the native PostgreSQL adapter
+  contract test. Unit suite 6,104 passed (4 sandbox-only failures);
+  PostgreSQL tier 102 passed (2 need CI SSH/SNMP services). Release metadata
+  regenerated.
+
 ## PATCH-20261225-05 — NET-07 measured hop-by-hop path with history
 
 - New `path_probe.py`: runs the platform `tracepath -n` (iputils, already a
