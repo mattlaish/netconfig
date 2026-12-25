@@ -1,3 +1,32 @@
+## PATCH-20261226-01 — ADP-06 protocol-level UDP checks
+
+- Why: a UDP port check sent one zero byte and counted any datagram as
+  "open"; with an unconnected socket Linux never reported ICMP port
+  unreachable, so "closed" was effectively never detected. A UDP service
+  could be down and still look fine, or look ambiguous forever.
+- New `udp_probes.py`. Well-known services get a real, harmless protocol
+  request and are open only on a valid reply to that request:
+  DNS 53 (root NS query, matching ID, any rcode), NTP 123 (server must echo
+  our transmit timestamp), SNMP 161 (SNMPv3 engine discovery, no community
+  or credentials; matching msgID), TFTP 69 (read request for a random
+  non-existent file; ERROR/DATA from the device's address), NetBIOS 137
+  (node status), SSDP 1900 (unicast M-SEARCH), SIP 5060 (OPTIONS, Call-ID
+  must be echoed). Mismatched replies are ignored while waiting for a valid
+  one; a reply that never validates is "open" with "not a valid DNS/...
+  response". No probe asks for amplification-prone data.
+- `portmon.check_udp`: connected socket (ICMP port unreachable = closed),
+  IPv6 via getaddrinfo, one resend inside the timeout, latency for
+  verified replies. Other UDP ports stay open on any reply from the device;
+  silence is still `open|filtered`, now with a protocol-specific note.
+- The device page shows each port's detail (e.g. "NTP reply verified
+  (stratum 2).") and explains the rule. Site collectors use the same check.
+- Tests: `tests/test_adp06_udp_probes.py` (10, local UDP responders per
+  protocol; SNMPv3 request and Report cross-checked with NetConfig's own
+  BER decoder; mismatched/garbage replies, TFTP reply from a new port,
+  silence with resend, ICMP closed, IPv6, worker detail).
+- Unit suite 6,206 passed (4 sandbox-only failures); PostgreSQL tier 107
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
 ## PATCH-20261225-13 — ADP-08 HTTP content and JSON checks
 
 - Why: an HTTP status code only says the web server answered. Health

@@ -615,13 +615,15 @@ def saved_port_checks(handler, dev, sess=None):
         if not status_is_current(r["ts"], interval):
             cls, st = "b-dim", f"{st} (out of date)"
         ms = f'{int(float(r["value"]))} ms' if r.get("value") not in (None, "") else "—"
-        rows += (f'<tr><td>{_e(target)}</td><td><span class="badge {cls}">{_e(st)}</span></td>'
+        note = f'<div class="muted">{_e(r["detail"])}</div>' if r.get("detail") else ""
+        rows += (f'<tr><td>{_e(target)}</td><td><span class="badge {cls}">{_e(st)}</span>{note}</td>'
                  f'<td class="muted">{_e(ms)}</td><td class="muted">{_fmt_ts(r["ts"])}</td></tr>')
     table = (f'<table><tr><th>Port</th><th>Status</th><th>Latency</th><th>Checked</th></tr>{rows}</table>'
              if rows else '<p class="muted">Not checked yet.</p>')
     return (f'<div class="panel"><h2>TCP / UDP ports</h2>{_check_controls(handler, dev, sess, "port")}'
-            f'<p class="muted">Configured: <code>{_e(spec)}</code>. UDP is best-effort '
-            f'(<code>open|filtered</code> when the port is silent).</p>{table}</div>')
+            f'<p class="muted">Configured: <code>{_e(spec)}</code>. UDP: DNS, NTP, SNMPv3, TFTP, NetBIOS, SSDP and SIP '
+            f'ports get a real protocol request and are open only on a valid reply; other UDP ports are open on any '
+            f'reply. Silence is <code>open|filtered</code>.</p>{table}</div>')
 
 
 def saved_endpoint_checks(handler, dev, sess=None):

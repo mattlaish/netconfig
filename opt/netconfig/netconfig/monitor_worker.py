@@ -75,7 +75,7 @@ def _collect(job, *, central_local=False, revocation=False):
         check = portmon.check_tcp if job["proto"] == "tcp" else portmon.check_udp
         result = check(job["host"], job["port"], timeout=float(job["timeout"]))
         detail = result.get("detail") or ""
-        if result["state"] == "open|filtered":
+        if result["state"] == "open|filtered" and not detail:
             detail = "No UDP reply; the port may be open or filtered."
         return [{"kind": "port", "target": job["target"], "status": result["state"],
                  "value": result.get("ms"), "detail": detail}]

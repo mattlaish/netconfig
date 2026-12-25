@@ -54,7 +54,8 @@ verified OCSP/CRL revocation (central checks only; mail/LDAPS TLS not yet). PATC
 FLW-07 NetFlow v5/v9 receiver health (sequence gaps, OS socket drops, no-template/malformed,
 restart/template expiry, history invalid vs queue-full). PATCH-20261225-12: INV-05 IP
 conflicts from ARP history (MAC alternation on one interface; alerts; /ip-conflicts; IPAM review).
-PATCH-20261225-13: ADP-08 HTTP content/JSON checks (http-check=NAME, /etc/netconfig/http.d; form login not yet). HA failover between real machines, devices, AlmaLinux and RPM not
+PATCH-20261225-13: ADP-08 HTTP content/JSON checks (http-check=NAME, /etc/netconfig/http.d; form login not yet).
+PATCH-20261226-01: ADP-06 protocol-level UDP probes (DNS/NTP/SNMPv3/TFTP/NetBIOS/SSDP/SIP; ICMP closed). HA failover between real machines, devices, AlmaLinux and RPM not
 run.
 
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)

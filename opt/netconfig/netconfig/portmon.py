@@ -4,8 +4,10 @@ Given a host and a port spec like "tcp/22, 80, udp/53, tcp/443", check each port
 and report open / closed / filtered. Checks run in parallel with a short timeout.
 
 TCP is reliable (connect succeeds = open, refused = closed, timeout = filtered).
-UDP is best-effort by nature: a reply means open, an ICMP port-unreachable means
-closed, and silence is reported as open|filtered (the usual UDP ambiguity).
+UDP: well-known services (DNS, NTP, SNMPv3, TFTP, NetBIOS, SSDP, SIP) get a real
+protocol request and are open only on a valid matching reply; other ports are
+open on any reply from the device. ICMP port-unreachable means closed, and
+silence is open|filtered (the usual UDP ambiguity).
 """
 import re
 import socket
@@ -76,17 +78,63 @@ def check_tcp(host, port, timeout=1.5):
 
 
 def check_udp(host, port, timeout=1.5):
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.settimeout(timeout)
+    """UDP check. Well-known services get a real protocol request (``udp_probes``)
+    and count as open only on a valid matching reply. The socket is connected
+    so an ICMP port-unreachable is seen as closed. Silence is open|filtered.
+    """
+    from .udp_probes import PROBES
+    probe = PROBES.get(port)
     try:
-        s.sendto(b"\x00", (host, port))
-        try:
-            s.recvfrom(1024)
-            return {"state": "open", "ms": None}
-        except socket.timeout:
-            return {"state": "open|filtered", "ms": None}
-        except ConnectionRefusedError:
-            return {"state": "closed", "ms": None}
+        family, _, _, _, addr = socket.getaddrinfo(host, port, type=socket.SOCK_DGRAM)[0]
+    except (OSError, UnicodeError) as e:
+        return {"state": "error", "ms": None, "detail": str(e)}
+    s = socket.socket(family, socket.SOCK_DGRAM)
+    try:
+        packet, state = probe.build(addr[0]) if probe else (b"\x00", None)
+        any_port = bool(probe and probe.reply_from_any_port)
+        if any_port:
+            send = lambda: s.sendto(packet, addr)
+        else:
+            s.connect(addr)
+            send = lambda: s.send(packet)
+        start = time.monotonic()
+        deadline, resend = start + timeout, start + timeout / 2
+        send()
+        invalid = False
+        while True:
+            now = time.monotonic()
+            if resend is not None and now >= resend:
+                send()
+                resend = None
+            wait = min(deadline, resend or deadline) - now
+            if now >= deadline:
+                break
+            s.settimeout(max(wait, 0.001))
+            try:
+                if any_port:
+                    data, source = s.recvfrom(4096)
+                    if source[0] != addr[0]:
+                        continue            # only the device itself may answer
+                else:
+                    data = s.recv(4096)
+            except socket.timeout:
+                continue
+            ms = round((time.monotonic() - start) * 1000)
+            if probe is None:
+                return {"state": "open", "ms": ms, "detail": "UDP reply (protocol not verified)."}
+            what = probe.verify(data, state)
+            if what:
+                return {"state": "open", "ms": ms, "detail": f"{probe.name} reply verified ({what})."}
+            invalid = True                  # keep waiting for a valid reply
+        if invalid:
+            return {"state": "open", "ms": None,
+                    "detail": f"Something answered, but not with a valid {probe.name} response."}
+        if probe:
+            return {"state": "open|filtered", "ms": None,
+                    "detail": f"No {probe.name} reply; the service may be down, filtered or not answering this request."}
+        return {"state": "open|filtered", "ms": None}
+    except ConnectionRefusedError:
+        return {"state": "closed", "ms": None, "detail": "ICMP port unreachable."}
     except OSError as e:
         return {"state": "error", "ms": None, "detail": str(e)}
     finally:
