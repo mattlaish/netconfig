@@ -59,6 +59,55 @@ def _sampling(value):
     return value if type(value) is int and 1 <= value <= MAX_SAMPLING else None
 
 
+MAX_OVERRIDES = 256
+
+
+def parse_sampling_overrides(text):
+    """Administrator-entered rates for exporters that sample without reporting it.
+
+    One ``ADDRESS N`` per line (``ADDRESS = N`` and ``ADDRESS 1:N`` also accepted,
+    ``#`` starts a comment). Returns {canonical address: N}.
+    """
+    import re
+    result = {}
+    for number, line in enumerate(str(text or "").splitlines(), 1):
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        m = re.fullmatch(r"(\S+?)\s*(?:=|\s)\s*(?:1:)?(\d{1,9})", line)
+        if not m:
+            raise ValueError(f"Sampling line {number}: use “ADDRESS N”, for example 192.0.2.1 100.")
+        try:
+            address = str(ipaddress.ip_address(m.group(1)))
+        except ValueError:
+            raise ValueError(f"Sampling line {number}: {m.group(1)!r} is not an IP address.") from None
+        rate = int(m.group(2))
+        if not 2 <= rate <= MAX_SAMPLING:
+            raise ValueError(f"Sampling line {number}: the rate must be 2 to {MAX_SAMPLING:,} (1 in N packets).")
+        if address in result:
+            raise ValueError(f"Sampling line {number}: {address} is listed twice.")
+        result[address] = rate
+        if len(result) > MAX_OVERRIDES:
+            raise ValueError(f"At most {MAX_OVERRIDES} exporters can have a sampling rate.")
+    return result
+
+
+def format_sampling_overrides(table):
+    return "\n".join(f"{address} {rate}" for address, rate in sorted((table or {}).items()))
+
+
+def override_for(table, exporter):
+    """The saved rate for one exporter; anything malformed is ignored."""
+    if not isinstance(table, dict) or not table:
+        return None
+    try:
+        key = str(ipaddress.ip_address(exporter))
+    except ValueError:
+        return None
+    rate = table.get(key)
+    return rate if _sampling(rate) and rate >= 2 else None
+
+
 def _finish(rec, now, *, sampling, source, start=None, end=None):
     """Apply exporter time and sampling to one decoded record.
 
@@ -105,11 +154,20 @@ def _addr(raw):
 class NetflowParser:
     """Parses packets. Holds v9 templates per (exporter, source_id, template_id)."""
 
-    def __init__(self):
+    def __init__(self, overrides=None):
+        # overrides: callable returning {exporter address: N}, read on every packet
+        self.overrides = overrides
         self.templates = {}
         self.option_templates = {}
         # (exporter, source_id) -> interval; (exporter, source_id, sampler) -> interval
         self.sampling = {}
+
+    def _reported_or_override(self, exporter, sampling, source):
+        """Exporter-reported sampling wins; else the administrator's rate."""
+        if _sampling(sampling) and sampling > 1:
+            return sampling, source
+        rate = override_for(self.overrides() if self.overrides else None, exporter)
+        return (rate, "operator") if rate else (None, "none")
 
     def parse(self, data, exporter, now=None):
         now = now or time.time()
@@ -144,7 +202,8 @@ class NetflowParser:
             rec = {"ts": now, "exporter": exporter, "src": _ip(src), "dst": _ip(dst),
                    "sport": sport, "dport": dport, "proto": proto_name(prot),
                    "packets": d_pkts, "bytes": d_oct}
-            out.append(_finish(rec, now, sampling=interval if interval > 1 else None, source="header",
+            sampling, source = self._reported_or_override(exporter, interval, "header")
+            out.append(_finish(rec, now, sampling=sampling, source=source,
                                start=_uptime_time(clock, sys_uptime, first),
                                end=_uptime_time(clock, sys_uptime, last)))
             off += 48
@@ -278,6 +337,7 @@ class NetflowParser:
         for key in ("first", "last", "sampler", "start_ms", "end_ms"):
             rec.pop(key, None)
         rec.pop("sampling", None)
+        sampling, source = self._reported_or_override(exporter, sampling, source)
         return _finish(rec, now, sampling=sampling, source=source, start=start, end=end)
 
 
@@ -344,13 +404,14 @@ def summarize_flows(flows, limit=8):
 class Collector:
     """UDP NetFlow collector. Keeps a bounded ring of recent flows per exporter."""
 
-    def __init__(self, bind="0.0.0.0", port=2055, max_flows=500, history=None, ipfix=None):
+    def __init__(self, bind="0.0.0.0", port=2055, max_flows=500, history=None, ipfix=None,
+                 sampling_overrides=None):
         self.history = history
         self.ipfix = ipfix
         self.bind = bind
         self.port = int(port)
         self.max_flows = int(max_flows)
-        self._parser = NetflowParser()
+        self._parser = NetflowParser(overrides=sampling_overrides)
         self._flows = defaultdict(lambda: deque(maxlen=self.max_flows))
         self._counts = defaultdict(int)
         self._sock = None

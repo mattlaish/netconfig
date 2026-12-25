@@ -1347,6 +1347,10 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
         return self._redirect("/vault")
 
     def _settings_page_v2(self, sess, q=None, flash=None, draft=None, status=200):
+        def _sampling_text(value):
+            # A rejected save redisplays the typed text; else the saved table.
+            from .netflow import format_sampling_overrides
+            return value if isinstance(value, str) else format_sampling_overrides(value if isinstance(value, dict) else {})
         if not _can(sess["role"], "settings"):
             return self._send(self._page("Settings", '<div class="err">Admin only.</div>', sess), 403)
         q = q or {}
@@ -1454,6 +1458,9 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
 <p class=muted>Uses the History PostgreSQL connection and vault password from <a href="/settings?section=db">Database settings</a>, in a separate flow table. Independent of interface-history retention. Starts saving new records after restart; previously discarded flows cannot be recovered. Traffic pages show database failures and incomplete results.</p>
 <label style="color:var(--text);font-weight:400"><input type=checkbox name=netflow_resolve_names value=1 style="width:auto" {"checked" if s.get("netflow_resolve_names") else ""}> Look up host names (reverse DNS)</label>
 <div class=muted>Names are looked up in the background using this server's DNS resolver and cached; pages never wait for DNS.</div>
+<label>Sampling rate for exporters that do not report it</label>
+<textarea name=netflow_sampling_overrides rows=4 placeholder="192.0.2.1 100">{html.escape(_sampling_text(s.get("netflow_sampling_overrides")))}</textarea>
+<div class=muted>One exporter address and N (1 in N packets sampled) per line. Used only when the exporter does not report its own sampling rate; a reported rate always wins. Traffic from these exporters is multiplied by N and shown as an estimate. Applies to new flows immediately; saved history is not changed.</div>
 <button>Save NetFlow settings</button></form></div>"""
             content += self._netflow_setup()
             from .web_ipfix import settings_panel
@@ -1742,6 +1749,11 @@ The client secret is stored in the vault.</p>
                 s[f"workspace_{area}"] = value
                 s.pop(f"web_{area}_enabled", None)
         elif section == "netflow":
+            from .netflow import parse_sampling_overrides
+            try:
+                s["netflow_sampling_overrides"] = parse_sampling_overrides((form.get("netflow_sampling_overrides") or [""])[0])
+            except ValueError as exc:
+                return invalid(f"Settings not saved. {exc}")
             s["netflow_enabled"] = bool(form.get("netflow_enabled"))
             s["netflow_resolve_names"] = bool(form.get("netflow_resolve_names"))
             s["netflow_history_enabled"] = bool(form.get("netflow_history_enabled"))
@@ -3331,7 +3343,9 @@ def serve(manager, bind="127.0.0.1", port=8778):
             col = _nf.Collector(bind="0.0.0.0",
                                 port=int(manager.settings.get("netflow_port", 2055)),
                                 max_flows=int(manager.settings.get("netflow_max_flows", 10000)),
-                                history=history, ipfix=Admission(store_for(manager)))
+                                history=history, ipfix=Admission(store_for(manager)),
+                                # Read live, so a saved rate applies without a restart.
+                                sampling_overrides=lambda: manager.settings.get("netflow_sampling_overrides") or {})
             col.start()
             Console.netflow = col
             manager.runtime_collectors["netflow"] = col

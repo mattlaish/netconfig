@@ -3,6 +3,8 @@ import struct
 
 import pytest
 
+from test_web_ux import console  # noqa: F401
+
 from netconfig.netflow import NetflowParser, analyze_traffic
 from netconfig.netflow_history import FlowHistory, _timing
 
@@ -129,3 +131,49 @@ def test_queued_rows_have_the_same_shape_as_saved_rows():
     queue.submit([dict(flow(ts=NOW, start=NOW - 60, sampling=10, exporter='192.0.2.1'))])
     row, = queue.read_window(NOW - 100, NOW + 1)['flows']
     assert row['start'] == NOW - 60 and row['sampling'] == 10 and 'start_ts' not in row
+
+
+# ---- administrator-entered sampling for exporters that do not report it ----
+
+from netconfig.netflow import format_sampling_overrides, parse_sampling_overrides  # noqa: E402
+
+
+def test_override_text_is_validated_and_canonical():
+    table = parse_sampling_overrides('192.0.2.1 100\n# core\n2001:DB8::0:1 = 1:512\n\n198.51.100.7 64  # edge')
+    assert table == {'192.0.2.1': 100, '2001:db8::1': 512, '198.51.100.7': 64}
+    assert parse_sampling_overrides(format_sampling_overrides(table)) == table
+    for bad, message in (('192.0.2.1', 'ADDRESS N'), ('router1 100', 'not an IP'), ('192.0.2.1 1', '2 to'),
+                         ('192.0.2.1 100\n192.0.2.1 50', 'twice'), ('192.0.2.1 99999999', '2 to')):
+        with pytest.raises(ValueError, match=message):
+            parse_sampling_overrides(bad)
+
+
+def test_override_applies_only_when_the_exporter_reports_nothing():
+    table = {'192.0.2.10': 50}
+    parser = NetflowParser(overrides=lambda: table)
+    flow, = parser.parse(v5(), '192.0.2.10', now=NOW)
+    assert (flow['bytes'], flow['sampling'], flow['sampling_source']) == (20000, 50, 'operator')
+    flow, = parser.parse(v5(sampling=100), '192.0.2.10', now=NOW)   # reported rate wins
+    assert (flow['sampling'], flow['sampling_source']) == (100, 'header')
+    flow, = parser.parse(v5(), '192.0.2.99', now=NOW)               # other exporters untouched
+    assert flow['sampling'] == 1
+    table['192.0.2.10'] = 'bad'                                      # malformed saved value ignored
+    assert parser.parse(v5(), '192.0.2.10', now=NOW)[0]['sampling'] == 1
+    v9parser = NetflowParser(overrides=lambda: {'192.0.2.20': 8})
+    v9parser.parse(v9((0, TEMPLATE)), '192.0.2.20', now=NOW)
+    flow, = v9parser.parse(v9((256, record())), '192.0.2.20', now=NOW)
+    assert (flow['bytes'], flow['sampling_source']) == (8000, 'operator')
+
+
+def test_settings_page_saves_and_rejects_override_text(console):
+    token = console.session('admin')
+    form = {'csrf': 'ux-csrf', 'section': 'netflow', 'netflow_port': '2055', 'netflow_max_flows': '10000',
+            'netflow_sampling_overrides': '192.0.2.1 100'}
+    status, _h, body = console.request('POST', '/settings-save', form, token=token)
+    assert status in (200, 303) and console.m.settings['netflow_sampling_overrides'] == {'192.0.2.1': 100}
+    assert '192.0.2.1 100' in console.request('GET', '/settings?section=netflow', token=token)[2]
+    status, _h, body = console.request('POST', '/settings-save', dict(form, netflow_sampling_overrides='router1 5'), token=token)
+    assert status == 400 and 'not an IP' in body and 'router1 5' in body
+    assert console.m.settings['netflow_sampling_overrides'] == {'192.0.2.1': 100}
+    console.request('POST', '/settings-save', dict(form, netflow_sampling_overrides='192.0.2.1 7'), token=console.session('operator'))
+    assert console.m.settings['netflow_sampling_overrides'] == {'192.0.2.1': 100}  # admin only

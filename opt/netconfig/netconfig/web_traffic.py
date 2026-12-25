@@ -425,7 +425,8 @@ def _analysis_basis():
             'not proof of zero network traffic. Flows are placed by exporter time when the exporter clock is '
             'within an hour before to five minutes after receipt (otherwise receive time) and spread over the '
             'intervals they ran; sampled exports (1:N from the header, sampler options or the record) are scaled '
-            'by N, so their totals are estimates; exporters that do not report sampling are counted as unsampled; '
+            'by N, so their totals are estimates; exporters that do not report sampling use the rate an administrator '
+            'entered in Settings → NetFlow, or are counted as unsampled; '
             'multiple observation points are not unique network traffic. IPFIX profiles have distinct versioned exporter keys '
             'and operator-attested unsampled semantics, not independently verified capture.</p>')
 

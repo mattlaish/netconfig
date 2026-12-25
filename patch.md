@@ -1,3 +1,21 @@
+## PATCH-20261225-01 — Per-exporter NetFlow sampling rate for exporters that do not report it
+
+- Settings → NetFlow gains "Sampling rate for exporters that do not report
+  it": one `ADDRESS N` per line (`ADDRESS = N`, `ADDRESS 1:N` and `#`
+  comments accepted), validated (IP address, N 2–16,777,216, no duplicates,
+  at most 256) and saved as `netflow_sampling_overrides` {canonical IP: N}.
+  Admin only, through the existing settings save; a rejected save keeps the
+  typed text on screen.
+- The collector reads the table on every packet, so a saved rate applies to
+  new flows without a restart. It is used only when the exporter reports no
+  rate (a reported rate always wins); such flows are scaled by N, marked
+  `sampling_source` = `operator`, saved with that rate in history and labelled
+  estimates on the traffic page. Malformed saved values are ignored. Saved
+  history is not rewritten.
+- Tests: 4 more in `tests/test_flw06_sampling_time.py` (parsing, precedence,
+  v5 and v9, settings save/reject/admin-only). Unit suite 6,056 passed
+  (4 sandbox-only failures). Release metadata regenerated.
+
 ## PATCH-20261224-01 — FLW-06 NetFlow sampling and exporter time
 
 - Sampling: v5 header sampling interval, v9 sampler options (SAMPLING_INTERVAL

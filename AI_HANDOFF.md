@@ -38,7 +38,8 @@ PATCH-20261223-05: CFG-02 config archive full-text search (`/config-search`,
 redaction-aware). PATCH-20261223-06: `/raw`, `/diff` and device-page config
 views are masked for non-admins; `username … secret N` now scrubbed.
 PATCH-20261224-01: FLW-06 NetFlow sampling scale-up and exporter-time placement
-(live and PG history). HA failover between real machines, devices, AlmaLinux and RPM not
+(live and PG history); PATCH-20261225-01 adds an admin-entered per-exporter
+rate for exporters that sample without reporting it. HA failover between real machines, devices, AlmaLinux and RPM not
 run.
 
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)
