@@ -7,7 +7,7 @@
     ]
   },
   "dataLicense": "CC0-1.0",
-  "documentNamespace": "https://netconfig.local/spdx/2.0.0-67.16/88179b870a45679aaeb0b95a5a2a5d10e9c3c439",
+  "documentNamespace": "https://netconfig.local/spdx/2.0.0-67.16/4fa299e5ef9711fd7fa2461c1d32d8174dc757ed",
   "files": [
     {
       "SPDXID": "SPDXRef-File-618cd5b83d62060ba3d027e3",
@@ -7662,11 +7662,11 @@
       "checksums": [
         {
           "algorithm": "SHA1",
-          "checksumValue": "36556a2dbc2a4e1472715bfd58fe6582a0e86b98"
+          "checksumValue": "0c989ac9c0f3e2e40f5f82d0c5f65f52b17fce63"
         },
         {
           "algorithm": "SHA256",
-          "checksumValue": "4894a7b0ab4e70b5661e6717f667c27704ad818ce24b229100fad691efa0550e"
+          "checksumValue": "14f46a26b7c3c20644de794ef82dca67390549f5620f502d1e668940bf6a32f7"
         }
       ],
       "copyrightText": "NOASSERTION",
@@ -16076,7 +16076,7 @@
       "licenseDeclared": "LicenseRef-Proprietary",
       "name": "netconfig",
       "packageVerificationCode": {
-        "packageVerificationCodeValue": "88179b870a45679aaeb0b95a5a2a5d10e9c3c439"
+        "packageVerificationCodeValue": "4fa299e5ef9711fd7fa2461c1d32d8174dc757ed"
       },
       "versionInfo": "2.0.0-67.16"
     }

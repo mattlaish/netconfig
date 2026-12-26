@@ -1,43 +1,23 @@
 ## PATCH-20261226-15 — ADP-14 Windows service sensors over SNMP
 
-- Totals: unit suite 6,290 passed (4 known sandbox-only failures); PG tier
-  110 passed (2 known protocol-fake failures needing CI SSH/SNMP).
 - Why: a stopped Windows service (DHCP, print spooler, an agent, SQL
   Server) could not be alerted on without a custom program sensor. The
-- Totals: unit suite 6,290 passed (4 known sandbox-only failures); PG tier
-  110 passed (2 known protocol-fake failures needing CI SSH/SNMP).
   Windows SNMP agent already lists started services, but in the
   LanManager MIB (enterprise 77), which vendor profiles cannot read for
-- Totals: unit suite 6,290 passed (4 known sandbox-only failures); PG tier
-  110 passed (2 known protocol-fake failures needing CI SSH/SNMP).
   Windows (it identifies under enterprise 311).
 - New `windows_services.py`. `winservice=NAME` (display name; spaces as
-- Totals: unit suite 6,290 passed (4 known sandbox-only failures); PG tier
-  110 passed (2 known protocol-fake failures needing CI SSH/SNMP).
   %20; at most 16 per device; validated on save and kept out of the port
   list). For devices with such a check only, the vendor poll also walks
-- Totals: unit suite 6,290 passed (4 known sandbox-only failures); PG tier
-  110 passed (2 known protocol-fake failures needing CI SSH/SNMP).
   svSvcName and svSvcOperatingState.
 - Sensor `host.windows_service` per name: active = OK, paused or pending =
-- Totals: unit suite 6,290 passed (4 known sandbox-only failures); PG tier
-  110 passed (2 known protocol-fake failures needing CI SSH/SNMP).
   warning, absent from a reported started-services table = not running
   (critical), no table reported = Unknown. Case-insensitive display-name
-- Totals: unit suite 6,290 passed (4 known sandbox-only failures); PG tier
-  110 passed (2 known protocol-fake failures needing CI SSH/SNMP).
   match; channel with the state; removing the directive removes the
   sensor. Editor group "Windows services (SNMP)". Windows processes and
-- Totals: unit suite 6,290 passed (4 known sandbox-only failures); PG tier
-  110 passed (2 known protocol-fake failures needing CI SSH/SNMP).
   disks are already covered by ADP-13 process checks and the existing
   HOST-RESOURCES sensors; performance counters remain open (ADP-14 stays
-- Totals: unit suite 6,290 passed (4 known sandbox-only failures); PG tier
-  110 passed (2 known protocol-fake failures needing CI SSH/SNMP).
   partial).
 - Tests: `tests/test_adp14_windows_services.py` (3: tokens with spaces,
-- Totals: unit suite 6,290 passed (4 known sandbox-only failures); PG tier
-  110 passed (2 known protocol-fake failures needing CI SSH/SNMP).
   states and absence, poll walks only configured devices → sensor →
   stopped service critical).
 - Totals: unit suite 6,290 passed (4 known sandbox-only failures); PG tier
