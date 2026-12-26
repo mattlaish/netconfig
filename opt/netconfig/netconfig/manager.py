@@ -1186,6 +1186,9 @@ class Manager:
         # ADP-19: standard MIB-2 hardware tables, independent of any vendor profile.
         from .hardware_mib import STANDARD_ROOTS
         standard=STANDARD_ROOTS if self.settings.get("snmp_standard_hardware", True) else ()
+        from .host_processes import configured as process_checks, ROOTS as PROCESS_ROOTS
+        if process_checks(dev):
+            standard=tuple(standard)+PROCESS_ROOTS      # ADP-13: only for devices with process checks
         if not roots and not standard:
             save_vendor([],0)
             return {"objects": 0, "roots": 0, "skipped": "no matching vendor profile or MIB objects"}

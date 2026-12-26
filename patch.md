@@ -1,3 +1,27 @@
+## PATCH-20261226-07 — ADP-13 process sensors over SNMP
+
+- Why: there was no way to alert when a service process (nginx, sshd,
+  a database, an agent) stopped on a server, short of writing a custom
+  program sensor.
+- New `host_processes.py`. `process=NAME` or `process=NAME:MIN` (MIN 1-1000,
+  at most 16 per device) in a system device's ports/markers field. Strictly
+  validated when the device is saved; the port parser skips these tokens.
+- Only for devices with a process check, the vendor poll also walks the
+  standard HOST-RESOURCES-MIB process table (hrSWRunName, hrSWRunStatus;
+  bounded), implemented by Linux Net-SNMP and Windows SNMP agents.
+- Sensor `host.process` per name: number of running/runnable processes
+  (case-insensitive exact name; Linux reports at most 15 characters, Windows
+  the executable name). At least MIN = OK, fewer = critical, no process
+  table reported = Unknown (never "zero processes"). Channel with count and
+  health; removing the directive removes the sensor. Editor group
+  "Processes (SNMP)".
+- systemd unit state and load averages are not covered; ADP-13 stays partial.
+- Tests: `tests/test_adp13_process_sensors.py` (4: tokens and ports kept
+  apart, counting and statuses, missing table, poll walks only configured
+  devices → sensor → critical → removal).
+- Unit suite 6,240 passed (4 sandbox-only failures); PostgreSQL tier 109
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
 ## PATCH-20261226-06 — FLW-03 exporter identity, aliases and observation domains
 
 - Why: an exporter was linked to a device only when its source address was

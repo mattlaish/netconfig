@@ -14,6 +14,10 @@ def advanced_checks(dev, *, strict=False):
     for adapter in (dns_adapter, ntp_adapter, sql_health_adapter, vcenter_adapter, mail_adapter, ldap_adapter, script_adapter, k8s_adapter, radius_adapter, http_content_adapter,
                     hyperv_adapter, azure_health_adapter, cloud_read_adapter):
         result.update(adapter.configured(dev, strict=strict))
+    if strict:
+        # Process checks are SNMP sensors, not saved check targets; validate the syntax only.
+        from .host_processes import configured as process_checks
+        process_checks(dev, strict=True)
     return result
 
 
@@ -322,6 +326,7 @@ EDITOR_GROUPS = (
     ('k8s', 'Kubernetes cluster', ('k8s-check=',)),
     ('radius', 'RADIUS', ('radius-check=',)),
     ('http_content', 'HTTP content / JSON', ('http-check=',)),
+    ('process', 'Processes (SNMP)', ('process=',)),
 )
 EDITOR_FIELDS = ('monitor_editor', 'monitor_editor_token', 'monitor_replace',
                  'monitor_edit_http', 'monitor_edit_http_row', 'monitor_edit_http_status', 'monitor_edit_ntp_limit') + tuple('monitor_edit_'+kind for kind, _, _ in EDITOR_GROUPS)
