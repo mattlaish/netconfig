@@ -316,6 +316,13 @@ CREATE TABLE IF NOT EXISTS manual_discovery_runs (
     state TEXT NOT NULL, actor TEXT NOT NULL, plan_json TEXT NOT NULL,
     results_json TEXT NOT NULL DEFAULT '[]'
 );
+-- DSC-01 administrator-approved discovery ranges and their scan limits.
+CREATE TABLE IF NOT EXISTS discovery_ranges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, cidr TEXT NOT NULL,
+    excludes TEXT NOT NULL DEFAULT '[]', max_hosts INTEGER NOT NULL, rate INTEGER NOT NULL,
+    parallelism INTEGER NOT NULL, expires_ts REAL NOT NULL, reason TEXT NOT NULL,
+    approved_by TEXT NOT NULL DEFAULT '', approved_ts REAL NOT NULL, revoked_ts REAL, revoked_by TEXT
+);
 
 -- ---- users / RBAC ----------------------------------------------------------
 -- Console authentication is user-based (PBKDF2, suite standard). This is

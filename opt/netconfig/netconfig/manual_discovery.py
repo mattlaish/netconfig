@@ -33,28 +33,69 @@ def _net(value):
     return net
 
 
-def plan(scopes, excludes):
+def _ordinary(ip):
+    return not (ip.is_multicast or ip.is_unspecified or ip.is_loopback or ip.is_link_local or ip.is_reserved
+                or str(ip)=='255.255.255.255')
+
+
+def plan(scopes, excludes, ranges=()):
+    """Exact destinations. Scopes inside one approved range (DSC-01) use that
+    range's limits; other scopes keep the ad hoc limits. Exclusions of every
+    active range always apply."""
     if len(scopes)>16 or len(excludes)>16 or not scopes:
         raise ValueError('Provide 1–16 approved scopes and at most 16 exclusions.')
-    nets = [_net(s) for s in scopes]
+    approved=[(ipaddress.IPv4Network(r['cidr']),r) for r in ranges]
+    nets=[]
+    owners=set()
+    for raw in scopes:
+        try:
+            net=ipaddress.ip_network(str(raw).strip(),strict=True)
+        except ValueError as exc:
+            raise ValueError('Use exact literal IPv4 addresses or canonical CIDRs; no hostnames.') from exc
+        owner=next((r for rn,r in approved if net.version==4 and net.subnet_of(rn)),None)
+        if owner is None:
+            net=_net(raw)
+        owners.add(owner['id'] if owner else None)
+        nets.append(net)
+    if len(owners)>1:
+        raise ValueError('Scan inside one approved range at a time, or only ad hoc addresses outside every range.')
+    owner=next((r for _,r in approved if r['id'] in owners),None)
     # Exclusions may be broader than an included prefix; never expand them.
     try:
         omitted = [ipaddress.IPv4Network(str(x).strip(),strict=True) for x in excludes]
     except ValueError as exc:
         raise ValueError('Exclusions must be exact literal IPv4 addresses or canonical CIDRs.') from exc
+    never=[ipaddress.IPv4Network(x) for _,r in approved for x in r['excludes']]
+    limit=owner['max_hosts'] if owner else MAX_HOSTS
     hosts=set()
     for net in nets:
         for ip in net.hosts():
-            if any(ip in n for n in omitted):
+            if any(ip in n for n in omitted) or any(ip in n for n in never):
                 continue
-            if ip.is_multicast or ip.is_unspecified or ip.is_loopback or ip.is_link_local or ip.is_reserved or str(ip)=='255.255.255.255':
+            if not _ordinary(ip):
+                if owner:
+                    continue
                 raise ValueError('Discovery supports ordinary unicast destinations only.')
             hosts.add(ip)
-    if not 1<=len(hosts)<=MAX_HOSTS:
-        raise ValueError('Approved discovery must contain 1–16 unique hosts after exclusions.')
-    return {'scopes':sorted(set(map(str,nets))), 'excludes':sorted(set(map(str,omitted))),
-            'hosts':[str(ip) for ip in sorted(hosts)], 'packets':1, 'timeout_ms':500,
-            'min_start_gap_seconds':MIN_START_GAP, 'parallelism':1}
+            if len(hosts)>limit:
+                raise ValueError(f'Approved discovery must contain 1–{limit} unique hosts after exclusions'
+                                 + (f' (limit of range {owner["name"]}).' if owner else '.'))
+    if not hosts:
+        raise ValueError(f'Approved discovery must contain 1–{limit} unique hosts after exclusions.')
+    out={'scopes':sorted(set(map(str,nets))), 'excludes':sorted(set(map(str,omitted))),
+         'hosts':[str(ip) for ip in sorted(hosts)], 'packets':1, 'timeout_ms':500,
+         'min_start_gap_seconds':MIN_START_GAP, 'parallelism':1}
+    if owner:
+        from .discovery_ranges import run_seconds
+        out.update(range={'id':owner['id'],'name':owner['name'],'cidr':owner['cidr'],'approved_ts':owner['approved_ts']},
+                   min_start_gap_seconds=1.0/owner['rate'], parallelism=owner['parallelism'],
+                   run_seconds=run_seconds(len(hosts),owner['rate'],owner['parallelism']))
+    return out
+
+
+def plan_for(manager, scopes, excludes):
+    from .discovery_ranges import active
+    return plan(scopes, excludes, active(manager))
 
 
 def _features(manager):
@@ -130,10 +171,28 @@ def _hints(manager, host, now):
                 'hints_truncated':False,'profiles':profiles,'managed_identity_matches':matches}
 
 
-def scan(manager, approved, actor):
-    """Reserve one bounded scan; release DB lock before every actual probe."""
+def _deadline_of(row):
+    try:
+        return row['created']+float(json.loads(row['plan_json']).get('run_seconds') or RUN_SECONDS)
+    except (TypeError, ValueError):
+        return row['created']+RUN_SECONDS
+
+
+def _probe(host):
+    result=icmp.check(host,count=1,timeout_limit=1,timeout_ms=500)
+    try:
+        icmp.validate_result(result,{'packets':1})
+        return {'up':'RESPONDED','down':'NO_ICMP_REPLY','unknown':'UNKNOWN'}[result['status']]
+    except (KeyError,ValueError,TypeError):
+        return 'UNKNOWN'
+
+
+def scan(manager, approved, actor, background=False):
+    """Reserve one bounded scan; release DB lock before every actual probe.
+    With ``background`` the probes run in a thread and the run id returns
+    once the reservation is saved."""
     _features(manager)
-    fresh=plan(approved['scopes'],approved['excludes'])
+    fresh=plan_for(manager,approved['scopes'],approved['excludes'])
     if fresh!=approved:
         raise ValueError('Approved discovery scope changed; preview again.')
     if not _SCAN_LOCK.acquire(blocking=False):
@@ -144,52 +203,92 @@ def scan(manager, approved, actor):
     try:
         with write_transaction(conn):
             _features(manager)
-            if conn.execute("SELECT 1 FROM manual_discovery_runs WHERE state='RUNNING' AND created>?",(created-RUN_SECONDS,)).fetchone():
-                raise ValueError('A discovery is already running; review its result first.')
+            for row in conn.execute("SELECT created, plan_json FROM manual_discovery_runs WHERE state='RUNNING'").fetchall():
+                if _deadline_of(row)>created:
+                    raise ValueError('A discovery is already running; review its result first.')
             if conn.execute('SELECT COUNT(*) AS n FROM manual_discovery_runs').fetchone()['n']>=MAX_RUNS:
                 raise ValueError('Discovery evidence budget reached; retain and review previous runs.')
             conn.execute("UPDATE manual_discovery_runs SET state='INTERRUPTED',completed=? WHERE state='RUNNING'",(created,))
             conn.execute("INSERT INTO manual_discovery_runs(id,created,state,actor,plan_json) VALUES(?,?,'RUNNING',?,?)",
                          (ident,created,str(actor)[:128],json.dumps(fresh,sort_keys=True)))
-            manager.db.audit(actor,'manual_discovery_start',ident,f"hosts={len(fresh['hosts'])};one packet;sequential")
-        results=[]
-        deadline=time.monotonic()+RUN_SECONDS-5
+            scope=f" range={fresh['range']['name']}" if fresh.get('range') else ''
+            manager.db.audit(actor,'manual_discovery_start',ident,
+                             f"hosts={len(fresh['hosts'])};one packet;parallelism={fresh['parallelism']}{scope}")
+    except BaseException:
+        _SCAN_LOCK.release()
+        raise
+    if background:
+        threading.Thread(target=_execute,args=(manager,fresh,ident,created,actor),daemon=True,
+                         name=f'discovery-{ident[:8]}').start()
+    else:
+        _execute(manager,fresh,ident,created,actor)
+    return ident
+
+
+def _execute(manager, fresh, ident, created, actor):
+    from concurrent.futures import ThreadPoolExecutor
+    from .discovery_ranges import still_active
+    conn=manager.db.conn
+    budget=float(fresh.get('run_seconds') or RUN_SECONDS)
+    owner=fresh.get('range')
+    gap=float(fresh['min_start_gap_seconds'])
+    results=[]
+    try:
+        deadline=time.monotonic()+budget-5
         last=None
+
+        def admitted():
+            _features(manager)
+            if time.monotonic()>=deadline or time.time()-created>=budget-5:
+                raise RuntimeError('Discovery deadline exceeded.')
+            current=conn.execute("SELECT state FROM manual_discovery_runs WHERE id=?",(ident,)).fetchone()
+            if not current or current['state']!='RUNNING':
+                raise RuntimeError('Discovery claim no longer current.')
+            if owner and not still_active(manager,owner['id'],owner['approved_ts']):
+                raise RuntimeError('The approved range was revoked or expired.')
+
+        def save():
+            with write_transaction(conn):
+                if not conn.execute("UPDATE manual_discovery_runs SET results_json=? WHERE id=? AND state='RUNNING'",
+                                    (json.dumps(results,sort_keys=True),ident)).rowcount:
+                    raise RuntimeError('Discovery claim lost.')
+
         try:
-            for host in fresh['hosts']:
-                _features(manager)
-                if time.monotonic()>=deadline or time.time()-created>=RUN_SECONDS-5:
-                    raise RuntimeError('Discovery deadline exceeded.')
-                current=conn.execute("SELECT state FROM manual_discovery_runs WHERE id=?",(ident,)).fetchone()
-                if not current or current['state']!='RUNNING':
-                    raise RuntimeError('Discovery claim no longer current.')
-                known=_managed(manager,host)
-                if known:
-                    state='ALREADY_MANAGED'
-                else:
-                    if last is not None:
-                        time.sleep(max(0,MIN_START_GAP-(time.monotonic()-last)))
-                    _features(manager)
-                    last=time.monotonic()
-                    result=icmp.check(host,count=1,timeout_limit=1,timeout_ms=500)
-                    try:
-                        icmp.validate_result(result,{'packets':1})
-                        state={'up':'RESPONDED','down':'NO_ICMP_REPLY','unknown':'UNKNOWN'}[result['status']]
-                    except (KeyError,ValueError,TypeError):
-                        state='UNKNOWN'
-                now=time.time()
-                result={'host':host,'state':state,'managed':known,'observed_at':now,'hints':_hints(manager,host,now)}
-                results.append(result)
-                with write_transaction(conn):
-                    if not conn.execute("UPDATE manual_discovery_runs SET results_json=? WHERE id=? AND state='RUNNING'",(json.dumps(results,sort_keys=True),ident)).rowcount:
-                        raise RuntimeError('Discovery claim lost.')
+            hosts=list(fresh['hosts'])
+            width=max(1,int(fresh['parallelism']))
+            with ThreadPoolExecutor(max_workers=width) as pool:
+                for start in range(0,len(hosts),width):
+                    batch=[]
+                    for host in hosts[start:start+width]:
+                        admitted()
+                        known=_managed(manager,host)
+                        if known:
+                            batch.append((host,known,None))
+                            continue
+                        if last is not None:
+                            time.sleep(max(0,gap-(time.monotonic()-last)))
+                        admitted()
+                        last=time.monotonic()
+                        batch.append((host,known,pool.submit(_probe,host)))
+                    failure=None
+                    for host,known,future in batch:
+                        try:
+                            state='ALREADY_MANAGED' if future is None else future.result()
+                        except Exception as exc:
+                            failure=failure or exc
+                            continue
+                        now=time.time()
+                        results.append({'host':host,'state':state,'managed':known,'observed_at':now,
+                                        'hints':_hints(manager,host,now)})
+                    save()
+                    if failure is not None:
+                        raise failure
             state='PENDING_REVIEW'
         except Exception:
             state='INTERRUPTED'
         with write_transaction(conn):
             conn.execute("UPDATE manual_discovery_runs SET state=?,completed=? WHERE id=? AND state='RUNNING'",(state,time.time(),ident))
             manager.db.audit(actor,'manual_discovery_finish',ident,f"state={state};observations={len(results)}")
-        return ident
     finally:
         _SCAN_LOCK.release()
 

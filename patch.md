@@ -1,3 +1,40 @@
+## PATCH-20261226-17 — DSC-01 approved discovery ranges
+
+- Why: discovery scope was chosen per scan by whoever could run it, capped
+  at 16 addresses, with no standing approval saying which networks may be
+  probed, how fast, or which addresses must never be touched.
+- New `discovery_ranges.py` and table `discovery_ranges` (SQLite and
+  PostgreSQL serial table). An administrator approves an IPv4 prefix (/20
+  or longer, ordinary unicast) with a reason, an expiry (1–365 days),
+  hosts per run (1–256), probe starts per second (1–20), probes in flight
+  (1–8) and never-probe addresses inside it. Active ranges cannot overlap,
+  so one set of limits applies to an address. Approval and revocation are
+  audited.
+- `manual_discovery.plan` (now via `plan_for`): scopes inside one active
+  range use its limits; mixing ranges or a range with ad hoc addresses is
+  refused; ad hoc scopes outside every range keep the existing 32-address
+  scope / 16-host limits. Never-probe addresses of every active range are
+  removed from every scan, ad hoc ones included. Nothing widens a range.
+- `manual_discovery.scan`: probes run in batches of the range's
+  parallelism with starts spaced by its rate, deadline derived from the
+  plan (at most 527 s at the largest limits); each probe first re-checks
+  the feature switches, the run claim and that the range is still active
+  with the same approval — revocation or expiry stops the scan and keeps
+  what was observed (INTERRUPTED). A preview that named a revoked range
+  is refused at scan time. Range scans from the Web run in the background
+  (the run shows "n of N so far"); ad hoc scans keep the previous
+  synchronous behaviour. No enrollment or review rule changed.
+- Discovery page: approved ranges panel (limits, state, approval reason,
+  revoke), admin-only approval form, range limits shown in the preview.
+- DSC-01 moves from review_required to partial.
+- Tests: `tests/test_dsc01_discovery_ranges.py` (4: approval limits,
+  overlap, revoke and audit; plan limits, mixing refusal and global
+  exclusions; background parallel scan within the parallelism limit,
+  managed addresses skipped, revocation mid-scan; pages and permissions).
+  Native PostgreSQL: `test_native_discovery_range_background_scan`.
+- Totals: unit suite 6,298 passed (4 known sandbox-only failures); PG tier
+  112 passed (2 known protocol-fake failures needing CI SSH/SNMP).
+
 ## PATCH-20261226-16 — CFG-07 advisory and end-of-support matching
 
 - Why: nothing told an operator which devices run a version with a known

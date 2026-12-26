@@ -258,8 +258,47 @@ class WebOptionalMixin:
         if not self._optional_allowed(sess, "discovery_enrollment"):
             return
         from . import manual_discovery as discovery
-        body = ('<div class=panel><h2>Manual IPv4 discovery</h2><p>Approve literal unicast scope and exclusions first. '
-                'At most 16 destinations, one packet per host, no automatic device enrollment. No reply is not proof of absence.</p>'
+        from . import discovery_ranges
+        from .web import _can
+        admin=_can(sess['role'],'settings')
+        now=time.time()
+
+        def range_state(r):
+            if r['revoked_ts']:
+                return 'revoked by '+e(r['revoked_by'] or '')
+            if r['expires_ts']<=now:
+                return 'expired'
+            return 'active until '+time.strftime('%Y-%m-%d',time.gmtime(r['expires_ts']))
+        rows=''.join(
+            '<tr><td>'+e(r['name'])+'</td><td><code>'+e(r['cidr'])+'</code></td><td>'+(e(', '.join(r['excludes'])) or '—')+'</td>'
+            f'<td>{r["max_hosts"]} hosts · {r["rate"]}/s · {r["parallelism"]} in flight</td>'
+            '<td>'+range_state(r)+'</td><td class=muted>'+e(r['approved_by'])+': '+e(r['reason'])+'</td>'
+            + (f'<td><form method=post action="/discovery-action" style="margin:0">{self._csrf_field()}'
+               f'<input type=hidden name=range value="{r["id"]}"><button class="btn ghost" name=action value=revoke-range>Revoke</button></form></td>'
+               if admin and not r['revoked_ts'] and r['expires_ts']>now else ('<td></td>' if admin else ''))
+            + '</tr>' for r in discovery_ranges.listing(self.manager))
+        body = ('<div class=panel><h2>Approved discovery ranges</h2><p class=muted>Scans inside an approved range may cover up to '
+                'its hosts-per-run limit at its probe rate and parallelism, and run in the background. Addresses excluded by '
+                'any active range are never probed. Ranges do not overlap and are never widened by a scan.</p>'
+                '<table><tr><th>Name</th><th>Prefix</th><th>Never probe</th><th>Limits</th><th>State</th><th>Approval</th>'
+                + ('<th></th>' if admin else '') + '</tr>'
+                + (rows or f'<tr><td colspan={7 if admin else 6} class=muted>No approved ranges; only ad hoc discovery of up to 16 addresses is possible.</td></tr>')
+                + '</table>')
+        if admin:
+            body += (f'<form method=post action="/discovery-action">{self._csrf_field()}'
+                     '<div class=row><div><label>Name</label><input name=name required maxlength=64></div>'
+                     '<div><label>IPv4 prefix (/20 or longer)</label><input name=cidr required maxlength=18 placeholder="10.20.0.0/24"></div>'
+                     '<div><label>Valid for (days, 1–365)</label><input name=days type=number min=1 max=365 value=30 required></div></div>'
+                     '<div class=row><div><label>Hosts per run (1–256)</label><input name=max_hosts type=number min=1 max=256 value=64 required></div>'
+                     '<div><label>Probe starts per second (1–20)</label><input name=rate type=number min=1 max=20 value=4 required></div>'
+                     '<div><label>Probes in flight (1–8)</label><input name=parallelism type=number min=1 max=8 value=2 required></div></div>'
+                     '<label>Never probe (IPv4 addresses or prefixes inside the range, one per line)</label><textarea name=excludes maxlength=1024></textarea>'
+                     '<label>Reason</label><input name=reason required maxlength=300>'
+                     '<button name=action value=approve-range>Approve range</button></form>')
+        body += '</div>'
+        body += ('<div class=panel><h2>Manual IPv4 discovery</h2><p>Approve literal unicast scope and exclusions first. '
+                 'Outside an approved range: at most 16 destinations. One packet per host, no automatic device enrollment. '
+                 'No reply is not proof of absence.</p>'
                 f'<form method=post action="/discovery-action">{self._csrf_field()}'
                 '<label>Approved IPv4 addresses or CIDRs (one per line)</label><textarea name=scopes required maxlength=1024></textarea>'
                 '<label>Excluded IPv4 addresses or CIDRs</label><textarea name=excludes maxlength=1024></textarea>'
@@ -267,11 +306,15 @@ class WebOptionalMixin:
         if preview:
             token=secrets.token_urlsafe(24)
             sess['discovery_preview']={'token':token,'plan':preview,'created':time.time()}
-            body += ('<div class=panel><h2>Review exact destinations</h2><p>'+e(', '.join(preview['hosts']))+'</p>'
+            within=preview.get('range')
+            limits=(f"<p class=muted>Inside approved range {e(within['name'])} ({e(within['cidr'])}): {len(preview['hosts'])} hosts, "
+                    f"{preview['parallelism']} in flight, at most {preview['run_seconds']} s; runs in the background.</p>" if within else '')
+            body += ('<div class=panel><h2>Review exact destinations</h2>'+limits+'<p>'+e(', '.join(preview['hosts']))+'</p>'
                      f'<form method=post action="/discovery-action">{self._csrf_field()}'
                      f'<input type=hidden name=token value="{e(token)}"><button name=action value=scan>Run reviewed discovery</button></form></div>')
         for run in discovery.runs(self.manager):
-            body += '<div class=panel><h2>Discovery '+e(run['id'])+'</h2><p>'+e(run['state'])+'</p><table><tr><th>Address</th><th>Observation</th><th>Saved identity hints</th></tr>'
+            progress=f" — {len(run['results'])} of {len(run['plan']['hosts'])} addresses so far; reload to update" if run['state']=='RUNNING' else ''
+            body += '<div class=panel><h2>Discovery '+e(run['id'])+'</h2><p>'+e(run['state'])+progress+'</p><table><tr><th>Address</th><th>Observation</th><th>Saved identity hints</th></tr>'
             for result in run['results']:
                 body += '<tr><td>'+e(result['host'])+'</td><td>'+e(result['state'])+'</td><td><pre>'+e(json.dumps(result['hints'],indent=2))+'</pre></td></tr>'
             body += '</table>'
@@ -303,13 +346,30 @@ class WebOptionalMixin:
                     if len(raw)>1024:
                         raise ValueError('Discovery scope is too large.')
                     return [v.strip() for v in raw.splitlines() if v.strip()]
-                return self._discovery_page(sess,preview=discovery.plan(lines('scopes'),lines('excludes')))
+                return self._discovery_page(sess,preview=discovery.plan_for(self.manager,lines('scopes'),lines('excludes')))
             if action=='scan':
                 pending=sess.pop('discovery_preview',None)
                 if not pending or not 0<=time.time()-pending['created']<=600 or not secrets.compare_digest(pending['token'],value(form,'token')):
                     raise ValueError('Preview the exact scope again before discovery.')
-                ident=discovery.scan(self.manager,pending['plan'],sess['username'])
-                return self._discovery_page(sess,flash='Discovery recorded: '+ident)
+                background=bool(pending['plan'].get('range'))
+                ident=discovery.scan(self.manager,pending['plan'],sess['username'],background=background)
+                return self._discovery_page(sess,flash=('Discovery started in the background: ' if background else 'Discovery recorded: ')+ident)
+            if action in ('approve-range','revoke-range'):
+                from . import discovery_ranges
+                from .web import _can
+                if not _can(sess['role'],'settings'):
+                    return self._send(self._page('Manual discovery','<div class="err">Admin only.</div>',sess),403)
+                if action=='revoke-range':
+                    name=discovery_ranges.revoke(self.manager,sess['username'],int(value(form,'range') or 0))
+                    return self._discovery_page(sess,flash=f'Range {name} revoked; a running scan inside it stops at its next probe.')
+                raw=value(form,'excludes')
+                if len(raw)>1024:
+                    raise ValueError('Too many exclusions.')
+                discovery_ranges.approve(self.manager,sess['username'],name=value(form,'name'),cidr=value(form,'cidr'),
+                                         excludes=[v.strip() for v in raw.splitlines() if v.strip()],
+                                         max_hosts=value(form,'max_hosts'),rate=value(form,'rate'),
+                                         parallelism=value(form,'parallelism'),days=value(form,'days'),reason=value(form,'reason'))
+                return self._discovery_page(sess,flash=f"Range {value(form,'name')} approved.")
             if action=='review':
                 discovery.review(self.manager,value(form,'run'),sess['username'])
                 return self._discovery_page(sess,flash='Review recorded; inventory unchanged.')

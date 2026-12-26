@@ -1239,6 +1239,33 @@ def test_native_advisory_import_replace_and_match(isolated_schema,tmp_path,monke
     finally:m.close()
 
 
+def test_native_discovery_range_background_scan(isolated_schema,tmp_path,monkeypatch):
+    """DSC-01 on PostgreSQL: serial range rows, overlap refusal, background parallel scan, revocation."""
+    from netconfig import discovery_ranges as ranges, manual_discovery as discovery, icmp, optional_features
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'discovery-range-fixture')
+    try:
+        m.settings.update(optional_discovery_enrollment=True,optional_icmp_checks=True)
+        optional_features.publish(m,m.settings)
+        monkeypatch.setattr(icmp,'check',lambda host,**kw:icmp.parse_output(
+            '1 packets transmitted, 1 received\nrtt min/avg/max/mdev = 1/1/1/0 ms',0,1))
+        rid=ranges.approve(m,'admin',name='lab',cidr='198.51.100.0/28',excludes=['198.51.100.9'],max_hosts=16,
+                           rate=20,parallelism=4,days=7,reason='native')
+        with pytest.raises(ValueError,match='overlaps'):
+            ranges.approve(m,'admin',name='x',cidr='198.51.100.0/29',excludes=[],max_hosts=8,rate=5,parallelism=1,days=1,reason='x')
+        p=discovery.plan_for(m,['198.51.100.0/28'],[])
+        assert p['range']['id']==rid and '198.51.100.9' not in p['hosts']
+        discovery.scan(m,p,'oper',background=True)
+        for _ in range(250):
+            if discovery.runs(m)[0]['state']!='RUNNING':
+                break
+            time.sleep(0.02)
+        run=discovery.runs(m)[0]
+        assert run['state']=='PENDING_REVIEW' and len(run['results'])==13
+        ranges.revoke(m,'admin',rid)
+        assert ranges.active(m)==[] and ranges.listing(m)[0]['revoked_by']=='admin'
+    finally:m.close()
+
+
 def test_native_path_traces_save_history_and_cooldown(isolated_schema,tmp_path,monkeypatch):
     """NET-07 on PostgreSQL: a measured path is saved, annotated, compared and rate limited."""
     from test_web_ux import _device
