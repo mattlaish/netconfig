@@ -1,3 +1,28 @@
+## PATCH-20261226-08 — IPFIX classification fields (FLW-09 / FLW-02)
+
+- Why: the IPFIX decoder is a strict subset that rejects a whole template
+  containing any element outside its list. Most real exporters include
+  ToS, interfaces and AS numbers in their templates, so those authorized
+  IPFIX sessions were refused outright, and FLW-09 classification was
+  v5/v9 only.
+- `ipfix_offline` now also accepts the standard fixed-width elements
+  ipClassOfService (5), ingressInterface (10), egressInterface (14),
+  bgpSourceAsNumber (16), bgpDestinationAsNumber (17) and flowDirection
+  (61), with their registered widths. Enterprise, variable-length and
+  unknown elements are still rejected, as before.
+- `ipfix_runtime._canonical` keeps the existing required field profiles and
+  treats these as optional: DSCP from ToS, AS and interfaces only when
+  non-zero, direction ingress/egress. They are row fields, never part of
+  the audited provenance, and flow into the QoS / AS / Apps view and the
+  PostgreSQL history columns added in PATCH-20261226-03.
+- The application ID (variable-length IE 95) is still not supported for
+  IPFIX.
+- Tests: `tests/test_flw09_ipfix_classification.py` (3: decoder widths,
+  authorized session → ring → history queue → analysis, profiles without
+  classification unchanged); existing IPFIX/D01 suites pass unchanged.
+- Unit suite 6,243 passed (4 sandbox-only failures); PostgreSQL tier 109
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
 ## PATCH-20261226-07 — ADP-13 process sensors over SNMP
 
 - Why: there was no way to alert when a service process (nginx, sshd,

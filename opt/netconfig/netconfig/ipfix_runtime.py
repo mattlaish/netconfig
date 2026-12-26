@@ -303,11 +303,14 @@ def _canonical(message, profile, revision, epoch, now):
     common = {'octetDeltaCount', 'packetDeltaCount', 'protocolIdentifier',
               'sourceTransportPort', 'destinationTransportPort'}
     times = {'flowStartSeconds', 'flowEndSeconds'}
+    # Optional exporter classification (FLW-09); never part of provenance.
+    classification = {'ipClassOfService', 'ingressInterface', 'egressInterface',
+                      'bgpSourceAsNumber', 'bgpDestinationAsNumber', 'flowDirection'}
     for index, record in enumerate(message.records):
         values = dict(record.fields)
         v4 = {'sourceIPv4Address', 'destinationIPv4Address'}
         v6 = {'sourceIPv6Address', 'destinationIPv6Address'}
-        keys = set(values)
+        keys = set(values) - classification
         pair = v4 if v4 <= keys else v6
         if keys not in (common | pair, common | pair | times):
             raise IPFIXDecodeError('unsupported canonical field profile')
@@ -321,10 +324,19 @@ def _canonical(message, profile, revision, epoch, now):
                     template_id=record.template_id, record_index=index,
                     flow_start_seconds=values.get('flowStartSeconds'), flow_end_seconds=values.get('flowEndSeconds'))
         exporter = source_key(profile)
-        rows.append(dict(ts=now, exporter=exporter, src=src, dst=dst,
-                         sport=values['sourceTransportPort'], dport=values['destinationTransportPort'],
-                         proto=proto_name(values['protocolIdentifier']), packets=values['packetDeltaCount'],
-                         bytes=values['octetDeltaCount'], ipfix_provenance=validated_provenance(prov, exporter)))
+        row = dict(ts=now, exporter=exporter, src=src, dst=dst,
+                   sport=values['sourceTransportPort'], dport=values['destinationTransportPort'],
+                   proto=proto_name(values['protocolIdentifier']), packets=values['packetDeltaCount'],
+                   bytes=values['octetDeltaCount'], ipfix_provenance=validated_provenance(prov, exporter))
+        if 'ipClassOfService' in values:
+            row['dscp'] = (values['ipClassOfService'] >> 2) & 0x3F
+        for ie, key in (('bgpSourceAsNumber', 'src_as'), ('bgpDestinationAsNumber', 'dst_as'),
+                        ('ingressInterface', 'in_if'), ('egressInterface', 'out_if')):
+            if values.get(ie):                       # 0 = not known to the exporter
+                row[key] = values[ie]
+        if values.get('flowDirection') in (0, 1):
+            row['direction'] = ('ingress', 'egress')[values['flowDirection']]
+        rows.append(row)
     return rows
 
 

@@ -61,7 +61,8 @@ PATCH-20261226-03: FLW-09 NetFlow DSCP/AS/interfaces/direction and exporter (NBA
 PATCH-20261226-04: INV-02 ENTITY-MIB hardware inventory (model/serial/revisions/modules; device panel, /hardware-inventory, CSV).
 PATCH-20261226-05: INV-03 endpoint first/last seen and direct-port moves (learned path excluded; /endpoint-moves).
 PATCH-20261226-06: FLW-03 exporter aliases, interface-address matching and observation domains.
-PATCH-20261226-07: ADP-13 process sensors (process=NAME[:MIN], HOST-RESOURCES hrSWRunTable). HA failover between real machines, devices, AlmaLinux and RPM not
+PATCH-20261226-07: ADP-13 process sensors (process=NAME[:MIN], HOST-RESOURCES hrSWRunTable).
+PATCH-20261226-08: IPFIX accepts and maps ToS/DSCP, AS, interfaces, direction (FLW-09/FLW-02). HA failover between real machines, devices, AlmaLinux and RPM not
 run.
 
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)

@@ -29,6 +29,13 @@ _FIELDS = {
     28: ('destinationIPv6Address', 16, 16),
     150: ('flowStartSeconds', 4, 4),
     151: ('flowEndSeconds', 4, 4),
+    # FLW-09 classification IEs (fixed width, RFC 7012 / IANA registry).
+    5: ('ipClassOfService', 1, 1),
+    10: ('ingressInterface', 1, 4),
+    14: ('egressInterface', 1, 4),
+    16: ('bgpSourceAsNumber', 1, 4),
+    17: ('bgpDestinationAsNumber', 1, 4),
+    61: ('flowDirection', 1, 1),
 }
 _ADDRESS = frozenset((8, 12, 27, 28))
 MAX_TEMPLATES = 128
