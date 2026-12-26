@@ -69,7 +69,8 @@ PATCH-20261226-11: SLA-09 scheduled group availability in report runs (CSV, prin
 PATCH-20261226-12: INV-04 observed IP use in local IPAM from ARP history (utilization, last seen, free candidates).
 PATCH-20261226-13: NTF-10 compact alert emails (reason, value, times, links via web_public_url).
 PATCH-20261226-14: INV-07 CMDB export (chosen fields/scope, CSV/JSON, /api/v1/inventory-export; no credentials).
-PATCH-20261226-15: ADP-14 Windows service sensors (winservice=NAME, LanManager svSvcTable). HA failover between real machines, devices, AlmaLinux and RPM not
+PATCH-20261226-15: ADP-14 Windows service sensors (winservice=NAME, LanManager svSvcTable).
+PATCH-20261226-16: CFG-07 advisory and end-of-support matching (imported netconfig-advisories-1 JSON, ENTITY-MIB model/version, stale sources, firmware fixes). HA failover between real machines, devices, AlmaLinux and RPM not
 run.
 
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)

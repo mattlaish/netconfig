@@ -463,6 +463,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/ip-conflicts": lambda s: self._ip_conflicts_page(q, s),
             "/hardware-inventory": lambda s: self._hardware_inventory_page(q, s),
             "/firmware": lambda s: self._firmware_page(q, s),
+            "/advisories": lambda s: self._advisories_page(q, s),
             "/report-run": lambda s: self._report_run_download(q, s),
             "/cmdb-export": lambda s: self._cmdb_export_page(q, s),
             "/account": lambda s: self._account_page(s),
@@ -609,6 +610,8 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/path-trace": lambda: self._do_path_trace(form, sess),
             "/firmware-register": lambda: self._do_firmware_register(form, sess),
             "/firmware-plan": lambda: self._do_firmware_plan(form, sess),
+            "/advisory-import": lambda: self._do_advisory_import(form, sess),
+            "/advisory-delete": lambda: self._do_advisory_delete(form, sess),
             "/group-save": lambda: self._do_group_save(form, sess),
             "/group-delete": lambda: self._do_group_delete(form, sess),
             "/monitor-inheritance": lambda: self._do_monitor_inheritance(form, sess),
@@ -2574,6 +2577,18 @@ The client secret is stored in the vault.</p>
     def _do_firmware_plan(self, form, sess):
         from .web_firmware import check
         return check(self, form, sess)
+
+    def _advisories_page(self, query, sess):
+        from .web_advisories import page
+        return page(self, query, sess)
+
+    def _do_advisory_import(self, form, sess):
+        from .web_advisories import do_import
+        return do_import(self, form, sess)
+
+    def _do_advisory_delete(self, form, sess):
+        from .web_advisories import do_delete
+        return do_delete(self, form, sess)
 
     def _hardware_inventory_page(self, query, sess):
         from .web_hardware_inventory import page

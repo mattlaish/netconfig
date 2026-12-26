@@ -331,7 +331,7 @@ def nav_groups(role, manager):
         ("Inventory", [("/", "Devices"), ("/groups", "Groups"), ("/endpoints", "Endpoints"), ("/ip-conflicts", "IP conflicts"), ("/hardware-inventory", "Hardware"), ("/cmdb-export", "CMDB export"),
                        ("/topology", "Topology"), ("/topology?view=l3", "Routing topology"), ("/dependencies", "Dependencies")]),
         ("Compliance", [("/compliance", "Compliance & drift"), ("/config-search", "Config search"),
-                        ("/firmware", "Firmware")]),
+                        ("/firmware", "Firmware"), ("/advisories", "Advisories & EoS")]),
         ("Collection", [("/operations", "Operations"), ("/snmp", "SNMP"), ("/runs", "Run Log"),
                         ("/diagnostics", "Diagnostics"), ("/traces", "Protocol Traces"), ("/collection-tasks", "Collection tasks")]),
         ("Administration", admin),

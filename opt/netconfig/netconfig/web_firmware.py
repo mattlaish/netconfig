@@ -1,7 +1,7 @@
 """CFG-08 (part 1) web page: firmware catalog and readiness checks. Never contacts a device."""
 from html import escape as _e
 
-from . import firmware
+from . import advisories, firmware
 from .web_ui import _fmt_ts
 
 _BADGE = {"pass": "b-ok", "fail": "b-bad", "unknown": "b-dim"}
@@ -17,17 +17,29 @@ def page(handler, query, sess, *, flash="", status=200):
     m = handler.manager
     imgs = firmware.images(m)
     csrf = handler._csrf_field()
+    findings = advisories.evaluate(m)["findings"] if imgs else []
+
+    def fixes(image):
+        found = advisories.fixes_for_image(m, image, findings=findings)
+        if not found:
+            return '<span class="muted">—</span>'
+        ids = sorted({f["advisory"] for f in found})
+        devs = sorted({f["device"] for f in found})
+        return (f'<a href="/advisories" title="{_e(", ".join(ids[:20]))}">{len(ids)} advisor{"y" if len(ids) == 1 else "ies"}</a>'
+                f'<span class="nf-sub">on {len(devs)} device{"" if len(devs) == 1 else "s"}</span>')
     rows = "".join(
         f'<tr><td>{_e(i["vendor"])}</td><td>{_e(i["model_pattern"])}</td><td>{_e(i["version"])}</td>'
         f'<td><code>{_e(i["filename"])}</code><span class="nf-sub">{i["size"]:,} bytes</span></td>'
         f'<td><code title="{_e(i["sha256"])}">{_e(i["sha256"][:16])}…</code><span class="nf-sub">matched vendor '
-        f'{_e(i["published_algorithm"].upper())}</span></td><td class="muted">{_e(i["added_by"])} · {_fmt_ts(i["added_ts"])}</td></tr>'
+        f'{_e(i["published_algorithm"].upper())}</span></td><td class="muted">{_e(i["added_by"])} · {_fmt_ts(i["added_ts"])}</td><td>{fixes(i)}</td></tr>'
         for i in imgs)
     catalog = ('<div class="panel"><h2>Firmware images</h2>'
                f'<p class="muted">Place image files in <code>{_e(firmware.image_dir(m))}</code> (OS administrator), then '
                'register each with the checksum the vendor publishes. An image whose checksum does not match is refused.</p>'
-               '<table><tr><th>Vendor</th><th>Model pattern</th><th>Version</th><th>File</th><th>SHA-256</th><th>Registered</th></tr>'
-               + (rows or '<tr><td colspan=6 class=muted>No images registered.</td></tr>') + '</table>')
+               '<table><tr><th>Vendor</th><th>Model pattern</th><th>Version</th><th>File</th><th>SHA-256</th><th>Registered</th><th>Fixes</th></tr>'
+               + (rows or '<tr><td colspan=7 class=muted>No images registered.</td></tr>') + '</table>'
+               + '<p class="muted">Fixes: imported advisories that currently affect a matching device and that this '
+                 'version is outside of (see Advisories &amp; EoS).</p>')
     if _can(sess["role"], "settings"):
         catalog += ('<form method=post action="/firmware-register">' + csrf
                     + '<div class="row"><div><label>Vendor</label><input name=vendor required maxlength=64></div>'

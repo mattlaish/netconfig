@@ -1209,6 +1209,36 @@ def test_native_firmware_catalog_and_readiness_plan(isolated_schema,tmp_path,mon
     finally:m.close()
 
 
+def test_native_advisory_import_replace_and_match(isolated_schema,tmp_path,monkeypatch):
+    """CFG-07 on PostgreSQL: serial advisory tables, same-source replacement in one transaction, matching."""
+    from test_web_ux import _device
+    from test_snmp_channels import save
+    from test_cfg07_advisories import doc
+    from netconfig import advisories
+    d=tmp_path/'advisories'; d.mkdir()
+    monkeypatch.setenv('NETCONFIG_ADVISORY_DIR',str(d))
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'advisory-fixture')
+    try:
+        (d/'a.json').write_text(json.dumps(doc()))
+        (d/'b.json').write_text(json.dumps(doc(advisories=doc()['advisories'][:1])))
+        (d/'bad.json').write_text(json.dumps(doc(advisories=[dict(doc()['advisories'][0],affected=['soon'])])))
+        advisories.import_file(m,'admin','a.json')
+        with pytest.raises(ValueError):
+            advisories.import_file(m,'admin','bad.json')
+        source_id,_,replaced=advisories.import_file(m,'admin','b.json')
+        assert replaced and [s['id'] for s in advisories.sources(m)]==[source_id]
+        assert m.db.conn.execute("SELECT COUNT(*) AS n FROM advisory_entries").fetchone()['n']==2
+        _device(m,'sw','192.0.2.9',device_type='network',snmp_version='v2c')
+        E='1.3.6.1.2.1.47.1.1.1.1.'
+        save(m,[(E+'5.1',3),(E+'13.1','C9300-48P'),(E+'10.1','17.9.4')],at=time.time()-5,name='sw')
+        r=advisories.evaluate(m)
+        assert [(f['device'],f['advisory'],f['state']) for f in r['findings']]==[('sw','CVE-2026-0001','affected')]
+        assert r['lifecycle'][0]['state']=='soon'
+        advisories.delete_source(m,'admin',source_id)
+        assert m.db.conn.execute("SELECT COUNT(*) AS n FROM advisory_entries").fetchone()['n']==0
+    finally:m.close()
+
+
 def test_native_path_traces_save_history_and_cooldown(isolated_schema,tmp_path,monkeypatch):
     """NET-07 on PostgreSQL: a measured path is saved, annotated, compared and rate limited."""
     from test_web_ux import _device

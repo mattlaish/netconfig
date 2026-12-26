@@ -1,3 +1,43 @@
+## PATCH-20261226-16 — CFG-07 advisory and end-of-support matching
+
+- Why: nothing told an operator which devices run a version with a known
+  vulnerability or are past (or near) end of support, and CFG-08 firmware
+  planning could not say what an upgrade would fix.
+- New `advisories.py`. An administrator places a `netconfig-advisories-1`
+  JSON file (built from a vendor's advisory or end-of-life list) in
+  `NETCONFIG_ADVISORY_DIR` or `$NETCONFIG_HOME/advisories` and imports it
+  by name. The import records source, optional https URL, retrieved date
+  and file SHA-256; any invalid entry refuses the whole file and names the
+  entry; future retrieved dates, duplicate IDs, unknown severities and
+  links or directories are refused; importing the same source again
+  replaces its entries in one transaction. Removal and import are audited.
+  Nothing is downloaded.
+- Ranges: a version with optional `*`, or space-separated comparisons
+  (`<`, `<=`, `>`, `>=`, `=`) that must all hold; any range in the list
+  makes a version affected. Versions compare by numeric and letter parts
+  (17.9.4 < 17.9.4a < 17.10.1; 15.2(7)E2 < E3; "v7.2.5,build1517" =
+  7.2.5).
+- Matching uses only the model and software version a device reports in
+  ENTITY-MIB: affected / version unknown (model matches, version not
+  reported; never treated as safe) / not affected; devices with no reported
+  model are listed as not checked. Sources retrieved more than 90 days ago
+  are marked stale on every result. Lifecycle entries show past end of
+  support, ends within a year, or supported.
+- New tables `advisory_sources` and `advisory_entries` (SQLite and
+  PostgreSQL serial tables). Page `Compliance → Advisories & EoS`
+  (`/advisories`, CSV export with formula-injection protection; import
+  and removal admin only). The Firmware page gains a "Fixes" column:
+  imported advisories currently affecting a matching device that the
+  image's version is outside of.
+- CFG-07 moves from review_required to partial (no vendor feed or
+  automatic retrieval).
+- Tests: `tests/test_cfg07_advisories.py` (4: version ordering and range
+  grammar, whole-file validation and same-source replacement, exposure
+  states with staleness, lifecycle and image fixes, pages/CSV/permissions).
+  Native PostgreSQL: `test_native_advisory_import_replace_and_match`.
+- Totals: unit suite 6,294 passed (4 known sandbox-only failures); PG tier
+  111 passed (2 known protocol-fake failures needing CI SSH/SNMP).
+
 ## PATCH-20261226-15 — ADP-14 Windows service sensors over SNMP
 
 - Why: a stopped Windows service (DHCP, print spooler, an agent, SQL

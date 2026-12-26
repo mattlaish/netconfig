@@ -1256,6 +1256,20 @@ CREATE TABLE IF NOT EXISTS firmware_plans (
     checks TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS idx_firmware_plans_device ON firmware_plans(device, created_ts);
+-- CFG-07 imported vendor advisories (CVE) and end-of-support dates, with their source.
+CREATE TABLE IF NOT EXISTS advisory_sources (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, source_url TEXT NOT NULL DEFAULT '',
+    retrieved TEXT NOT NULL, filename TEXT NOT NULL, sha256 TEXT NOT NULL, advisory_count INTEGER NOT NULL DEFAULT 0,
+    lifecycle_count INTEGER NOT NULL DEFAULT 0, imported_by TEXT NOT NULL DEFAULT '', imported_ts REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS advisory_entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, source_id INTEGER NOT NULL, kind TEXT NOT NULL,
+    ident TEXT NOT NULL DEFAULT '', vendor TEXT NOT NULL DEFAULT '', models TEXT NOT NULL DEFAULT '[]',
+    affected TEXT NOT NULL DEFAULT '[]', fixed TEXT NOT NULL DEFAULT '', severity TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', end_of_sale TEXT NOT NULL DEFAULT '',
+    end_of_support TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_advisory_entries_source ON advisory_entries(source_id);
 CREATE TABLE IF NOT EXISTS l3_interface_observations (
     id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL DEFAULT 'default',
     device TEXT NOT NULL, vrf TEXT NOT NULL DEFAULT 'default', interface TEXT NOT NULL,
