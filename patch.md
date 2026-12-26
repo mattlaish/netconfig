@@ -1,3 +1,24 @@
+## PATCH-20261226-14 — INV-07 CMDB export
+
+- Why: feeding a CMDB meant using the raw inventory API (every column,
+  including credential reference names and notes) or copying by hand. A
+  CMDB needs chosen fields, a chosen scope and no credentials.
+- New `cmdb_export.py` with a fixed field catalog: name, address, type,
+  platform, enabled, tags, groups, SNMP sysName/sysDescr/sysObjectID/
+  location/contact, reachable, last polled, model/serial/software from the
+  device's ENTITY-MIB report (INV-02), added/changed times. Credential and
+  vault references, monitor markers, collection commands and notes are not
+  in the catalog and are refused if requested.
+- Inventory → CMDB export (`/cmdb-export`): pick fields, group or tag,
+  CSV (spreadsheet formulas neutralised) or JSON; each export is audited
+  with its fields and device count. API: `GET /api/v1/inventory-export`
+  (`fields=a,b`, `group=`, `tag=`; scope `inventory:read`; audited).
+- Tests: `tests/test_inv07_cmdb_export.py` (4: catalog excludes
+  credentials, scope and hardware fields, page CSV/JSON/refusal/audit,
+  API scope and refusal).
+- Unit suite 6,286 passed (4 sandbox-only failures); PostgreSQL tier 110
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
 ## PATCH-20261226-13 — NTF-10 compact alert emails with links
 
 - Why: alert emails listed ID, state, severity, device, event and message

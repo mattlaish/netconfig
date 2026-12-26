@@ -464,6 +464,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/hardware-inventory": lambda s: self._hardware_inventory_page(q, s),
             "/firmware": lambda s: self._firmware_page(q, s),
             "/report-run": lambda s: self._report_run_download(q, s),
+            "/cmdb-export": lambda s: self._cmdb_export_page(q, s),
             "/account": lambda s: self._account_page(s),
             "/device-import": lambda s: self._device_import_page(q, s),
             "/device-templates": lambda s: self._templates_page(s),
@@ -2541,6 +2542,10 @@ The client secret is stored in the vault.</p>
 
     def _compare_page(self, query, sess):
         from .web_compare import page
+        return page(self, query, sess)
+
+    def _cmdb_export_page(self, query, sess):
+        from .web_cmdb_export import page
         return page(self, query, sess)
 
     def _report_run_download(self, query, sess):

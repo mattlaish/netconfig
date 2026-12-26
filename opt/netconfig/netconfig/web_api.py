@@ -1818,6 +1818,17 @@ class WebApiMixin:
             from . import network_intelligence as _ni
             self.manager.db.audit("api:"+token["name"],"api_read",path,"endpoint:read")
             self._api_json({"summary":_ni.summary(rows),"endpoints":rows}); return True
+        if path == "/api/v1/inventory-export":
+            if "inventory:read" not in scopes:
+                self._api_json({"error":"insufficient_scope","required":"inventory:read"},403); return True
+            from . import cmdb_export as cx
+            try:
+                fields=cx.parse_fields([f for v in (query.get("fields") or []) for f in v.split(",")])
+                data=cx.rows(self.manager,fields,group=(query.get("group") or [""])[0],tag=(query.get("tag") or [""])[0])
+            except ValueError as exc:
+                self._api_json({"error":"invalid_request","detail":str(exc)},400); return True
+            self.manager.db.audit("api:"+token["name"],"api_read",path,"inventory:read")
+            self._api_json({"fields":fields,"devices":data}); return True
         routes = {
             "/api/v1/inventory": ("inventory:read", lambda: self.manager.inv.all()),
             "/api/v1/topology": ("topology:read", lambda: self.manager.topology()),

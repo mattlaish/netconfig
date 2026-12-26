@@ -67,7 +67,8 @@ PATCH-20261226-09: ADP-09 OCSP/CRL revocation for implicit-TLS mail and LDAPS ch
 PATCH-20261226-10: CFG-08 part 1 firmware catalog (vendor checksum) and upgrade readiness; no device changes.
 PATCH-20261226-11: SLA-09 scheduled group availability in report runs (CSV, printable HTML, email summary).
 PATCH-20261226-12: INV-04 observed IP use in local IPAM from ARP history (utilization, last seen, free candidates).
-PATCH-20261226-13: NTF-10 compact alert emails (reason, value, times, links via web_public_url). HA failover between real machines, devices, AlmaLinux and RPM not
+PATCH-20261226-13: NTF-10 compact alert emails (reason, value, times, links via web_public_url).
+PATCH-20261226-14: INV-07 CMDB export (chosen fields/scope, CSV/JSON, /api/v1/inventory-export; no credentials). HA failover between real machines, devices, AlmaLinux and RPM not
 run.
 
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)
