@@ -128,7 +128,8 @@ def test_implicit_tls_certificate_verified_or_flagged(certs, monkeypatch):
     # Trusted CA and matching address: verified.
     monkeypatch.setenv("SSL_CERT_FILE", str(certs / "ca.pem"))
     port, _ = serve(script, tls=tls_server(certs))
-    assert check("imaps", port)["detail"] == "starttls=n/a; tls=verified"
+    # The test CA lists no OCSP/CRL address, so revocation is "not checked" (ADP-09).
+    assert check("imaps", port)["detail"] == "starttls=n/a; tls=verified; rev=not_checked"
 
 
 def test_configuration_tokens():

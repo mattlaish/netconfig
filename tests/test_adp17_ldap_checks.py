@@ -111,7 +111,7 @@ def test_ldaps_certificate_verified_or_flagged(certs, monkeypatch):  # noqa: F81
     assert row["status"] == "tls_unverified" and row["detail"].endswith("starttls=n/a; tls=unverified")
     monkeypatch.setenv("SSL_CERT_FILE", str(certs / "ca.pem"))
     port, _ = serve(entry() + done(), tls=tls_server(certs))
-    assert check("ldaps", port)["detail"].endswith("tls=verified")
+    assert check("ldaps", port)["detail"].endswith("tls=verified; rev=not_checked")
 
 
 def test_configuration_and_validation():

@@ -22,7 +22,8 @@ TIMEOUT = 5.0
 STARTTLS_OID = "1.3.6.1.4.1.1466.20037"
 STATUSES = {"ok", "tls_unverified", "invalid_response", "unreachable", "unknown"}
 _DETAIL = re.compile(r"result=([0-9]{1,3}); versions=([0-9,]{0,16}); contexts=([0-9]{1,4}); "
-                     r"starttls=(yes|no|n/a); tls=(verified|unverified|n/a)")
+                     r"starttls=(yes|no|n/a); tls=(verified|unverified|revoked|n/a)"
+                     r"(?:; rev=(good|revoked|unknown|not_checked))?")
 
 
 def configured(dev, *, strict=False):
@@ -153,11 +154,12 @@ def summarize(ops):
     return None
 
 
-def result(target, status, value=None, *, code="", rc=0, versions=(), contexts=0, starttls="n/a", tls="n/a"):
+def result(target, status, value=None, *, code="", rc=0, versions=(), contexts=0, starttls="n/a", tls="n/a", rev=None):
     if status in {"unknown", "unreachable"}:
         return {"kind": "ldap", "target": target, "status": status, "value": None, "detail": str(code)[:64]}
     return {"kind": "ldap", "target": target, "status": status, "value": round(value, 1),
-            "detail": f"result={rc}; versions={','.join(versions)}; contexts={contexts}; starttls={starttls}; tls={tls}"}
+            "detail": f"result={rc}; versions={','.join(versions)}; contexts={contexts}; starttls={starttls}; tls={tls}"
+                      + (f"; rev={rev}" if rev else "")}
 
 
 def validate(row, expected):
@@ -175,13 +177,15 @@ def validate(row, expected):
     if not m:
         raise ValueError("Invalid LDAP check detail.")
     tls_port = PROTOCOLS[expected]
-    tls = m.group(5)
+    tls, rev = m.group(5), m.group(6)
     if ((tls != "n/a") != tls_port or (tls_port and m.group(4) != "n/a")
-            or (status == "tls_unverified" and tls != "unverified") or (status == "ok" and tls == "unverified")):
+            or (status == "tls_unverified" and tls not in ("unverified", "revoked"))
+            or (status == "ok" and tls in ("unverified", "revoked"))
+            or (rev is not None and tls not in ("verified", "revoked")) or ((tls == "revoked") != (rev == "revoked"))):
         raise ValueError("LDAP TLS evidence contradicts the protocol.")
     return {"latency_ms": float(value), "naming_contexts": int(m.group(3)),
             "starttls": {"yes": True, "no": False}.get(m.group(4)),
-            "tls_verified": {"verified": True, "unverified": False}.get(m.group(5))}
+            "tls_verified": {"verified": True, "unverified": False, "revoked": False}.get(m.group(5))}
 
 
 def availability(status):
@@ -192,17 +196,22 @@ def _connect(host, port, tls_port):
     raw = socket.create_connection((host, port), timeout=TIMEOUT)
     raw.settimeout(TIMEOUT)
     if not tls_port:
-        return raw, "n/a"
+        return raw, "n/a", None
     try:
-        return ssl.create_default_context().wrap_socket(raw, server_hostname=host), "verified"
+        verified = ssl.create_default_context().wrap_socket(raw, server_hostname=host)
     except ssl.SSLCertVerificationError:
         raw.close()
+    else:
+        # ADP-09: a verified chain is also checked against the CA's OCSP/CRL.
+        from .tls_revocation import socket_revocation
+        rev = socket_revocation(verified)
+        return verified, ("revoked" if rev == "revoked" else "verified"), rev
     raw = socket.create_connection((host, port), timeout=TIMEOUT)
     raw.settimeout(TIMEOUT)
     insecure = ssl.create_default_context()
     insecure.check_hostname = False
     insecure.verify_mode = ssl.CERT_NONE
-    return insecure.wrap_socket(raw, server_hostname=host), "unverified"
+    return insecure.wrap_socket(raw, server_hostname=host), "unverified", None
 
 
 def collect(job):
@@ -212,7 +221,7 @@ def collect(job):
     port, tls_port, host = int(target.split("/", 1)[1]), PROTOCOLS[expected], str(job["host"])
     start = time.monotonic()
     try:
-        sock, tls = _connect(host, port, tls_port)
+        sock, tls, rev = _connect(host, port, tls_port)
     except (OSError, ValueError) as exc:
         return result(target, "unreachable", code=exception_code(exc))
     try:
@@ -232,11 +241,11 @@ def collect(job):
             pass
         rc, versions, contexts, starttls = summary
         elapsed = (time.monotonic() - start) * 1000
-        status = "tls_unverified" if tls == "unverified" else "ok"
+        status = "tls_unverified" if tls in ("unverified", "revoked") else "ok"
         return result(target, status, elapsed, rc=rc, versions=versions, contexts=contexts,
-                      starttls="n/a" if tls_port else ("yes" if starttls else "no"), tls=tls)
+                      starttls="n/a" if tls_port else ("yes" if starttls else "no"), tls=tls, rev=rev)
     except (ValueError, IndexError):
-        return result(target, "invalid_response", (time.monotonic() - start) * 1000, tls=tls)
+        return result(target, "invalid_response", (time.monotonic() - start) * 1000, tls=tls, rev=rev)
     except OSError as exc:
         return result(target, "unreachable", code=exception_code(exc))
     finally:

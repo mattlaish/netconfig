@@ -1,3 +1,28 @@
+## PATCH-20261226-09 — ADP-09 revocation for mail and LDAPS checks
+
+- Why: PATCH-20261225-10 added verified OCSP/CRL revocation to HTTPS
+  checks only. Mail (SMTPS, IMAPS, POP3S) and LDAPS checks still accepted a
+  revoked certificate as verified.
+- After a verified implicit-TLS handshake, `mail_adapter` and
+  `ldap_adapter` now run the same check (`tls_revocation.socket_revocation`,
+  4 s budget to fit their deadlines; same cache, same off switch).
+- A revoked certificate is `tls=revoked`: status tls_unverified (the
+  service still answers, the certificate is not trusted) and the TLS
+  channel reads false, as for an untrusted chain. Other outcomes are
+  recorded as `rev=good|unknown|not_checked` on verified results; unknown
+  (CA unreachable) never fails the check.
+- Validation rejects contradictions (revoked without tls=revoked, revoked
+  reported as ok, revocation on an unverified session). Saved rows from
+  before this change, without `rev=`, still validate.
+- STARTTLS ports (not upgraded by these checks) and plain TCP TLS are not
+  covered; ADP-09 stays partial.
+- Tests: `tests/test_adp09_mail_ldap_revocation.py` (8, real local PKI with
+  OCSP/CRL and the mail/LDAP fake servers: good, revoked, unreachable CA,
+  contradictions, old rows); two existing assertions now include
+  `rev=not_checked` (their test CA lists no OCSP/CRL address).
+- Unit suite 6,251 passed (4 sandbox-only failures); PostgreSQL tier 109
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
 ## PATCH-20261226-08 — IPFIX classification fields (FLW-09 / FLW-02)
 
 - Why: the IPFIX decoder is a strict subset that rejects a whole template

@@ -21,7 +21,8 @@ MAX_CHECKS = 8
 MAX_REPLY = 8192
 TIMEOUT = 5.0
 STATUSES = {"ok", "tls_unverified", "rejected", "invalid_response", "unreachable", "unknown"}
-_DETAIL = re.compile(r"starttls=(yes|no|n/a); tls=(verified|unverified|n/a)")
+_DETAIL = re.compile(r"starttls=(yes|no|n/a); tls=(verified|unverified|revoked|n/a)"
+                     r"(?:; rev=(good|revoked|unknown|not_checked))?")
 
 
 def configured(dev, *, strict=False):
@@ -48,11 +49,11 @@ def configured(dev, *, strict=False):
     return out
 
 
-def result(target, status, value=None, starttls="n/a", tls="n/a", code=""):
+def result(target, status, value=None, starttls="n/a", tls="n/a", code="", *, rev=None):
     if status in {"unknown", "unreachable"}:
         return {"kind": "mail", "target": target, "status": status, "value": None, "detail": str(code)[:64]}
     return {"kind": "mail", "target": target, "status": status, "value": round(value, 1),
-            "detail": f"starttls={starttls}; tls={tls}"}
+            "detail": f"starttls={starttls}; tls={tls}" + (f"; rev={rev}" if rev else "")}
 
 
 def validate(row, expected):
@@ -71,12 +72,14 @@ def validate(row, expected):
     if not m:
         raise ValueError("Invalid mail check detail.")
     tls_port = PROTOCOLS[expected][1]
-    if ((m.group(2) != "n/a") != tls_port or (status == "tls_unverified" and m.group(2) != "unverified")
-            or (status == "ok" and m.group(2) == "unverified") or (tls_port and m.group(1) != "n/a")):
+    tls, rev = m.group(2), m.group(3)
+    if ((tls != "n/a") != tls_port or (status == "tls_unverified" and tls not in ("unverified", "revoked"))
+            or (status == "ok" and tls in ("unverified", "revoked")) or (tls_port and m.group(1) != "n/a")
+            or (rev is not None and tls not in ("verified", "revoked")) or ((tls == "revoked") != (rev == "revoked"))):
         raise ValueError("Mail TLS evidence contradicts the protocol.")
     return {"latency_ms": float(value),
             "starttls": {"yes": True, "no": False}.get(m.group(1)),
-            "tls_verified": {"verified": True, "unverified": False}.get(m.group(2))}
+            "tls_verified": {"verified": True, "unverified": False, "revoked": False}.get(m.group(2))}
 
 
 def availability(status):
@@ -172,17 +175,22 @@ def _connect(host, port, tls_port):
     raw = socket.create_connection((host, port), timeout=TIMEOUT)
     raw.settimeout(TIMEOUT)
     if not tls_port:
-        return raw, "n/a"
+        return raw, "n/a", None
     try:
-        return ssl.create_default_context().wrap_socket(raw, server_hostname=host), "verified"
+        verified = ssl.create_default_context().wrap_socket(raw, server_hostname=host)
     except ssl.SSLCertVerificationError:
         raw.close()
+    else:
+        # ADP-09: a verified chain is also checked against the CA's OCSP/CRL.
+        from .tls_revocation import socket_revocation
+        rev = socket_revocation(verified)
+        return verified, ("revoked" if rev == "revoked" else "verified"), rev
     raw = socket.create_connection((host, port), timeout=TIMEOUT)
     raw.settimeout(TIMEOUT)
     insecure = ssl.create_default_context()
     insecure.check_hostname = False
     insecure.verify_mode = ssl.CERT_NONE
-    return insecure.wrap_socket(raw, server_hostname=host), "unverified"
+    return insecure.wrap_socket(raw, server_hostname=host), "unverified", None
 
 
 def collect(job):
@@ -194,7 +202,7 @@ def collect(job):
     host = str(job["host"])
     start = time.monotonic()
     try:
-        sock, tls = _connect(host, port, tls_port)
+        sock, tls, rev = _connect(host, port, tls_port)
     except (OSError, ValueError) as exc:     # refused, timeout, TLS failure
         return result(target, "unreachable", code=exception_code(exc))
     try:
@@ -204,11 +212,9 @@ def collect(job):
             status, starttls = "invalid_response", "n/a"
         except OSError as exc:              # closed, reset or timed out mid-session
             return result(target, "unreachable", code=exception_code(exc))
-        if status == "ok" and tls == "unverified":
+        if status == "ok" and tls in ("unverified", "revoked"):
             status = "tls_unverified"
-        elif status != "ok" and tls == "unverified":
-            tls = "unverified"
-        return result(target, status, (time.monotonic() - start) * 1000, starttls, tls)
+        return result(target, status, (time.monotonic() - start) * 1000, starttls, tls, rev=rev)
     finally:
         try:
             sock.close()

@@ -349,3 +349,15 @@ def check(chain, peercert, *, now=None, budget=None):
     result = _result("unknown", failure)
     _cache_put(key, result, FAIL_TTL, now)
     return result
+
+
+def socket_revocation(sock, *, budget=4.0):
+    """'good' | 'revoked' | 'unknown' | 'not_checked' for a verified TLS socket."""
+    try:
+        chain = verified_chain(sock)
+        cert = sock.getpeercert()
+    except Exception:
+        return "unknown"
+    if not chain:
+        return "unknown"
+    return check(chain, cert, budget=budget)["status"]
