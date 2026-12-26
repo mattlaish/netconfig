@@ -412,7 +412,7 @@ class OperationalAlertLifecycle:
         return row
 
     def add_report_schedule(self, name, actor, *, interval_seconds=86400, lookback_hours=24,
-                            first_run_ts=None, now=None):
+                            first_run_ts=None, now=None, availability_group="", availability_days=0):
         now = time.time() if now is None else float(now)
         interval_seconds = int(interval_seconds)
         lookback_hours = int(lookback_hours)
@@ -422,9 +422,19 @@ class OperationalAlertLifecycle:
             raise ValueError("report interval must be 300..2678400 seconds")
         if lookback_hours < 1 or lookback_hours > 8760:
             raise ValueError("report lookback must be 1..8760 hours")
+        availability_group = str(availability_group or "").strip()
+        availability_days = int(availability_days or 0)
+        if availability_group:
+            if not self.db.conn.execute("SELECT 1 FROM groups WHERE name=?", (availability_group,)).fetchone():
+                raise ValueError("Choose an existing group for the availability report.")
+            if not 1 <= availability_days <= 30:
+                raise ValueError("Availability report days must be 1..30.")
+        else:
+            availability_days = 0
         first = now + interval_seconds if first_run_ts is None else float(first_run_ts)
         row = self.db.add_report_schedule(_clean(name,160), interval_seconds, lookback_hours,
-                                          first, _clean(actor,128), now)
+                                          first, _clean(actor,128), now, availability_group=availability_group,
+                                          availability_days=availability_days)
         self.db.audit(actor, "operational_report_schedule_add", str(row["id"]), row["name"])
         return row
 
@@ -467,7 +477,14 @@ class OperationalAlertLifecycle:
             raise ValueError("report lookback must be 1..8760 hours")
         start = now - hours * 3600
         summary = self._summary(start, now)
-        run = self.db.create_report_run(schedule["id"] if schedule else None, now, now, "COMPLETE",
+        status = "COMPLETE"
+        if schedule and schedule.get("availability_group"):
+            from .report_availability import availability_section
+            summary["availability"] = availability_section(self.manager, schedule["availability_group"],
+                                                           int(schedule.get("availability_days") or 0), now=now)
+            if summary["availability"].get("error") or summary["availability"].get("incomplete"):
+                status = "PARTIAL"
+        run = self.db.create_report_run(schedule["id"] if schedule else None, now, now, status,
                                         start, now, json.dumps(summary, sort_keys=True, separators=(",", ":")))
         self.db.audit(actor, "operational_report_run", str(run["id"]), f"lookback_hours={hours}")
         if self.manager.settings.get("operational_notifications_enabled"):
@@ -538,7 +555,8 @@ class OperationalAlertLifecycle:
             if not run:
                 raise ValueError("report run missing for delivery")
             subject = f'NetConfig operational report #{run["id"]}'
-            body = json.dumps(run["summary"], indent=2, sort_keys=True)
+            from .report_availability import email_text
+            body = email_text(run) + json.dumps(run["summary"], indent=2, sort_keys=True)
             return subject, body
         raise ValueError("unknown delivery kind")
 

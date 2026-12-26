@@ -789,7 +789,8 @@ CREATE INDEX IF NOT EXISTS idx_notification_email_delivery ON notification_email
 CREATE TABLE IF NOT EXISTS report_schedules (
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
     interval_seconds INTEGER NOT NULL, lookback_hours INTEGER NOT NULL DEFAULT 24, next_run_ts REAL NOT NULL,
-    created_by TEXT NOT NULL DEFAULT '', created_ts REAL NOT NULL, updated_by TEXT NOT NULL DEFAULT '', updated_ts REAL NOT NULL
+    created_by TEXT NOT NULL DEFAULT '', created_ts REAL NOT NULL, updated_by TEXT NOT NULL DEFAULT '', updated_ts REAL NOT NULL,
+    availability_group TEXT NOT NULL DEFAULT '', availability_days INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_report_schedule_due ON report_schedules(enabled, next_run_ts);
 CREATE TABLE IF NOT EXISTS report_runs (
@@ -1451,6 +1452,9 @@ def _schema_statements(*, indexes=None):
 
 
 _MIGRATIONS = [
+    # SLA-09 scheduled group availability reports (0 days = none).
+    ("report_schedules", "availability_group", "TEXT NOT NULL DEFAULT ''"),
+    ("report_schedules", "availability_days", "INTEGER NOT NULL DEFAULT 0"),
     ("site_sla_report_schedules", "weekday", "INTEGER NOT NULL DEFAULT -1 CHECK(weekday IN (-1,0,1,2,3,4,5,6))"),
     ("monitor_snmp_pending", "credential_revision", "TEXT"),
     ("cloud_budget_waiters", "manual_requested", "INTEGER NOT NULL DEFAULT 0"),
@@ -2619,9 +2623,11 @@ class Database:
     def list_notifications(self, limit=100):
         return [dict(r) for r in self.conn.execute("SELECT * FROM notification_deliveries ORDER BY id DESC LIMIT ?",(int(limit),)).fetchall()]
 
-    def add_report_schedule(self, name, interval_seconds, lookback_hours, next_run_ts, actor, now):
-        cur=self.conn.execute("INSERT INTO report_schedules(name,enabled,interval_seconds,lookback_hours,next_run_ts,created_by,created_ts,updated_by,updated_ts) VALUES(?,1,?,?,?,?,?,?,?)",
-                              (name,int(interval_seconds),int(lookback_hours),float(next_run_ts),actor,float(now),actor,float(now)))
+    def add_report_schedule(self, name, interval_seconds, lookback_hours, next_run_ts, actor, now, *,
+                            availability_group="", availability_days=0):
+        cur=self.conn.execute("INSERT INTO report_schedules(name,enabled,interval_seconds,lookback_hours,next_run_ts,created_by,created_ts,updated_by,updated_ts,availability_group,availability_days) VALUES(?,1,?,?,?,?,?,?,?,?,?)",
+                              (name,int(interval_seconds),int(lookback_hours),float(next_run_ts),actor,float(now),actor,float(now),
+                               str(availability_group or ""),int(availability_days or 0)))
         self.conn.commit(); return dict(self.conn.execute("SELECT * FROM report_schedules WHERE id=?",(cur.lastrowid,)).fetchone())
 
     def list_report_schedules(self):

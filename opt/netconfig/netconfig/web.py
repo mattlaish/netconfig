@@ -372,7 +372,9 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
         if sess.get("role") not in {"operator","approver","admin"}:
             return self._send(self._page("Ops Alerts", '<div class="err">Not permitted.</div>', sess), 403)
         try:
-            self.manager.alert_lifecycle.add_report_schedule((form.get("name") or [""])[0],sess["username"],interval_seconds=int((form.get("interval_seconds") or [86400])[0]),lookback_hours=int((form.get("lookback_hours") or [24])[0]))
+            group=(form.get("availability_group") or [""])[0]
+            self.manager.alert_lifecycle.add_report_schedule((form.get("name") or [""])[0],sess["username"],interval_seconds=int((form.get("interval_seconds") or [86400])[0]),lookback_hours=int((form.get("lookback_hours") or [24])[0]),
+                                                             availability_group=group,availability_days=int((form.get("availability_days") or [0])[0] or 0) if group else 0)
         except (ValueError,TypeError) as exc:
             return self._alerts_page({"view": ["reports"]}, sess, flash=str(exc))
         return self._redirect("/alerts?view=reports")
@@ -461,6 +463,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/ip-conflicts": lambda s: self._ip_conflicts_page(q, s),
             "/hardware-inventory": lambda s: self._hardware_inventory_page(q, s),
             "/firmware": lambda s: self._firmware_page(q, s),
+            "/report-run": lambda s: self._report_run_download(q, s),
             "/account": lambda s: self._account_page(s),
             "/device-import": lambda s: self._device_import_page(q, s),
             "/device-templates": lambda s: self._templates_page(s),
@@ -2533,6 +2536,21 @@ The client secret is stored in the vault.</p>
     def _compare_page(self, query, sess):
         from .web_compare import page
         return page(self, query, sess)
+
+    def _report_run_download(self, query, sess):
+        from .report_availability import run_csv, run_html
+        try:
+            run_id = int((query.get("id") or ["0"])[0])
+        except ValueError:
+            run_id = 0
+        run = next((r for r in self.manager.alert_lifecycle.report_runs(500) if r["id"] == run_id), None)
+        if not run or not run["summary"].get("availability"):
+            return self._send(self._page("Report", '<div class="err">No availability data for that report run.</div>', sess), 404)
+        if (query.get("format") or [""])[0] == "csv":
+            return self._send(run_csv(run), 200, "text/csv; charset=utf-8",
+                              headers=[("Content-Disposition", f'attachment; filename="netconfig-availability-run-{run_id}.csv"'),
+                                       ("Cache-Control", "no-store")])
+        return self._send(run_html(run), 200, "text/html; charset=utf-8", headers=[("Cache-Control", "no-store")])
 
     def _firmware_page(self, query, sess):
         from .web_firmware import page

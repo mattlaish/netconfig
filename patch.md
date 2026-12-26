@@ -1,3 +1,31 @@
+## PATCH-20261226-11 — SLA-09 scheduled group availability reports
+
+- Why: availability could be viewed per sensor and per group on demand,
+  but scheduled reports only carried the operational alert summary, so
+  nobody received a regular availability report and there was no saved
+  CSV or printable version to hand on.
+- Report schedules can name a device group and 1–30 days
+  (`report_schedules.availability_group` / `availability_days`, additive
+  columns on SQLite and PostgreSQL; validated: existing group, 1–30 days).
+- Each run of such a schedule adds an availability section built from the
+  existing group report (current membership, UTC+8 calendar days, frozen
+  daily estimates plus retained detail): overall availability and
+  coverage, devices represented and excluded, and per-sensor availability,
+  coverage, down and unknown seconds (at most 500 rows saved with the run).
+  Unknown time is never counted as up; a run with Unknown time, too many
+  sensors or a report error is saved as PARTIAL with the reason.
+- Alerts → Reports: schedule form fields, an Availability column, and
+  "Recent report runs" with CSV and printable HTML downloads
+  (`/report-run`); the HTML is self-contained and can be printed to PDF
+  from the browser (no server-side PDF). Report emails start with a
+  readable availability summary (overall, lowest ten sensors) before the
+  existing JSON.
+- Tests: `tests/test_sla09_scheduled_availability.py` (5: validation,
+  run with section and exports, errors reported, plain schedules
+  unchanged, email body and web pages).
+- Unit suite 6,261 passed (4 sandbox-only failures); PostgreSQL tier 110
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
 ## PATCH-20261226-10 — CFG-08 part 1: firmware catalog and upgrade readiness
 
 - Why: CFG-08 (controlled firmware updates) was planned with nothing built.
