@@ -1189,6 +1189,9 @@ class Manager:
         from .host_processes import configured as process_checks, ROOTS as PROCESS_ROOTS
         if process_checks(dev):
             standard=tuple(standard)+PROCESS_ROOTS      # ADP-13: only for devices with process checks
+        from .windows_services import configured as service_checks, ROOTS as SERVICE_ROOTS
+        if service_checks(dev):
+            standard=tuple(standard)+SERVICE_ROOTS      # ADP-14: Windows services, only when configured
         if not roots and not standard:
             save_vendor([],0)
             return {"objects": 0, "roots": 0, "skipped": "no matching vendor profile or MIB objects"}

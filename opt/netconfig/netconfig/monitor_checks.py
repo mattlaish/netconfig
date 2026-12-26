@@ -17,7 +17,9 @@ def advanced_checks(dev, *, strict=False):
     if strict:
         # Process checks are SNMP sensors, not saved check targets; validate the syntax only.
         from .host_processes import configured as process_checks
+        from .windows_services import configured as service_checks
         process_checks(dev, strict=True)
+        service_checks(dev, strict=True)
     return result
 
 
@@ -327,6 +329,7 @@ EDITOR_GROUPS = (
     ('radius', 'RADIUS', ('radius-check=',)),
     ('http_content', 'HTTP content / JSON', ('http-check=',)),
     ('process', 'Processes (SNMP)', ('process=',)),
+    ('winservice', 'Windows services (SNMP)', ('winservice=',)),
 )
 EDITOR_FIELDS = ('monitor_editor', 'monitor_editor_token', 'monitor_replace',
                  'monitor_edit_http', 'monitor_edit_http_row', 'monitor_edit_http_status', 'monitor_edit_ntp_limit') + tuple('monitor_edit_'+kind for kind, _, _ in EDITOR_GROUPS)
