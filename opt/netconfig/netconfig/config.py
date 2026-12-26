@@ -109,7 +109,8 @@ DEFAULT_SETTINGS = {
     "netflow_port": 2055,              # UDP port to receive NetFlow exports
     "netflow_max_flows": 10000,        # recent flows kept per exporter (in memory, ~1 KB each)
     "netflow_sampling_overrides": {},
-    "netflow_exporter_aliases": {},     # FLW-03 {exporter IP: device name} for exports from another address  # {exporter IP: N} for exporters that sample without reporting it
+    "netflow_exporter_aliases": {},
+    "web_public_url": "",               # NTF-10 links in notifications; blank = no links     # FLW-03 {exporter IP: device name} for exports from another address  # {exporter IP: N} for exporters that sample without reporting it
     "netflow_resolve_names": False,    # reverse-DNS host names on traffic views (background, cached)
     "netflow_history_enabled": True,   # 24h PostgreSQL flows using History DB credentials
     "syslog_enabled": False,          # bounded UDP syslog receiver for change-triggered collect

@@ -1416,6 +1416,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
 <p class="muted">Console, archive and SSH execution defaults. Bind and port changes apply after restart.</p>
 {form}<div class="row">{field("web_bind","Console bind address","127.0.0.1 recommended; front with WAF for TLS")}
 {field("web_port","Console port")}</div>
+<div class="row">{field("web_public_url","Public web address","used for links in alert emails, e.g. https://netconfig.example.com; blank = no links")}</div>
 <div class="row">{field("keep_versions","Config copies to keep (manual collects)")}
 {field("backup_keep","Config copies to keep (weekly backup)")}</div>
 <div class="row">{field("connect_timeout","SSH connect timeout (s)")}
@@ -1762,6 +1763,11 @@ The client secret is stored in the vault.</p>
             except ValueError as exc:
                 return invalid(f"Settings not saved. {exc}")
         elif section == "general":
+            from .notification_links import validate_public_url
+            try:
+                s["web_public_url"] = validate_public_url(g("web_public_url"))
+            except ValueError as exc:
+                return invalid(f"Settings not saved. {exc}")
             s["record_sessions"] = bool(form.get("record_sessions"))
             s["scrub_sessions"] = bool(form.get("scrub_sessions"))
         elif section == "features":

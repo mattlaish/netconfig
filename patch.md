@@ -1,3 +1,25 @@
+## PATCH-20261226-13 — NTF-10 compact alert emails with links
+
+- Why: alert emails listed ID, state, severity, device, event and message
+  in that order, with no time and no way back to NetConfig. On a phone
+  the reason was buried and there was nothing to tap.
+- New `notification_links.py`. Alert emails (open, resolved, reminder,
+  escalations) now read: the reason first; the current primary value
+  ("Current primary at delivery: …", unchanged wording); device, severity
+  and state; first and last seen (UTC) and event count; links to the
+  active alerts and the device page; then alert number and event type.
+  The subject carries the reason, trimmed to 80 characters. No charts are
+  attached.
+- Links use a new Settings → General "Public web address"
+  (`web_public_url`, validated: http/https, host and optional port only),
+  falling back to `NETCONFIG_NOTIFICATION_EMAIL_ACTION_BASE`. With neither,
+  no link is written rather than guessing from the bind address.
+- Tests: `tests/test_ntf10_compact_notifications.py` (20: URL validation,
+  body order and times, links with and without an address, fallback,
+  subject trimming, settings save and rejection).
+- Unit suite 6,282 passed (4 sandbox-only failures); PostgreSQL tier 110
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
 ## PATCH-20261226-12 — INV-04 observed IP use in local IPAM
 
 - Why: local IPAM kept only administrative records and said "Actual use:

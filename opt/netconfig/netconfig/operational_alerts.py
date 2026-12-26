@@ -540,16 +540,10 @@ class OperationalAlertLifecycle:
             alert = self.get(row.get("alert_id"))
             if not alert:
                 raise ValueError("alert missing for delivery")
-            subject = f'NetConfig {kind.replace("_", " ").title()}: {alert["device"] or alert["event_type"]}'
-            body = (f'Alert #{alert["id"]}\nState: {alert["state"]}\nSeverity: {alert["severity"]}\n'
-                    f'Device: {alert["device"]}\nEvent: {alert["event_type"]}\nMessage: {alert["message"]}\n')
+            # NTF-10: reason, value, time and a link first; no charts attached.
+            from .notification_links import alert_body, alert_subject
             primary = self._delivery_primary(alert, time.time() if now is None else now)
-            if primary is not None:
-                value = primary["value"]
-                shown = "Unknown" if value is None else str(value)
-                body += (f'Current primary at delivery: {primary["label"]}: {shown}'
-                         f' {primary["unit"]} ({primary["status"]})\n')
-            return subject, body
+            return alert_subject(kind, alert), alert_body(self.manager, alert, primary)
         if kind == "REPORT":
             run = next((x for x in self.report_runs(500) if x["id"] == int(row.get("report_run_id") or 0)), None)
             if not run:
