@@ -142,6 +142,42 @@ def format_sampling_overrides(table):
     return "\n".join(f"{address} {rate}" for address, rate in sorted((table or {}).items()))
 
 
+MAX_ALIASES = 512
+
+
+def parse_exporter_aliases(text):
+    """FLW-03: exporters that send from an address other than the device's
+    configured host (a loopback, a management VRF). One ``ADDRESS DEVICE`` per
+    line (``ADDRESS = DEVICE`` also accepted, ``#`` starts a comment).
+    Returns {canonical address: device name}."""
+    import re
+    result = {}
+    for number, line in enumerate(str(text or "").splitlines(), 1):
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        m = re.fullmatch(r"(\S+?)\s*(?:=|\s)\s*(\S.{0,127})", line)
+        if not m:
+            raise ValueError(f"Exporter alias line {number}: use “ADDRESS DEVICE”, for example 10.255.0.1 core-rtr1.")
+        try:
+            address = str(ipaddress.ip_address(m.group(1)))
+        except ValueError:
+            raise ValueError(f"Exporter alias line {number}: {m.group(1)!r} is not an IP address.") from None
+        name = m.group(2).strip()
+        if not name.isprintable():
+            raise ValueError(f"Exporter alias line {number}: the device name has control characters.")
+        if address in result:
+            raise ValueError(f"Exporter alias line {number}: {address} is listed twice.")
+        result[address] = name
+        if len(result) > MAX_ALIASES:
+            raise ValueError(f"At most {MAX_ALIASES} exporter aliases.")
+    return result
+
+
+def format_exporter_aliases(table):
+    return "\n".join(f"{address} {name}" for address, name in sorted((table or {}).items()))
+
+
 def override_for(table, exporter):
     """The saved rate for one exporter; anything malformed is ignored."""
     if not isinstance(table, dict) or not table:
@@ -209,6 +245,7 @@ class NetflowParser:
         self.sampling = {}
         self.template_seen = {}
         self.app_names = {}      # exporter -> {(source_id, app_id hex): name}
+        self.domains = {}        # exporter -> observation domains seen (v9 source ID, v5 engine)
         self._seq = {}
         self.health = {}
         self._health_lock = threading.Lock()
@@ -227,6 +264,9 @@ class NetflowParser:
     def health_snapshot(self):
         with self._health_lock:
             out = {e: dict(h) for e, h in self.health.items()}
+        for exporter, seen in list(self.domains.items()):
+            if exporter in out:
+                out[exporter]["domains"] = sorted(seen)
         for (exporter, _source, _tid) in list(self.templates):
             if exporter in out:
                 out[exporter]["templates"] = out[exporter].get("templates", 0) + 1
@@ -265,6 +305,16 @@ class NetflowParser:
             self.count(exporter, "sequence_resets")
             self._seq[key] = (nxt, uptime)
         return False
+
+    def _domain(self, exporter, label):
+        with self._health_lock:
+            seen = self.domains.get(exporter)
+            if seen is None:
+                if len(self.domains) >= MAX_TRACKED_EXPORTERS:
+                    return
+                seen = self.domains[exporter] = set()
+            if len(seen) < 32:
+                seen.add(label)
 
     def _forget_source(self, exporter, source_id):
         for table in (self.templates, self.option_templates, self.template_seen):
@@ -310,6 +360,7 @@ class NetflowParser:
             self.count(exporter, "malformed")
         self._sequence(exporter, (exporter, 5, data[20:22]), flow_sequence, sys_uptime,
                        count, "missing_flows")
+        self._domain(exporter, f"v5 engine {data[20]}/{data[21]}")
         clock = unix_secs + unix_nsecs / 1e9
         # Header sampling: top 2 bits mode, low 14 bits interval (0 = none).
         interval = struct.unpack(">H", data[22:24])[0] & 0x3FFF
@@ -346,6 +397,7 @@ class NetflowParser:
         source_id = struct.unpack(">I", data[16:20])[0]
         header = (sys_uptime, unix_secs, source_id)
         self._now = now
+        self._domain(exporter, f"v9 source ID {source_id}")
         if self._sequence(exporter, (exporter, 9, source_id), sequence, sys_uptime, 1, "missing_packets"):
             # Template IDs are not stable across an exporter restart.
             self._forget_source(exporter, source_id)

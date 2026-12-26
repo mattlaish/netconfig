@@ -463,17 +463,23 @@ def exporters_table(data, base, params):
         exp = r["exporter"]
         state = ('<span class="badge b-chg">Incomplete</span>' if exp in full
                  else '<span class="badge b-ok">Available</span>')
+        basis = r.get("device_basis") or ""
         identity = ('<span class="muted">Versioned IPFIX scope (see raw provenance)</span>'
-                    if str(exp).startswith('ipfix:') else _e(r.get("device") or "") or "<span class=muted>not in inventory</span>")
+                    if str(exp).startswith('ipfix:') else
+                    (_e(r.get("device") or "") + (f'<span class="nf-sub">by {_e(basis)}</span>' if basis else ""))
+                    if r.get("device") else "<span class=muted>not in inventory · add an exporter alias in "
+                    "Settings → NetFlow</span>")
+        domains = ", ".join(r.get("domains") or []) or "—"
         body.append(
             f'<tr><td>{_link(base, params, _e(exp), exporter=exp, view="sources")}</td>'
-            f'<td>{identity}</td>'
+            f'<td>{identity}</td><td class="muted">{_e(domains)}</td>'
             f'<td class="bar">{meter(r["bytes"], mb, fmt_bytes(r["bytes"]))}{_e(fmt_bytes(r["bytes"]))}</td>'
             f'<td class="num">{_fmt_count(r["flows"])}</td><td class="num">{_fmt_count(r["packet_datagrams"])}</td>'
             f'<td>{state}</td></tr>')
-    return ('<div class="table-wrap"><table class="nf-table"><tr><th>Exporter</th><th>Device</th><th>Bytes</th>'
+    return ('<div class="table-wrap"><table class="nf-table"><tr><th>Exporter</th><th>Device</th>'
+            '<th>Observation domains</th><th>Bytes</th>'
             '<th class="num">Traffic records</th><th class="num">Reports received</th><th>Coverage</th></tr>'
-            + ("".join(body) or '<tr><td colspan=6 class=muted>No exporter sent flows in this period.</td></tr>')
+            + ("".join(body) or '<tr><td colspan=7 class=muted>No exporter sent flows in this period.</td></tr>')
             + '</table></div>')
 
 
@@ -482,7 +488,8 @@ def _analysis_basis():
     return ('<p class="muted nf-status">Rankings and totals describe available records only. '
             'Source/destination roles and sent/received direction are inferred from address locality '
             'and service-port rules, not verified interface ingress/egress. Service labels use protocol/port '
-            'heuristics, not DPI or NBAR; AS, QoS and application identity are not established here. '
+            'heuristics, not DPI or NBAR; DSCP, AS numbers and exporter-classified applications appear only in the '
+            'QoS / AS / Apps view, exactly as the exporter reported them. '
             'Sessions are distinct inferred tuples, not verified connections or exporter-unique counts. '
             'Rates use the existing interval grid; empty buckets represent no available matching records, '
             'not proof of zero network traffic. Flows are placed by exporter time when the exporter clock is '

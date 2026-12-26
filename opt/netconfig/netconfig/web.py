@@ -1360,6 +1360,9 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
         return self._redirect("/vault")
 
     def _settings_page_v2(self, sess, q=None, flash=None, draft=None, status=200):
+        def _alias_text(value):
+            from .netflow import format_exporter_aliases
+            return value if isinstance(value, str) else format_exporter_aliases(value if isinstance(value, dict) else {})
         def _sampling_text(value):
             # A rejected save redisplays the typed text; else the saved table.
             from .netflow import format_sampling_overrides
@@ -1474,6 +1477,9 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
 <label>Sampling rate for exporters that do not report it</label>
 <textarea name=netflow_sampling_overrides rows=4 placeholder="192.0.2.1 100">{html.escape(_sampling_text(s.get("netflow_sampling_overrides")))}</textarea>
 <div class=muted>One exporter address and N (1 in N packets sampled) per line. Used only when the exporter does not report its own sampling rate; a reported rate always wins. Traffic from these exporters is multiplied by N and shown as an estimate. Applies to new flows immediately; saved history is not changed.</div>
+<label>Exporter aliases</label>
+<textarea name=netflow_exporter_aliases rows=3 placeholder="10.255.0.1 core-rtr1">{html.escape(_alias_text(s.get("netflow_exporter_aliases")))}</textarea>
+<div class=muted>One exporter address and device name per line, for devices that export from an address other than their configured host (a loopback or management interface). Without an alias, an address the device itself reported on an interface is matched automatically; an address reported by two devices is not guessed.</div>
 <button>Save NetFlow settings</button></form></div>"""
             content += self._netflow_setup()
             from .web_ipfix import settings_panel
@@ -1762,9 +1768,10 @@ The client secret is stored in the vault.</p>
                 s[f"workspace_{area}"] = value
                 s.pop(f"web_{area}_enabled", None)
         elif section == "netflow":
-            from .netflow import parse_sampling_overrides
+            from .netflow import parse_sampling_overrides, parse_exporter_aliases
             try:
                 s["netflow_sampling_overrides"] = parse_sampling_overrides((form.get("netflow_sampling_overrides") or [""])[0])
+                s["netflow_exporter_aliases"] = parse_exporter_aliases((form.get("netflow_exporter_aliases") or [""])[0])
             except ValueError as exc:
                 return invalid(f"Settings not saved. {exc}")
             s["netflow_enabled"] = bool(form.get("netflow_enabled"))

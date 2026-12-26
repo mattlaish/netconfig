@@ -207,8 +207,20 @@ class OperationsCorrelationConsole:
             analysis, host_to_device, arp, endpoints, resolve_names=resolve_names, now=now)
         analysis["resolve_names"] = resolve_names
         analysis["ring_full_exporters"] = ring_full
+        identities = exporter_identities(self.manager)
+        configured_hosts = {str(d.get("host") or ""): d["name"] for d in self.manager.inv.all() if d.get("host")}
+        domains = {}
+        if collector is not None and hasattr(collector, "receiver_health"):
+            domains = {e: h.get("domains", []) for e, h in collector.receiver_health()["exporters"].items()}
         for row in exporters:
-            row["device"] = host_to_device.get(row["exporter"], "")
+            exp = row["exporter"]
+            if exp in (self.manager.settings.get("netflow_exporter_aliases") or {}):
+                row["device"], row["device_basis"] = identities[exp]
+            elif exp in configured_hosts:
+                row["device"], row["device_basis"] = configured_hosts[exp], "device address"
+            else:
+                row["device"], row["device_basis"] = identities.get(exp, ("", ""))
+            row["domains"] = domains.get(exp, [])
         choices = set(exporter_counts) | set(exporter_buckets)
         if exporter:
             choices.add(str(exporter))
@@ -243,7 +255,35 @@ def traffic_host_context(manager):
     traffic hosts. Two queries total; no per-row lookups, no device I/O."""
     inventory = manager.inv.all()
     host_to_device = {str(d.get("host") or ""): d["name"] for d in inventory if d.get("host")}
+    for address, (name, _basis) in exporter_identities(manager, inventory).items():
+        host_to_device.setdefault(address, name)
     return host_to_device, manager.current_arp_index()
+
+
+def exporter_identities(manager, inventory=None):
+    """FLW-03 {address: (device, basis)} for flow exporters that are not the
+    device's configured host: an administrator alias wins, then an interface
+    address the device itself reported (L3 interface observations)."""
+    inventory = manager.inv.all() if inventory is None else inventory
+    names = {d["name"] for d in inventory}
+    out = {}
+    try:
+        for row in manager.db.conn.execute(
+                "SELECT device, ip_address, MAX(observed_ts) AS ts FROM l3_interface_observations "
+                "GROUP BY device, ip_address").fetchall():
+            if row["device"] in names and row["ip_address"]:
+                address = str(row["ip_address"]).split("/")[0]
+                if address in out and out[address][0] != row["device"]:
+                    out[address] = ("", "ambiguous")       # two devices report it: no guess
+                else:
+                    out[address] = (row["device"], "interface address")
+    except Exception:
+        pass
+    out = {k: v for k, v in out.items() if v[0]}
+    for address, name in (manager.settings.get("netflow_exporter_aliases") or {}).items():
+        if isinstance(address, str) and isinstance(name, str):
+            out[address] = (name, "alias" if name in names else "alias (not in inventory)")
+    return out
 
 
 def traffic_identities(analysis, host_to_device, arp, endpoints=None, *, resolve_names=False, now=None):

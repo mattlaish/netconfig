@@ -1,3 +1,29 @@
+## PATCH-20261226-06 — FLW-03 exporter identity, aliases and observation domains
+
+- Why: an exporter was linked to a device only when its source address was
+  the device's configured host. Routers commonly export from a loopback or
+  management interface, so their traffic showed as "not in inventory" and
+  could not be filtered by device. Observation domains were invisible.
+- Settings → NetFlow: "Exporter aliases" (`netflow_exporter_aliases`), one
+  `ADDRESS DEVICE` per line, validated (IP address, printable name, no
+  duplicates, at most 512); rejected text is redisplayed for correction.
+- `operations_correlation.exporter_identities`: an alias wins; otherwise an
+  address the device itself reported on an interface (L3 interface
+  observations) is matched; an address reported by two devices is not
+  guessed. Aliased addresses also label traffic hosts.
+- The parser records observation domains per exporter (v9 source ID, v5
+  engine type/ID; at most 32 each) in receiver health.
+- Traffic → Exporters shows the device with how it was matched (alias,
+  device address, interface address), the observation domains, and points
+  to the alias setting when unmatched.
+- The analysis note no longer says AS/QoS/applications are never
+  established: it now points to the QoS / AS / Apps view (FLW-09).
+- Tests: `tests/test_flw03_exporter_identity.py` (5: alias parsing,
+  domains, identity order and ambiguity, exporters view, settings save and
+  rejection).
+- Unit suite 6,235 passed (4 sandbox-only failures); PostgreSQL tier 109
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
 ## PATCH-20261226-05 — INV-03 endpoint first/last seen and moves
 
 - Why: the Endpoints page only showed where a MAC is now. "When did this
