@@ -460,6 +460,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/compare": lambda s: self._compare_page(q, s),
             "/ip-conflicts": lambda s: self._ip_conflicts_page(q, s),
             "/hardware-inventory": lambda s: self._hardware_inventory_page(q, s),
+            "/firmware": lambda s: self._firmware_page(q, s),
             "/account": lambda s: self._account_page(s),
             "/device-import": lambda s: self._device_import_page(q, s),
             "/device-templates": lambda s: self._templates_page(s),
@@ -602,6 +603,8 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/device-import": lambda: self._do_device_import(form, sess),
             "/device-run": lambda: self._do_device_run(form, sess),
             "/path-trace": lambda: self._do_path_trace(form, sess),
+            "/firmware-register": lambda: self._do_firmware_register(form, sess),
+            "/firmware-plan": lambda: self._do_firmware_plan(form, sess),
             "/group-save": lambda: self._do_group_save(form, sess),
             "/group-delete": lambda: self._do_group_delete(form, sess),
             "/monitor-inheritance": lambda: self._do_monitor_inheritance(form, sess),
@@ -2530,6 +2533,18 @@ The client secret is stored in the vault.</p>
     def _compare_page(self, query, sess):
         from .web_compare import page
         return page(self, query, sess)
+
+    def _firmware_page(self, query, sess):
+        from .web_firmware import page
+        return page(self, query, sess)
+
+    def _do_firmware_register(self, form, sess):
+        from .web_firmware import register
+        return register(self, form, sess)
+
+    def _do_firmware_plan(self, form, sess):
+        from .web_firmware import check
+        return check(self, form, sess)
 
     def _hardware_inventory_page(self, query, sess):
         from .web_hardware_inventory import page

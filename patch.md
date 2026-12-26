@@ -1,3 +1,32 @@
+## PATCH-20261226-10 — CFG-08 part 1: firmware catalog and upgrade readiness
+
+- Why: CFG-08 (controlled firmware updates) was planned with nothing built.
+  Any upgrade must first establish that the image is genuine and that the
+  device is ready, and that part does not need to touch a device.
+- New `firmware.py`, Compliance → Firmware (`/firmware`):
+  - Catalog: an OS administrator places images in the firmware directory
+    (`NETCONFIG_FIRMWARE_DIR`, default `$NETCONFIG_HOME/firmware`); an
+    admin registers each with vendor, model pattern, version and the
+    vendor-published MD5/SHA-256/SHA-512. A mismatching checksum is refused.
+    Regular files only (no links, no paths), up to 4 GiB. Audited.
+  - Readiness check (operators who may collect): image present and
+    unchanged (SHA-256 recomputed), device model from ENTITY-MIB matches
+    the pattern, running version known and different, configuration backup
+    within 24 hours, a current or future maintenance window, device
+    reachable at the last poll. Missing evidence is "unknown", never a
+    pass; "ready" requires every check to pass. Saved as a plan with its
+    evidence and audited; plans follow device renames.
+- Copying, installing, rebooting and post-upgrade verification are not
+  implemented: no device is contacted. CFG-08 moves from planned to
+  partial (register now lists 4 planned items).
+- SQLite and PostgreSQL (`firmware_images`, `firmware_plans` serial tables).
+- Tests: `tests/test_cfg08_firmware_readiness.py` (5: checksum algorithms
+  and refusals, all-pass plan with audit, each failure explained including
+  a tampered image, stale backup, pages and permissions) and a native
+  PostgreSQL test.
+- Unit suite 6,256 passed (4 sandbox-only failures); PostgreSQL tier 110
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
 ## PATCH-20261226-09 — ADP-09 revocation for mail and LDAPS checks
 
 - Why: PATCH-20261225-10 added verified OCSP/CRL revocation to HTTPS

@@ -1188,6 +1188,27 @@ def test_native_endpoint_history_sightings_moves_and_rename(isolated_schema,tmp_
     finally:m.close()
 
 
+def test_native_firmware_catalog_and_readiness_plan(isolated_schema,tmp_path,monkeypatch):
+    """CFG-08 part 1 on PostgreSQL: verified image registration and a saved readiness plan."""
+    import hashlib
+    from test_web_ux import _device
+    from netconfig import firmware
+    d=tmp_path/'firmware'; d.mkdir(); image=b'firmware'*1000
+    (d/'img.bin').write_bytes(image)
+    monkeypatch.setenv('NETCONFIG_FIRMWARE_DIR',str(d))
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'firmware-fixture')
+    try:
+        image_id=firmware.register(m,'admin',vendor='V',model_pattern='M*',version='2',filename='img.bin',
+                                   published_checksum=hashlib.sha256(image).hexdigest())
+        assert firmware.images(m)[0]['id']==image_id
+        _device(m,'sw','192.0.2.9')
+        plan_id,checks,ready=firmware.plan(m,'oper','sw',image_id)
+        assert not ready and firmware.plans(m)[0]['id']==plan_id and checks[0]['state']=='pass'
+        m.inv.rename('sw','sw-renamed')
+        assert firmware.plans(m)[0]['device']=='sw-renamed'
+    finally:m.close()
+
+
 def test_native_path_traces_save_history_and_cooldown(isolated_schema,tmp_path,monkeypatch):
     """NET-07 on PostgreSQL: a measured path is saved, annotated, compared and rate limited."""
     from test_web_ux import _device

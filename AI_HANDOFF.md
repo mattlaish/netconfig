@@ -63,7 +63,8 @@ PATCH-20261226-05: INV-03 endpoint first/last seen and direct-port moves (learne
 PATCH-20261226-06: FLW-03 exporter aliases, interface-address matching and observation domains.
 PATCH-20261226-07: ADP-13 process sensors (process=NAME[:MIN], HOST-RESOURCES hrSWRunTable).
 PATCH-20261226-08: IPFIX accepts and maps ToS/DSCP, AS, interfaces, direction (FLW-09/FLW-02).
-PATCH-20261226-09: ADP-09 OCSP/CRL revocation for implicit-TLS mail and LDAPS checks. HA failover between real machines, devices, AlmaLinux and RPM not
+PATCH-20261226-09: ADP-09 OCSP/CRL revocation for implicit-TLS mail and LDAPS checks.
+PATCH-20261226-10: CFG-08 part 1 firmware catalog (vendor checksum) and upgrade readiness; no device changes. HA failover between real machines, devices, AlmaLinux and RPM not
 run.
 
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)

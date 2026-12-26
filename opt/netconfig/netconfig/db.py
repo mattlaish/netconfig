@@ -1242,6 +1242,19 @@ CREATE TABLE IF NOT EXISTS endpoint_moves (
 );
 CREATE INDEX IF NOT EXISTS idx_endpoint_moves_mac ON endpoint_moves(mac, ts);
 CREATE INDEX IF NOT EXISTS idx_endpoint_moves_ts ON endpoint_moves(ts);
+-- CFG-08 firmware image catalog (verified against the vendor checksum) and readiness plans.
+CREATE TABLE IF NOT EXISTS firmware_images (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, vendor TEXT NOT NULL, model_pattern TEXT NOT NULL,
+    version TEXT NOT NULL, filename TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL,
+    published_algorithm TEXT NOT NULL, published_checksum TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
+    added_by TEXT NOT NULL DEFAULT '', added_ts REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS firmware_plans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, device TEXT NOT NULL, image_id INTEGER NOT NULL,
+    created_by TEXT NOT NULL DEFAULT '', created_ts REAL NOT NULL, ready INTEGER NOT NULL DEFAULT 0,
+    checks TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX IF NOT EXISTS idx_firmware_plans_device ON firmware_plans(device, created_ts);
 CREATE TABLE IF NOT EXISTS l3_interface_observations (
     id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL DEFAULT 'default',
     device TEXT NOT NULL, vrf TEXT NOT NULL DEFAULT 'default', interface TEXT NOT NULL,
