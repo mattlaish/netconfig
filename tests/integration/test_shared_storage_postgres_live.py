@@ -1266,6 +1266,24 @@ def test_native_discovery_range_background_scan(isolated_schema,tmp_path,monkeyp
     finally:m.close()
 
 
+def test_native_dns_reconcile_runs_and_pruning(isolated_schema,tmp_path,monkeypatch):
+    """INV-06 on PostgreSQL: serial run rows, results saved, oldest runs pruned past KEEP."""
+    from test_web_ux import _device
+    from netconfig import dns_reconcile as dr
+    monkeypatch.setattr(dr,'forward',lambda name:{'192.0.2.1'} if name=='core.example.net' else dr._NOT_FOUND)
+    monkeypatch.setattr(dr,'reverse',lambda addr:'core.example.net' if addr=='192.0.2.1' else dr._NOT_FOUND)
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'dns-fixture')
+    try:
+        _device(m,'core','192.0.2.1');_device(m,'sw','192.0.2.2')
+        first=dr.run(m,'oper')
+        latest=dr.runs(m)[0]
+        assert latest['id']==first and latest['summary']['ok']==1 and latest['summary']['no_ptr']==1
+        for _ in range(dr.KEEP+2):
+            dr.run(m,'oper')
+        assert len(dr.runs(m,limit=100))==dr.KEEP and dr.runs(m)[-1]['id']>first
+    finally:m.close()
+
+
 def test_native_path_traces_save_history_and_cooldown(isolated_schema,tmp_path,monkeypatch):
     """NET-07 on PostgreSQL: a measured path is saved, annotated, compared and rate limited."""
     from test_web_ux import _device

@@ -1,3 +1,33 @@
+## PATCH-20261226-18 — INV-06 read-only DNS check
+
+- Why: wrong or missing PTR records and device names that no longer
+  resolve break traceroutes, syslog and alert readability, and nothing in
+  NetConfig compared DNS with what it manages.
+- New `dns_reconcile.py`. Using the server's system resolver only, for
+  each managed device: a device given as a name must resolve (else "device
+  name does not resolve"); each address needs a PTR record ("no PTR
+  record"), and the PTR name must resolve back to the same address ("PTR
+  name points elsewhere" / "PTR name does not resolve"); a device given as
+  an address whose PTR first label differs from the device name gets a
+  note. Optionally the addresses seen in ARP within one subnet (INV-04/05
+  history) are checked the same way.
+- Bounded: at most 1024 devices and addresses per run, 8 lookup threads,
+  30 s run deadline; an unfinished or failed lookup is "unknown", never a
+  mismatch. Results sort problems first.
+- New table `dns_reconcile_runs` (SQLite and PostgreSQL serial table),
+  latest 20 kept; runs are audited. Page `Inventory → DNS check`
+  (`/dns-check`; running needs collect permission) shows the latest run,
+  changes since the previous run and a CSV export (formula-safe). Linked
+  from the Endpoints page.
+- Nothing is written to DNS, DHCP or the inventory. DHCP lease
+  comparison and write management remain open (INV-06 stays partial).
+- Tests: `tests/test_inv06_dns_reconcile.py` (5: each state, deadline,
+  saved runs with pruning, changes and observed subnet, page/CSV/
+  permissions, real resolver functions on localhost). Native PostgreSQL:
+  `test_native_dns_reconcile_runs_and_pruning`.
+- Totals: unit suite 6,303 passed (4 known sandbox-only failures); PG tier
+  113 passed (2 known protocol-fake failures needing CI SSH/SNMP).
+
 ## PATCH-20261226-17 — DSC-01 approved discovery ranges
 
 - Why: discovery scope was chosen per scan by whoever could run it, capped

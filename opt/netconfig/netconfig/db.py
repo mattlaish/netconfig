@@ -1277,6 +1277,11 @@ CREATE TABLE IF NOT EXISTS advisory_entries (
     end_of_support TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_advisory_entries_source ON advisory_entries(source_id);
+-- INV-06 read-only DNS reconciliation runs (latest 20 kept).
+CREATE TABLE IF NOT EXISTS dns_reconcile_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, created_ts REAL NOT NULL, actor TEXT NOT NULL DEFAULT '',
+    scope TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '{}', results TEXT NOT NULL DEFAULT '[]'
+);
 CREATE TABLE IF NOT EXISTS l3_interface_observations (
     id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL DEFAULT 'default',
     device TEXT NOT NULL, vrf TEXT NOT NULL DEFAULT 'default', interface TEXT NOT NULL,
