@@ -10,6 +10,11 @@ def e(value):
     return html.escape(str(value), quote=True)
 
 
+def _use_text(info, address):
+    from .ipam_observed import use_text
+    return use_text(info, address)
+
+
 def stamp(value):
     if value is None:
         return '—'
@@ -50,8 +55,9 @@ class WebIPAMLocalMixin:
             return self._ipam_error(sess,'Administrator required.',403)
         except (ValueError, OverflowError):
             return self._ipam_error(sess,'Invalid or unavailable subnet/page.',400)
-        body=('<div class="panel"><p>Local administrative records only. No network observations, address assignment, scanning, DHCP or DNS changes. '
-              'Actual network use is Unknown. An absent, expired or cancelled record does not establish availability. '
+        body=('<div class="panel"><p>Local administrative records. No address assignment, scanning, DHCP or DNS changes. '
+              'Actual use comes only from polled router ARP tables (last 7 days); an address not seen there is not proof it is free. '
+              'An absent, expired or cancelled record does not establish availability. '
               'The local namespace does not model sites, VRFs or overlapping networks. Archived subnets still block overlap.</p>'
               f'<p>Limits: {MAX_SUBNETS} subnets and {MAX_RECORDS} records including history. No automatic purge or release. Do not enter credentials.</p>'
               +self._ipam_form('subnet-create',{},'<label>Subnet CIDR<input name="cidr" required maxlength="80" placeholder="192.0.2.0/24"></label><label>Label<input name="label" required maxlength="100"></label>','Create local subnet')+'</div>')
@@ -61,9 +67,16 @@ class WebIPAMLocalMixin:
             body+=f'<tr><td><a href="{e(url)}">{e(row["cidr"])}</a></td><td>{e(row["label"])}</td><td>{"Archived" if row["archived"] is not None else "Active"}</td></tr>'
         body+='</table></div>'
         sub=data['selected']
+        info=None
         if sub:
+            try:
+                from .ipam_observed import observed
+                info=observed(self.manager.db,sub['cidr'],subnet_id=sub['id'])
+            except Exception:
+                info=None
             fields={'subnet':sub['id'],'revision':sub['revision']}
             body+=f'<div class="panel"><h2>{e(sub["cidr"])}</h2><p>{e(sub["label"])}</p>'
+            body+=self._ipam_observed_panel(info)
             if sub['archived'] is None:
                 body+=self._ipam_form('record-create',fields,'<label>IP address<input name="address" required maxlength="64"></label><label>Administrative record type<select name="kind"><option value="reservation">Reservation</option><option value="reported_use">Recorded use (administrative)</option></select></label><label>Label / purpose<input name="label" required maxlength="100"></label><label>Valid for days (1–365)<input type="number" name="days" min="1" max="365" required value="30"></label>','Record address (no assignment)')
                 body+=self._ipam_form('subnet-archive',fields,'<p>Archive only after all current records are explicitly cancelled.</p>','Archive subnet')
@@ -76,8 +89,9 @@ class WebIPAMLocalMixin:
             body+=f'<form method="get" action="/ipam"><input type="hidden" name="subnet" value="{e(sid)}"><label>Find an exact local IP address<input name="address" value="{e(data["address"])}" maxlength="64"></label><button>Find local record</button></form>'
             if data['address']:
                 current=record_state(data['current'],data['now']) if data['current'] else 'Unknown (no current local record)'
-                body+=f'<p>{e(data["address"])} — {e(current)}. Actual network use: Unknown.</p>'
-            body+='</div><div class="panel"><h2>Local record history</h2><p>All timestamps below are UTC. Unlisted addresses: Unknown.</p><table><tr><th>Address / label</th><th>Administrative state</th><th>Actual network use</th><th>Created / expiry / cancelled UTC</th><th>Actor / lineage</th><th>Actions</th></tr>'
+                from .ipam_observed import use_text
+                body+=f'<p>{e(data["address"])} — {e(current)}. Actual network use: {e(use_text(info,data["address"]))}.</p>'
+            body+='</div><div class="panel"><h2>Local record history</h2><p>All timestamps below are UTC. Actual use is from polled ARP tables.</p><table><tr><th>Address / label</th><th>Administrative state</th><th>Actual network use</th><th>Created / expiry / cancelled UTC</th><th>Actor / lineage</th><th>Actions</th></tr>'
             for row in data['records']:
                 controls=''
                 fields={'record':row['id'],'revision':row['revision']}
@@ -91,13 +105,32 @@ class WebIPAMLocalMixin:
                                 'Renew reservation as new record')
                     else:
                         controls=self._ipam_form('record-restore',fields,'<label>New validity in days<input type="number" name="days" min="1" max="365" value="30" required></label>','Restore as new record')
-                body+=f'<tr><td>{e(row["address"])}<br>{e(row["label"])}</td><td>{e(record_state(row,data["now"]))}</td><td>Unknown</td><td>{stamp(row["created"])}<br>{stamp(row["expires"])}<br>{stamp(row["cancelled"])}</td><td>{e(row["actor"])}<br><code>{e(row["id"])}</code><br>Cancelled by: {e(row["cancelled_by"] or "—")}<br>Restored from: {e(row["restored_from"] or "—")}</td><td>{controls}</td></tr>'
+                body+=f'<tr><td>{e(row["address"])}<br>{e(row["label"])}</td><td>{e(record_state(row,data["now"]))}</td><td>{e(_use_text(info,row["address"]))}</td><td>{stamp(row["created"])}<br>{stamp(row["expires"])}<br>{stamp(row["cancelled"])}</td><td>{e(row["actor"])}<br><code>{e(row["id"])}</code><br>Cancelled by: {e(row["cancelled_by"] or "—")}<br>Restored from: {e(row["restored_from"] or "—")}</td><td>{controls}</td></tr>'
             body+='</table>'
             for p,label in ((page-1,'Previous'),(page+1,'Next')):
                 if (p<page and page>1) or (p>page and data['has_more']):
                     body+=f'<a class="btn" href="{e("/ipam?"+urlencode({"subnet":sid,"page":p,"address":data["address"]}))}">{label}</a> '
             body+='</div>'
         return self._send(self._page('Local IPAM',body,sess),headers=[('Cache-Control','no-store')])
+
+    def _ipam_observed_panel(self, info):
+        if info is None:
+            return '<h3>Observed use</h3><p>Unknown: ARP history unavailable.</p>'
+        util='Unknown' if info['utilization'] is None else f"{info['utilization']:.1f}%"
+        rows=''.join(f'<tr><td>{e(ip)}</td><td>{stamp(x["last_seen"])}</td><td>{e(", ".join(x["macs"][:3]))}</td><td>{e(", ".join(x["devices"][:3]))}</td></tr>'
+                     for ip,x in list(info['addresses'].items())[:256])
+        more=f'<p class="muted">Showing 256 of {info["seen_count"]} seen addresses.</p>' if info['seen_count']>256 else ''
+        if info['free_listed']:
+            free=(', '.join(e(x) for x in info['free']) or 'none')+(' …' if info['free_truncated'] else '')
+            free_html=(f'<p>Free candidates (not seen in {info["window_days"]} days, no current local record): {free}</p>'
+                       '<p class="muted">Candidates only: a host that never talks to a polled router, another VRF or a polling gap leaves no ARP entry. Check before assigning.</p>')
+        else:
+            free_html='<p class="muted">Free candidates are listed for IPv4 subnets up to /16 only.</p>'
+        return (f'<h3>Observed use (polled ARP, last {info["window_days"]} days)</h3>'
+                f'<p>{info["seen_count"]} of {info["usable"]:,} usable addresses seen · utilization {util}</p>'
+                + free_html + more
+                + '<table><tr><th>Address</th><th>Last seen UTC</th><th>MAC</th><th>Seen by</th></tr>'
+                + (rows or '<tr><td colspan=4 class=muted>No address in this subnet was seen in polled ARP tables.</td></tr>') + '</table>')
 
     def _ipam_action(self, form, sess):
         if not self._ipam_allowed(sess):

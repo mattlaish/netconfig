@@ -1,3 +1,27 @@
+## PATCH-20261226-12 — INV-04 observed IP use in local IPAM
+
+- Why: local IPAM kept only administrative records and said "Actual use:
+  Unknown" everywhere, so "which addresses are really in use, and which
+  look free?" still needed a manual sweep. The ARP history from INV-05
+  already holds the answer for routed subnets.
+- New `ipam_observed.py`: for a subnet, addresses listed in any polled
+  router's ARP table in the last 7 days (ARP history retention), each with
+  last seen time, MAC(s) and the router(s) that saw it; utilization = seen
+  / usable hosts; free candidates = not seen and without a current local
+  reservation or recorded use (first 20; IPv4 subnets up to /16).
+- Local IPAM page: an "Observed use" section for the selected subnet; the
+  record table's "Actual network use" column and exact-address lookup show
+  "Seen <time> (MAC via router)" or "Not seen in ARP for 7 days" instead of
+  Unknown. The page says plainly that a missing ARP entry is not proof an
+  address is free (silent hosts, other VRFs, polling gaps). Read-only: no
+  scanning, no assignment, nothing saved.
+- Tests: `tests/test_inv04_observed_use.py` (3: utilization, subnet
+  boundaries, reservations excluded from free candidates, ageing out,
+  large/IPv6 subnets, page text); one IPAM assertion updated for the new
+  wording.
+- Unit suite 6,264 passed (4 sandbox-only failures); PostgreSQL tier 110
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
 ## PATCH-20261226-11 — SLA-09 scheduled group availability reports
 
 - Why: availability could be viewed per sensor and per group on demand,

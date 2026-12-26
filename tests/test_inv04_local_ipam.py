@@ -271,7 +271,7 @@ def test_web_admin_only_csrf_and_saved_records(console,monkeypatch):
     status,headers,body=console.request('GET',path,token=token)
     assert status==200 and headers['Cache-Control']=='no-store'
     assert '&lt;fixture&gt;' in body and '&lt;script&gt;' in body and 'Actual network use' in body
-    assert 'Recorded use (administrative)' in body and 'Unlisted addresses: Unknown' in body
+    assert 'Recorded use (administrative)' in body and 'Actual use is from polled ARP tables' in body
     assert m.db.conn.total_changes==before
     assert console.request('POST','/ipam',rec,token=token)[0]==400
     assert 'href="/ipam"' in body
