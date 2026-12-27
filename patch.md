@@ -1,3 +1,32 @@
+## PATCH-20261227-02 — NET-11 shared topology layouts and diagram export
+
+- Why: a tidied topology layout lived only in one browser's local storage,
+  and the only export was an SVG snapshot of the visible canvas, which
+  drawing tools cannot edit as a network diagram.
+- New `topology_export.py` and table `topology_layouts` (view, node, x, y;
+  composite key, SQLite and PostgreSQL). On the Physical, Layer 3 and
+  Combined views, approvers/admins can save the current positions as
+  everyone's default ("Save layout for everyone") or clear them. Only
+  positions are stored, never links or state; positions of nodes no longer
+  drawn are ignored and new nodes keep the automatic layout; the canvas
+  grows to fit. A browser's own drag positions still win until "Reset
+  layout". Saves replace the whole view in one transaction and are audited.
+- `/topology-export?view=physical|l3|combined&format=drawio|graphml`
+  selects nodes and edges with the same rules and flags as the page
+  (inferred paths, unconnected inventory, stale evidence, shared-subnet
+  next hops), uses the same positions (saved or automatic) and edge labels,
+  and styles evidence kinds (observed solid, inferred dashed, routes
+  arrowed). The draw.io file carries a caption that it shows saved
+  evidence, not live connectivity. GraphML keeps label, detail, kind and
+  x/y per node.
+- Tests: `tests/test_net11_diagram_export.py` (2: export node/edge sets
+  equal the page's drawn sets and parse as draw.io/GraphML for all views;
+  shared layout save/apply/clear, permissions, validation, audit, safe
+  redirect). Native PostgreSQL:
+  `test_native_topology_layout_save_apply_and_clear`.
+- Totals: unit suite 6,309 passed (4 known sandbox-only failures); PG tier
+  115 passed (2 known protocol-fake failures needing CI SSH/SNMP).
+
 ## PATCH-20261227-01 — INV-06 DHCP lease import and comparison
 
 - Why: static addresses inside DHCP pools, managed devices on dynamic

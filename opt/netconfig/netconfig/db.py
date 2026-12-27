@@ -1295,6 +1295,11 @@ CREATE TABLE IF NOT EXISTS dhcp_leases (
 CREATE INDEX IF NOT EXISTS idx_dhcp_leases_source ON dhcp_leases(source_id);
 CREATE INDEX IF NOT EXISTS idx_dhcp_leases_ip ON dhcp_leases(ip);
 CREATE INDEX IF NOT EXISTS idx_dhcp_leases_mac ON dhcp_leases(mac);
+-- NET-11 shared diagram positions per topology view (layout only, never evidence).
+CREATE TABLE IF NOT EXISTS topology_layouts (
+    view TEXT NOT NULL, node TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL,
+    saved_by TEXT NOT NULL DEFAULT '', saved_ts REAL NOT NULL, PRIMARY KEY (view, node)
+);
 CREATE TABLE IF NOT EXISTS l3_interface_observations (
     id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL DEFAULT 'default',
     device TEXT NOT NULL, vrf TEXT NOT NULL DEFAULT 'default', interface TEXT NOT NULL,

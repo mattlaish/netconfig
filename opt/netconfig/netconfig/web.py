@@ -435,6 +435,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/snmp": lambda s: self._snmp_page(q, s),
             "/protocols": lambda s: self._protocols_page(q, s),
             "/topology": lambda s: self._topology_page(q, s),
+            "/topology-export": lambda s: self._topology_export(q, s),
             "/dependencies": lambda s: self._dependencies_page(q, s),
             "/endpoints": lambda s: self._endpoints_page(q, s),
             "/endpoint-moves": lambda s: self._endpoint_moves_page(q, s),
@@ -580,6 +581,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/trace-start": lambda: self._do_trace_start(form, sess),
             "/trace-stop": lambda: self._do_trace_stop(form, sess),
             "/topology-discover": lambda: self._do_topology_discover(form, sess),
+            "/topology-layout": lambda: self._do_topology_layout(form, sess),
             "/endpoint-port-filter": lambda: self._do_endpoint_port_filter(form, sess),
             "/dependency-entity-save": lambda: self._do_dependency_entity_save(form, sess),
             "/dependency-edge-save": lambda: self._do_dependency_edge_save(form, sess),
@@ -3257,6 +3259,36 @@ The client secret is stored in the vault.</p>
 
     def _topology_page(self, q, sess):
         self._send(self._page("Topology", render_topology_page(self, q, sess), sess))
+
+    def _topology_export(self, q, sess):
+        from . import topology_export as tx
+        view = (q.get("view") or ["physical"])[0]
+        fmt = (q.get("format") or ["drawio"])[0]
+        if view not in tx.VIEWS or fmt not in ("drawio", "graphml"):
+            return self._send(self._page("Topology", '<div class="err">Unknown view or format.</div>', sess), 400)
+        model = tx.diagram(self.manager, view, q)
+        body, ctype, ext = ((tx.drawio(model), "application/vnd.jgraph.mxfile", "drawio") if fmt == "drawio"
+                            else (tx.graphml(model), "application/graphml+xml", "graphml"))
+        return self._send(body, 200, ctype + "; charset=utf-8",
+                          headers=[("Content-Disposition", f'attachment; filename="netconfig-topology-{view}.{ext}"'),
+                                   ("Cache-Control", "no-store")])
+
+    def _do_topology_layout(self, form, sess):
+        from . import topology_export as tx
+        if not _can(sess["role"], "manage_devices"):
+            return self._send(self._page("Topology", '<div class="err">Not permitted.</div>', sess), 403)
+        view = (form.get("view") or [""])[0]
+        back = (form.get("back") or [""])[0]
+        if not back.startswith("/topology?view=") or any(c in back for c in "\r\n"):
+            back = "/topology"
+        try:
+            if (form.get("action") or [""])[0] == "clear":
+                tx.clear_layout(self.manager, sess["username"], view)
+            else:
+                tx.save_layout(self.manager, sess["username"], view, (form.get("positions") or [""])[0])
+        except ValueError as exc:
+            return self._send(self._page("Topology", f'<div class="err">{html.escape(str(exc))}</div>', sess), 400)
+        return self._redirect(back)
 
     def _do_endpoint_port_filter(self, form, sess):
         from .web_endpoint_ports import save_port_filters

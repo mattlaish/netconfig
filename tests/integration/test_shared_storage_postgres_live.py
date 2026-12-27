@@ -1306,6 +1306,23 @@ def test_native_dhcp_lease_import_replace_and_findings(isolated_schema,tmp_path,
     finally:m.close()
 
 
+def test_native_topology_layout_save_apply_and_clear(isolated_schema,tmp_path,monkeypatch):
+    """NET-11 on PostgreSQL: whole-view layout replaced in one transaction, applied to the export model."""
+    import json as _json
+    from test_web_ux import _device
+    from netconfig import topology_export as tx
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'layout-fixture')
+    try:
+        _device(m,'a','192.0.2.1');_device(m,'b','192.0.2.2')
+        assert tx.save_layout(m,'admin','physical',_json.dumps({'a':{'x':10,'y':20},'b':{'x':30,'y':40}}))==2
+        assert tx.save_layout(m,'admin','physical',{'a':{'x':11,'y':21}})==1
+        assert tx.saved_positions(m,'physical')=={'a':(11.0,21.0)} and tx.layout_info(m,'physical')['nodes']==1
+        model=tx.diagram(m,'physical',{'show_unconnected':['1']})
+        assert model['positions']['a']==(11.0,21.0) and 'b' in model['positions']
+        assert tx.clear_layout(m,'admin','physical')==1 and tx.saved_positions(m,'physical')=={}
+    finally:m.close()
+
+
 def test_native_path_traces_save_history_and_cooldown(isolated_schema,tmp_path,monkeypatch):
     """NET-07 on PostgreSQL: a measured path is saved, annotated, compared and rate limited."""
     from test_web_ux import _device
