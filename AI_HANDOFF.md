@@ -76,7 +76,8 @@ PATCH-20261226-18: INV-06 read-only DNS check (PTR, forward confirmation, device
 PATCH-20261227-01: INV-06 DHCP lease import and comparison (ISC/Kea/dnsmasq/Windows; ARP, devices, DNS; read-only).
 PATCH-20261227-02: NET-11 shared topology layouts and draw.io/GraphML diagram export.
 PATCH-20261227-03: CFG-04 compliance exceptions (accepted risk, expiry, report snapshot, coverage).
-PATCH-20261227-04: OPS-08 SIEM forwarding of audit and alerts (RFC 5424/CEF over UDP/TCP/TLS, resumable). HA failover between real machines, devices, AlmaLinux and RPM not
+PATCH-20261227-04: OPS-08 SIEM forwarding of audit and alerts (RFC 5424/CEF over UDP/TCP/TLS, resumable).
+PATCH-20261227-05: DSC-04 duplicate device candidates and manual merge/undo; SNMP poller skips disabled devices. HA failover between real machines, devices, AlmaLinux and RPM not
 run.
 
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)

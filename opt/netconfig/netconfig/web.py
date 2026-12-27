@@ -465,6 +465,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/ip-conflicts": lambda s: self._ip_conflicts_page(q, s),
             "/dns-check": lambda s: self._dns_check_page(q, s),
             "/dhcp-leases": lambda s: self._dhcp_leases_page(q, s),
+            "/device-duplicates": lambda s: self._duplicates_page(q, s),
             "/hardware-inventory": lambda s: self._hardware_inventory_page(q, s),
             "/firmware": lambda s: self._firmware_page(q, s),
             "/advisories": lambda s: self._advisories_page(q, s),
@@ -618,6 +619,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/firmware-plan": lambda: self._do_firmware_plan(form, sess),
             "/dns-check": lambda: self._do_dns_check(form, sess),
             "/dhcp-lease-import": lambda: self._do_dhcp_lease_import(form, sess),
+            "/device-duplicates": lambda: self._do_duplicates(form, sess),
             "/dhcp-lease-delete": lambda: self._do_dhcp_lease_delete(form, sess),
             "/advisory-import": lambda: self._do_advisory_import(form, sess),
             "/advisory-delete": lambda: self._do_advisory_delete(form, sess),
@@ -3273,6 +3275,14 @@ The client secret is stored in the vault.</p>
 
     def _topology_page(self, q, sess):
         self._send(self._page("Topology", render_topology_page(self, q, sess), sess))
+
+    def _duplicates_page(self, q, sess):
+        from .web_device_merge import page
+        return page(self, q, sess)
+
+    def _do_duplicates(self, form, sess):
+        from .web_device_merge import action
+        return action(self, form, sess)
 
     def _siem_page(self, q, sess):
         from .web_siem_forward import page

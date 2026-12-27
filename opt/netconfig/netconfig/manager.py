@@ -1564,7 +1564,8 @@ class Manager:
     def snmp_poll_all(self, vendor_force=False):
         """Poll every SNMP-enabled device with a bounded worker pool."""
         from .site_snmp_controller import ownership
-        devices = [d for d in self.inv.all() if d.get("snmp_version") and not ownership(self,d["name"])]
+        # Disabled devices (including merged duplicates, DSC-04) are skipped, as the device form promises.
+        devices = [d for d in self.inv.all(only_enabled=True) if d.get("snmp_version") and not ownership(self,d["name"])]
         workers = max(1, min(int(self.settings.get("snmp_workers", 8) or 8),
                              max(1, len(devices))))
         out = {}

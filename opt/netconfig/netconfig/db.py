@@ -1312,6 +1312,13 @@ CREATE TABLE IF NOT EXISTS siem_forward_cursor (
     source TEXT PRIMARY KEY, last_id INTEGER NOT NULL DEFAULT 0, sent_count INTEGER NOT NULL DEFAULT 0,
     last_sent_ts REAL, last_error TEXT NOT NULL DEFAULT '', last_error_ts REAL, updated_ts REAL NOT NULL
 );
+-- DSC-04 manual merges of devices registered twice (duplicate disabled, never deleted).
+CREATE TABLE IF NOT EXISTS device_merges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, keep TEXT NOT NULL, duplicate TEXT NOT NULL,
+    evidence TEXT NOT NULL DEFAULT '[]', reason TEXT NOT NULL, groups_added TEXT NOT NULL DEFAULT '[]',
+    prior_enabled INTEGER NOT NULL DEFAULT 1, merged_by TEXT NOT NULL DEFAULT '', merged_ts REAL NOT NULL,
+    undone_ts REAL, undone_by TEXT
+);
 CREATE TABLE IF NOT EXISTS l3_interface_observations (
     id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL DEFAULT 'default',
     device TEXT NOT NULL, vrf TEXT NOT NULL DEFAULT 'default', interface TEXT NOT NULL,

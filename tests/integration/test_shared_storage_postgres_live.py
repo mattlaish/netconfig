@@ -1364,6 +1364,29 @@ def test_native_siem_forward_cursor_and_resend(isolated_schema,tmp_path,monkeypa
         collector.close();m.close()
 
 
+def test_native_device_merge_and_undo(isolated_schema,tmp_path,monkeypatch):
+    """DSC-04 on PostgreSQL: candidates from identity, merge in one transaction, polling skip, undo."""
+    from test_web_ux import _device
+    from netconfig import device_merge as dm
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'merge-fixture')
+    try:
+        _device(m,'a','192.0.2.1',snmp_version='v2c');_device(m,'b','10.0.0.1',snmp_version='v2c')
+        for name in ('a','b'):
+            m.db.conn.execute("INSERT INTO topology_device_identity (device, chassis_serial, source, ts) VALUES (?,?,?,?)",
+                              (name,'SERIAL-XYZ1','lldp',time.time()))
+        m.db.conn.commit()
+        assert [g['devices'] for g in dm.candidates(m)]==[['a','b']]
+        merge_id=dm.merge(m,'appr','a','b','native')
+        assert m.inv.get('b')['enabled']==0 and dm.candidates(m)==[]
+        polled=[]
+        monkeypatch.setattr(m,'snmp_poll',lambda name,**kw:polled.append(name) or {'ok':True})
+        m.snmp_poll_all()
+        assert polled==['a']
+        dm.undo(m,'appr',merge_id)
+        assert m.inv.get('b')['enabled']==1
+    finally:m.close()
+
+
 def test_native_path_traces_save_history_and_cooldown(isolated_schema,tmp_path,monkeypatch):
     """NET-07 on PostgreSQL: a measured path is saved, annotated, compared and rate limited."""
     from test_web_ux import _device

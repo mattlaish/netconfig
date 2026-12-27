@@ -189,7 +189,8 @@ class Inventory:
                              ("runs", "device"), ("group_members", "device_name"),
                              ("routing_neighbors", "device"), ("path_traces", "device"),
                              ("ip_mac_history", "device"), ("ip_mac_changes", "device"),
-                             ("firmware_plans", "device"), ("compliance_exceptions", "device")):
+                             ("firmware_plans", "device"), ("compliance_exceptions", "device"),
+                             ("device_merges", "keep"), ("device_merges", "duplicate")):
                 self._conn.execute(f"UPDATE {tbl} SET {col}=? WHERE {col}=?", (new, old))
             # INV-03 history keeps the MAC history but follows the device name.
             self._conn.execute("UPDATE endpoint_sightings SET device=? WHERE device=?", (new, old))

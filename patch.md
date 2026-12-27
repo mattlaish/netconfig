@@ -1,3 +1,34 @@
+## PATCH-20261227-05 — DSC-04 duplicate devices: candidates, manual merge, undo
+
+- Why: the same switch or firewall added twice (SVI and loopback, in-band
+  and out-of-band address) was polled, collected and alerted on twice,
+  doubling load and alerts, and nothing pointed it out.
+- New `device_merge.py`. Candidates are grouped by identity the devices
+  report: the same chassis serial (LLDP identity or ENTITY-MIB chassis)
+  or chassis MAC is a strong match; the same sysName with the same
+  sysObjectID is weak. Placeholder serials (N/A, 0, unknown...) and
+  zero/broadcast MACs are ignored.
+- Manual merge only (manage-devices permission): the operator chooses the
+  entry to keep; the merge must share at least one identity item. The
+  duplicate is disabled (kept with its history), the kept device gets the
+  duplicate's group memberships it lacks, the duplicate is tagged
+  `merged-into:<kept>`, and the merge (evidence, groups added, reason,
+  previous enabled state) is recorded in `device_merges` (SQLite and
+  PostgreSQL serial table) and audited. Undo restores the previous enabled
+  state. Device renames carry merge records.
+- Fix: `Manager.snmp_poll_all` now skips disabled devices, as the device
+  form already stated ("Disabled devices are skipped by collect-all and
+  background polling"); previously SNMP polling ignored the flag.
+- Page `Inventory → Duplicates` (`/device-duplicates`): candidate groups
+  with evidence and merge form; merge history with undo.
+- Tests: `tests/test_dsc04_device_merge.py` (3: serial/MAC/name
+  candidates; merge disables, moves groups, skips SNMP polling, rename,
+  undo, audit; page and permissions). `tests/test_snmp_concurrency.py`
+  fake inventory takes `only_enabled` like the real one. Native
+  PostgreSQL: `test_native_device_merge_and_undo`.
+- Totals: unit suite 6,319 passed (4 known sandbox-only failures); PG tier
+  118 passed (2 known protocol-fake failures needing CI SSH/SNMP).
+
 ## PATCH-20261227-04 — OPS-08 SIEM forwarding of audit and alerts
 
 - Why: security teams watch their SIEM, not each tool's console; NetConfig's
