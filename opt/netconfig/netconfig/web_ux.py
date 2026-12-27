@@ -314,6 +314,8 @@ def nav_groups(role, manager):
         admin.append(("/settings", "Settings"))
     if _can(role, "manage_users"):
         admin.append(("/users", "Users"))
+    if _can(role, "settings"):
+        admin.append(("/siem-forwarding", "SIEM forwarding"))
     if _can(role, "manage_devices"):
         admin.append(("/vault", "Vault"))
     admin += [("/audit", "Audit"), ("/mib", "MIB Library"), ("/help", "Help")]

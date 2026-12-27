@@ -436,6 +436,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/protocols": lambda s: self._protocols_page(q, s),
             "/topology": lambda s: self._topology_page(q, s),
             "/topology-export": lambda s: self._topology_export(q, s),
+            "/siem-forwarding": lambda s: self._siem_page(q, s),
             "/dependencies": lambda s: self._dependencies_page(q, s),
             "/endpoints": lambda s: self._endpoints_page(q, s),
             "/endpoint-moves": lambda s: self._endpoint_moves_page(q, s),
@@ -582,6 +583,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/trace-stop": lambda: self._do_trace_stop(form, sess),
             "/topology-discover": lambda: self._do_topology_discover(form, sess),
             "/topology-layout": lambda: self._do_topology_layout(form, sess),
+            "/siem-forwarding": lambda: self._do_siem(form, sess),
             "/endpoint-port-filter": lambda: self._do_endpoint_port_filter(form, sess),
             "/dependency-entity-save": lambda: self._do_dependency_entity_save(form, sess),
             "/dependency-edge-save": lambda: self._do_dependency_edge_save(form, sess),
@@ -3272,6 +3274,14 @@ The client secret is stored in the vault.</p>
     def _topology_page(self, q, sess):
         self._send(self._page("Topology", render_topology_page(self, q, sess), sess))
 
+    def _siem_page(self, q, sess):
+        from .web_siem_forward import page
+        return page(self, q, sess)
+
+    def _do_siem(self, form, sess):
+        from .web_siem_forward import action
+        return action(self, form, sess)
+
     def _topology_export(self, q, sess):
         from .topology_export import web_export
         return web_export(self, q, sess)
@@ -3547,8 +3557,9 @@ def serve(manager, bind="127.0.0.1", port=8778):
     mon_iv = int(manager.settings.get("monitor_poll_interval", 0) or 0)
     # The controller stays idle when all checks are off; new Ping profiles can
     # become active from Settings without restarting the Web console.
-    from . import monitor as _monitor
+    from . import monitor as _monitor, siem_forward as _siem
     threading.Thread(target=_monitor.poller, args=(manager, max(1,mon_iv), stop), daemon=True).start()
+    threading.Thread(target=_siem.poller, args=(manager, stop), daemon=True).start()
     if mon_iv > 0:
         print(f"  Monitor poller: every {mon_iv}s (port/http/tls history + alerts)")
     life_iv = int(manager.settings.get("operational_lifecycle_interval", 0) or 0)

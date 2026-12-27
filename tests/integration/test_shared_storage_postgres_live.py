@@ -1346,6 +1346,24 @@ def test_native_compliance_exception_applied_renamed_and_revoked(isolated_schema
     finally:m.close()
 
 
+def test_native_siem_forward_cursor_and_resend(isolated_schema,tmp_path,monkeypatch):
+    """OPS-08 on PostgreSQL: start position, octet-framed TCP delivery, saved cursor and pending count."""
+    from test_ops08_siem_forward import TcpCollector, enable
+    from netconfig import siem_forward as sf
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'siem-fixture')
+    collector=TcpCollector()
+    try:
+        m.db.audit('old','before_enable','','')
+        enable(m,port=collector.port,sources=['audit'])
+        m.db.audit('alice','device_save','sw1','')
+        assert sf.tick(m,hostname='pg')=={'audit':1}
+        assert 'action="device_save"' in collector.wait(1)[0]
+        st={x['source']:x for x in sf.status(m)}
+        assert st['audit']['pending']==0 and st['audit']['sent_count']==1
+    finally:
+        collector.close();m.close()
+
+
 def test_native_path_traces_save_history_and_cooldown(isolated_schema,tmp_path,monkeypatch):
     """NET-07 on PostgreSQL: a measured path is saved, annotated, compared and rate limited."""
     from test_web_ux import _device

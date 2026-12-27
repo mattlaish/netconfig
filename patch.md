@@ -1,3 +1,34 @@
+## PATCH-20261227-04 — OPS-08 SIEM forwarding of audit and alerts
+
+- Why: security teams watch their SIEM, not each tool's console; NetConfig's
+  audit trail (logins, changes, approvals, vault use) and its operational
+  alerts never reached it. OPS-08 asks to feed the existing SIEM rather
+  than build one.
+- New `siem_forward.py`. Audit rows and new operational alerts are sent as
+  RFC 5424 syslog with structured data (`netconfig@32473`), or CEF inside
+  RFC 5424, over UDP, TCP or TLS. TCP/TLS use RFC 6587 octet-counted
+  framing; TLS (1.2+) verifies the collector certificate and name against
+  the system trust store or a configured CA file. Severity: audit notice,
+  alerts by their severity (facility local4).
+- Delivery position per source is saved in `siem_forward_cursor`, so a
+  restart resumes after the last event sent. On TCP/TLS the position moves
+  only after the whole batch was written, so a failure resends (an event
+  can arrive twice); UDP is best-effort. Forwarding starts at the events
+  present when it is enabled; at most 500 events per source every 10 s;
+  messages are capped at 2048 bytes; off means nothing is sent. The poller
+  runs only on the scheduler leader.
+- Page `Administration → SIEM forwarding` (admin only): collector host,
+  port, transport, format, sources, CA file; "Send test message"; delivery
+  status per source (last event sent, waiting, sent, last error). Saves and
+  tests are audited. New setting `siem_forward`.
+- Tests: `tests/test_ops08_siem_forward.py` (4: formatting/escaping and
+  validation; TCP delivery, start position, failure without loss and
+  resend, off; UDP CEF and TLS with an untrusted then trusted self-signed
+  certificate; page, test message, permissions, audit). Native PostgreSQL:
+  `test_native_siem_forward_cursor_and_resend`.
+- Totals: unit suite 6,316 passed (4 known sandbox-only failures); PG tier
+  117 passed (2 known protocol-fake failures needing CI SSH/SNMP).
+
 ## PATCH-20261227-03 — CFG-04 compliance exceptions
 
 - Why: a control that cannot be fixed yet (lab device, vendor limitation,

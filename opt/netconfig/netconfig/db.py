@@ -1307,6 +1307,11 @@ CREATE TABLE IF NOT EXISTS compliance_exceptions (
     expires_ts REAL NOT NULL, approved_by TEXT NOT NULL DEFAULT '', approved_ts REAL NOT NULL,
     revoked_ts REAL, revoked_by TEXT
 );
+-- OPS-08 SIEM forwarding position per source (resume after restart).
+CREATE TABLE IF NOT EXISTS siem_forward_cursor (
+    source TEXT PRIMARY KEY, last_id INTEGER NOT NULL DEFAULT 0, sent_count INTEGER NOT NULL DEFAULT 0,
+    last_sent_ts REAL, last_error TEXT NOT NULL DEFAULT '', last_error_ts REAL, updated_ts REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS l3_interface_observations (
     id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL DEFAULT 'default',
     device TEXT NOT NULL, vrf TEXT NOT NULL DEFAULT 'default', interface TEXT NOT NULL,
