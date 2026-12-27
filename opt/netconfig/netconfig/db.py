@@ -1282,6 +1282,19 @@ CREATE TABLE IF NOT EXISTS dns_reconcile_runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT, created_ts REAL NOT NULL, actor TEXT NOT NULL DEFAULT '',
     scope TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '{}', results TEXT NOT NULL DEFAULT '[]'
 );
+-- INV-06 imported DHCP lease files (read-only; never pushed to a DHCP server).
+CREATE TABLE IF NOT EXISTS dhcp_lease_sources (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, filename TEXT NOT NULL, format TEXT NOT NULL,
+    sha256 TEXT NOT NULL, file_mtime REAL, lease_count INTEGER NOT NULL DEFAULT 0, active_count INTEGER NOT NULL DEFAULT 0,
+    imported_by TEXT NOT NULL DEFAULT '', imported_ts REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS dhcp_leases (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, source_id INTEGER NOT NULL, ip TEXT NOT NULL, mac TEXT NOT NULL DEFAULT '',
+    hostname TEXT NOT NULL DEFAULT '', starts REAL, ends REAL, state TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_dhcp_leases_source ON dhcp_leases(source_id);
+CREATE INDEX IF NOT EXISTS idx_dhcp_leases_ip ON dhcp_leases(ip);
+CREATE INDEX IF NOT EXISTS idx_dhcp_leases_mac ON dhcp_leases(mac);
 CREATE TABLE IF NOT EXISTS l3_interface_observations (
     id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL DEFAULT 'default',
     device TEXT NOT NULL, vrf TEXT NOT NULL DEFAULT 'default', interface TEXT NOT NULL,

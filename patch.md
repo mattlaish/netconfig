@@ -1,3 +1,36 @@
+## PATCH-20261227-01 — INV-06 DHCP lease import and comparison
+
+- Why: static addresses inside DHCP pools, managed devices on dynamic
+  leases and clients that outlive their leases cause the intermittent
+  conflicts INV-05 detects after the fact; the leases themselves were never
+  compared with what NetConfig observes.
+- New `dhcp_leases.py`. An administrator copies a lease file into
+  `NETCONFIG_DHCP_DIR` or `$NETCONFIG_HOME/dhcp` and imports it under a
+  source name. Formats detected from content: ISC dhcpd.leases (UTC times;
+  the last block per address wins), Kea memfile CSV, dnsmasq leases and
+  Windows `Get-DhcpServerv4Lease | Export-Csv` (expiry string not
+  interpreted; reservations recognized). Source, format, file SHA-256 and
+  mtime are recorded; the same source replaces its leases in one
+  transaction; links, directories, oversize (16 MiB / 50,000 leases) and
+  unknown formats are refused; import and removal are audited.
+- Findings, compared with ARP history, managed device addresses and the
+  latest DNS check: address used by another MAC in the last 24 h (active
+  lease), in use after the lease ended, managed device on a dynamic lease,
+  MAC holding several active leases (across sources), lease hostname
+  differs from the PTR name.
+- New tables `dhcp_lease_sources` and `dhcp_leases` (SQLite and PostgreSQL
+  serial tables). Page `Inventory → DHCP leases` (`/dhcp-leases`): sources,
+  findings (CSV, formula-safe), lease search by IP, MAC or hostname;
+  import/removal admin only. Linked from the Endpoints page.
+- NetConfig never connects to or changes a DHCP server. Write management
+  remains open (INV-06 stays partial).
+- Tests: `tests/test_inv06_dhcp_leases.py` (4: four formats, import
+  refusals/replacement/audit, every finding kind, pages/search/CSV/
+  permissions). Native PostgreSQL:
+  `test_native_dhcp_lease_import_replace_and_findings`.
+- Totals: unit suite 6,307 passed (4 known sandbox-only failures); PG tier
+  114 passed (2 known protocol-fake failures needing CI SSH/SNMP).
+
 ## PATCH-20261226-18 — INV-06 read-only DNS check
 
 - Why: wrong or missing PTR records and device names that no longer

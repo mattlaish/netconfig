@@ -1284,6 +1284,28 @@ def test_native_dns_reconcile_runs_and_pruning(isolated_schema,tmp_path,monkeypa
     finally:m.close()
 
 
+def test_native_dhcp_lease_import_replace_and_findings(isolated_schema,tmp_path,monkeypatch):
+    """INV-06 on PostgreSQL: serial lease rows, same-source replacement, comparison with ARP history."""
+    from test_inv06_dhcp_leases import ISC, KEA, NOW
+    from netconfig import dhcp_leases as dl
+    d=tmp_path/'dhcp'; d.mkdir()
+    (d/'a.leases').write_text(ISC); (d/'b.csv').write_text(KEA)
+    monkeypatch.setenv('NETCONFIG_DHCP_DIR',str(d))
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'dhcp-fixture')
+    try:
+        assert dl.import_file(m,'admin','srv','a.leases',now=NOW)['leases']==3
+        r=dl.import_file(m,'admin','srv','b.csv',now=NOW)
+        assert r['replaced'] and [s['name'] for s in dl.sources(m)]==['srv'] and len(dl.leases(m))==3
+        m.db.conn.execute("INSERT INTO ip_mac_history (device, ip, mac, first_seen, last_seen, polls) VALUES (?,?,?,?,?,1)",
+                          ('core','192.0.2.20','00:11:22:33:44:77',NOW-60,NOW-60))
+        m.db.conn.commit()
+        assert [(f['kind'],f['ip']) for f in dl.evaluate(m,now=NOW)]==[('mac_mismatch','192.0.2.20')]
+        assert dl.leases(m,'00-11-22-33-44-20')[0]['ip']=='192.0.2.20'
+        dl.delete_source(m,'admin',dl.sources(m)[0]['id'])
+        assert dl.leases(m)==[]
+    finally:m.close()
+
+
 def test_native_path_traces_save_history_and_cooldown(isolated_schema,tmp_path,monkeypatch):
     """NET-07 on PostgreSQL: a measured path is saved, annotated, compared and rate limited."""
     from test_web_ux import _device

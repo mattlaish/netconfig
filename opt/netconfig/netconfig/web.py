@@ -462,6 +462,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/compare": lambda s: self._compare_page(q, s),
             "/ip-conflicts": lambda s: self._ip_conflicts_page(q, s),
             "/dns-check": lambda s: self._dns_check_page(q, s),
+            "/dhcp-leases": lambda s: self._dhcp_leases_page(q, s),
             "/hardware-inventory": lambda s: self._hardware_inventory_page(q, s),
             "/firmware": lambda s: self._firmware_page(q, s),
             "/advisories": lambda s: self._advisories_page(q, s),
@@ -612,6 +613,8 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/firmware-register": lambda: self._do_firmware_register(form, sess),
             "/firmware-plan": lambda: self._do_firmware_plan(form, sess),
             "/dns-check": lambda: self._do_dns_check(form, sess),
+            "/dhcp-lease-import": lambda: self._do_dhcp_lease_import(form, sess),
+            "/dhcp-lease-delete": lambda: self._do_dhcp_lease_delete(form, sess),
             "/advisory-import": lambda: self._do_advisory_import(form, sess),
             "/advisory-delete": lambda: self._do_advisory_delete(form, sess),
             "/group-save": lambda: self._do_group_save(form, sess),
@@ -2580,6 +2583,18 @@ The client secret is stored in the vault.</p>
         from .web_firmware import check
         return check(self, form, sess)
 
+    def _dhcp_leases_page(self, query, sess):
+        from .web_dhcp_leases import page
+        return page(self, query, sess)
+
+    def _do_dhcp_lease_import(self, form, sess):
+        from .web_dhcp_leases import do_import
+        return do_import(self, form, sess)
+
+    def _do_dhcp_lease_delete(self, form, sess):
+        from .web_dhcp_leases import do_delete
+        return do_delete(self, form, sess)
+
     def _dns_check_page(self, query, sess):
         from .web_dns_reconcile import page
         return page(self, query, sess)
@@ -3348,6 +3363,7 @@ The client secret is stored in the vault.</p>
                  f'<p class="muted">{hidden_trunks} trunk-only result(s) hidden by default. Collected MAC/IP data is preserved.</p>'
                  f'<form method=get action="/endpoints"><label><input type="checkbox" name="show_trunk" value="1" {"checked" if show_trunk else ""}> Show trunk MACs</label><div class="row"><div><label>IP / MAC / switch / port</label><input name=q value="{html.escape(search)}" placeholder="e.g. 192.168.1.25"></div><div><label>Evidence device</label><select name=device>{"".join(opts)}</select></div><div style="flex:0"><label>&nbsp;</label><button>Find endpoint</button></div></div></form><p>{summary}</p>'
                  '<p><a href="/ip-conflicts">IP address conflicts</a> <span class="muted">— addresses whose MAC keeps alternating in ARP.</span></p>'
+                 '<p><a href="/dhcp-leases">DHCP leases</a> <span class="muted">— imported lease files compared with ARP, devices and DNS (read-only).</span></p>'
                  '<p><a href="/dns-check">DNS check</a> <span class="muted">— PTR records and forward confirmation for devices and observed addresses (read-only).</span></p>'
                  '<p class="muted">A single FDB candidate is a possible observation location, not proof of direct attachment. Known neighbor-facing ports are transit observations. Multiple candidates, outdated data and unknown locations remain explicit; an unseen downstream switch may still exist.</p></div>'
                  + port_filter_panel(self, device, sess)
