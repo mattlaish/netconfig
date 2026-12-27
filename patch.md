@@ -1,3 +1,37 @@
+## PATCH-20261227-03 — CFG-04 compliance exceptions
+
+- Why: a control that cannot be fixed yet (lab device, vendor limitation,
+  pending change) kept a device "needs attention" forever, with no record
+  of who accepted the risk, why, or until when.
+- New `compliance_exceptions.py` and table `compliance_exceptions` (SQLite
+  and PostgreSQL serial table). An approver or admin accepts a control
+  that the latest audit reported failing or unknown, for that device or
+  for all devices, with a reason, optional compensating control and
+  ticket, and 1–365 days validity. One active exception per rule and
+  scope; adding and revoking are audited.
+- Audit runs (live and saved-configuration) apply active exceptions: the
+  result keeps its real status (`excepted_status`) but is not scored, the
+  device and report totals are recounted, and the exception (id, reason,
+  approver, expiry, scope, ticket) is copied into the saved report, so
+  history shows what was accepted at the time. A covered control that now
+  passes is flagged as no longer needing its exception. Expired or revoked
+  exceptions stop applying at the next audit.
+- Device rename carries exceptions; deleting a device revokes its
+  exceptions so a new device with the same name does not inherit them.
+- Compliance page: "Exceptions (accepted risk)" panel with state, expiry,
+  approver and how many results each covered in the latest audit; add form
+  listing failing controls from the latest audit; revoke. Device detail
+  shows "excepted (fail)" with reason, approver and expiry.
+- Tests: `tests/test_cfg04_compliance_exceptions.py` (3: validation and
+  permissions; run marking, recount, saved-config mode, revoke, all-device
+  scope and expiry; unneeded exception, rename and delete). Native
+  PostgreSQL: `test_native_compliance_exception_applied_renamed_and_revoked`.
+- `web.py` stays under its 240,000-byte structural limit: the topology export/
+  layout handlers and the excepted-result rendering live in
+  `topology_export.py` and `web_compliance_exceptions.py`.
+- Totals: unit suite 6,312 passed (4 known sandbox-only failures); PG tier
+  116 passed (2 known protocol-fake failures needing CI SSH/SNMP).
+
 ## PATCH-20261227-02 — NET-11 shared topology layouts and diagram export
 
 - Why: a tidied topology layout lived only in one browser's local storage,

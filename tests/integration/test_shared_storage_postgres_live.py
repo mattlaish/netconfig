@@ -1323,6 +1323,29 @@ def test_native_topology_layout_save_apply_and_clear(isolated_schema,tmp_path,mo
     finally:m.close()
 
 
+def test_native_compliance_exception_applied_renamed_and_revoked(isolated_schema,tmp_path,monkeypatch):
+    """CFG-04 on PostgreSQL: serial exception rows, application to a fresh report, rename and delete."""
+    import json as _json
+    from test_web_ux import _device
+    from netconfig import compliance, compliance_exceptions as cx
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'exception-fixture')
+    try:
+        _device(m,'sw','192.0.2.9'); m.store.save('sw','hostname sw\nno ip http server\n')
+        report=compliance.evaluate_fleet(m.store,m.inv.all())
+        m.db.conn.execute("INSERT INTO compliance_runs (ts, standard, run_by, total, passed, failed, report) VALUES (?,?,?,?,?,?,?)",
+                          (time.time(),'','t',0,0,0,_json.dumps(report)))
+        m.db.conn.commit()
+        rule=next(r['id'] for r in report['devices'][0]['results'] if r['status']=='fail')
+        exc=cx.add(m,'appr',rule_id=rule,device='sw',reason='native',days=7)
+        fresh=cx.apply(m,compliance.evaluate_fleet(m.store,m.inv.all()))
+        assert fresh['exceptions_applied']==1 and fresh['devices'][0]['failed']==report['devices'][0]['failed']-1
+        m.inv.rename('sw','sw2')
+        assert cx.active(m)[0]['device']=='sw2' and cx.active(m)[0]['id']==exc
+        m.inv.delete('sw2')
+        assert cx.active(m)==[]
+    finally:m.close()
+
+
 def test_native_path_traces_save_history_and_cooldown(isolated_schema,tmp_path,monkeypatch):
     """NET-07 on PostgreSQL: a measured path is saved, annotated, compared and rate limited."""
     from test_web_ux import _device

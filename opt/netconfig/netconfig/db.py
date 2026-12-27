@@ -1300,6 +1300,13 @@ CREATE TABLE IF NOT EXISTS topology_layouts (
     view TEXT NOT NULL, node TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL,
     saved_by TEXT NOT NULL DEFAULT '', saved_ts REAL NOT NULL, PRIMARY KEY (view, node)
 );
+-- CFG-04 compliance exceptions (accepted risk) with approver and expiry.
+CREATE TABLE IF NOT EXISTS compliance_exceptions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, rule_id TEXT NOT NULL, device TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL, compensating TEXT NOT NULL DEFAULT '', ticket TEXT NOT NULL DEFAULT '',
+    expires_ts REAL NOT NULL, approved_by TEXT NOT NULL DEFAULT '', approved_ts REAL NOT NULL,
+    revoked_ts REAL, revoked_by TEXT
+);
 CREATE TABLE IF NOT EXISTS l3_interface_observations (
     id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL DEFAULT 'default',
     device TEXT NOT NULL, vrf TEXT NOT NULL DEFAULT 'default', interface TEXT NOT NULL,

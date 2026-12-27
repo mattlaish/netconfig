@@ -635,6 +635,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/vendor-profile-delete": lambda: self._do_vendor_profile_delete(form, sess),
             "/vendor-profile-reload": lambda: self._do_vendor_profile_reload(form, sess),
             "/compliance-run": lambda: self._do_compliance_run(form, sess),
+            "/compliance-exception": lambda: self._do_compliance_exception(form, sess),
             _support_lifecycle_review.PATH: lambda: _support_lifecycle_review.post(self, sess, form),
             "/alert-rule-add": lambda: self._do_alert_rule_add(form, sess),
             "/alert-rule-delete": lambda: self._do_alert_rule_delete(form, sess),
@@ -3135,6 +3136,8 @@ The client secret is stored in the vault.</p>
                         ev = html.escape(str(r.get("evidence") or "")[:200])
                         rem = "" if status == "pass" else f'<div class="muted">↳ {html.escape(str(r.get("remediation") or ""))}</div>'
                         kind = ('<br><span class="muted">operational evidence · not scored</span>' if not scored else '')
+                        from .web_compliance_exceptions import result_note as _exc_note
+                        b, status, kind = _exc_note(r, b, status, kind)
                         severity = str(r.get("severity") or "")
                         severity = severity if severity in {"low", "medium", "high", "critical"} else "low"
                         rrows += (f'<tr><td><span class="sev-{severity}">●</span> {html.escape(str(r.get("title") or "Saved control"))}<br>'
@@ -3152,7 +3155,12 @@ The client secret is stored in the vault.</p>
                                    f'<p>{interpretation["passed"]} pass / {interpretation["failed"]} fail / '
                                    f'{interpretation["unknown"]} unknown</p>{warning}'
                                    f'<div class="table-wrap"><table><tr><th>Control</th><th>Evidence / remediation</th><th>Result</th></tr>{rrows}</table></div></div>')
-        self._send(self._page("Compliance", controls + report_html, sess, flash=flash))
+        from .web_compliance_exceptions import panel as _exceptions_panel
+        self._send(self._page("Compliance", controls + report_html + _exceptions_panel(self, sess), sess, flash=flash))
+
+    def _do_compliance_exception(self, form, sess):
+        from .web_compliance_exceptions import action
+        return action(self, form, sess)
 
     def _do_compliance_run(self, form, sess):
         if not _can(sess["role"], "collect"):
@@ -3165,6 +3173,8 @@ The client secret is stored in the vault.</p>
             if m.db.dialect != "sqlite" or (standard and standard not in _compliance.standards()):
                 return self._send(self._page("Compliance", '<div class="err">Saved audit unavailable for this backend or standard.</div>', sess), 400)
             report = _compliance.evaluate_saved_config_fleet(m.store, devices, standard)
+            from . import compliance_exceptions as _cexc
+            report = _cexc.apply(m, report)
             t = report["totals"]
             try:
                 with m.db.conn.transaction():
@@ -3185,6 +3195,8 @@ The client secret is stored in the vault.</p>
         if mode:
             return self._send(self._page("Compliance", '<div class="err">Unsupported audit mode.</div>', sess), 400)
         report = _compliance.evaluate_fleet(m.store, devices, standard)
+        from . import compliance_exceptions as _cexc
+        report = _cexc.apply(m, report)
         t = report["totals"]
         m.db.conn.execute(
             "INSERT INTO compliance_runs (ts, standard, run_by, total, passed, failed, report) "
@@ -3261,34 +3273,12 @@ The client secret is stored in the vault.</p>
         self._send(self._page("Topology", render_topology_page(self, q, sess), sess))
 
     def _topology_export(self, q, sess):
-        from . import topology_export as tx
-        view = (q.get("view") or ["physical"])[0]
-        fmt = (q.get("format") or ["drawio"])[0]
-        if view not in tx.VIEWS or fmt not in ("drawio", "graphml"):
-            return self._send(self._page("Topology", '<div class="err">Unknown view or format.</div>', sess), 400)
-        model = tx.diagram(self.manager, view, q)
-        body, ctype, ext = ((tx.drawio(model), "application/vnd.jgraph.mxfile", "drawio") if fmt == "drawio"
-                            else (tx.graphml(model), "application/graphml+xml", "graphml"))
-        return self._send(body, 200, ctype + "; charset=utf-8",
-                          headers=[("Content-Disposition", f'attachment; filename="netconfig-topology-{view}.{ext}"'),
-                                   ("Cache-Control", "no-store")])
+        from .topology_export import web_export
+        return web_export(self, q, sess)
 
     def _do_topology_layout(self, form, sess):
-        from . import topology_export as tx
-        if not _can(sess["role"], "manage_devices"):
-            return self._send(self._page("Topology", '<div class="err">Not permitted.</div>', sess), 403)
-        view = (form.get("view") or [""])[0]
-        back = (form.get("back") or [""])[0]
-        if not back.startswith("/topology?view=") or any(c in back for c in "\r\n"):
-            back = "/topology"
-        try:
-            if (form.get("action") or [""])[0] == "clear":
-                tx.clear_layout(self.manager, sess["username"], view)
-            else:
-                tx.save_layout(self.manager, sess["username"], view, (form.get("positions") or [""])[0])
-        except ValueError as exc:
-            return self._send(self._page("Topology", f'<div class="err">{html.escape(str(exc))}</div>', sess), 400)
-        return self._redirect(back)
+        from .topology_export import web_layout
+        return web_layout(self, form, sess)
 
     def _do_endpoint_port_filter(self, form, sess):
         from .web_endpoint_ports import save_port_filters

@@ -189,7 +189,7 @@ class Inventory:
                              ("runs", "device"), ("group_members", "device_name"),
                              ("routing_neighbors", "device"), ("path_traces", "device"),
                              ("ip_mac_history", "device"), ("ip_mac_changes", "device"),
-                             ("firmware_plans", "device")):
+                             ("firmware_plans", "device"), ("compliance_exceptions", "device")):
                 self._conn.execute(f"UPDATE {tbl} SET {col}=? WHERE {col}=?", (new, old))
             # INV-03 history keeps the MAC history but follows the device name.
             self._conn.execute("UPDATE endpoint_sightings SET device=? WHERE device=?", (new, old))
@@ -244,6 +244,9 @@ class Inventory:
         self._conn.execute("DELETE FROM path_traces WHERE device=?", (name,))
         self._conn.execute("DELETE FROM ip_mac_history WHERE device=?", (name,))
         self._conn.execute("DELETE FROM ip_mac_changes WHERE device=?", (name,))
+        # CFG-04: an exception for a deleted device must not pass to a new device of the same name.
+        self._conn.execute("UPDATE compliance_exceptions SET revoked_ts=?, revoked_by='device deleted' "
+                           "WHERE device=? AND revoked_ts IS NULL", (time.time(), name))
         self._conn.commit()
 
     def all(self, only_enabled=False):

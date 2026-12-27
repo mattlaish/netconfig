@@ -253,3 +253,35 @@ def toolbar(handler, view, sess, q):
               '.forEach(function(n){var x=parseFloat(n.dataset.x||n.dataset.defaultX),y=parseFloat(n.dataset.y||n.dataset.defaultY);'
               'if(isFinite(x)&&isFinite(y))out[n.dataset.node]={x:x,y:y};});f.elements.positions.value=JSON.stringify(out);});})();</script>')
     return f'<div class="topology-actions topology-diagram-export">{links}{forms}{state}</div>{script if forms else ""}'
+
+
+# ---------------------------------------------------------------- web handlers
+def web_export(handler, q, sess):
+    view = (q.get("view") or ["physical"])[0]
+    fmt = (q.get("format") or ["drawio"])[0]
+    if view not in VIEWS or fmt not in ("drawio", "graphml"):
+        return handler._send(handler._page("Topology", '<div class="err">Unknown view or format.</div>', sess), 400)
+    model = diagram(handler.manager, view, q)
+    body, ctype, ext = ((drawio(model), "application/vnd.jgraph.mxfile", "drawio") if fmt == "drawio"
+                        else (graphml(model), "application/graphml+xml", "graphml"))
+    return handler._send(body, 200, ctype + "; charset=utf-8",
+                         headers=[("Content-Disposition", f'attachment; filename="netconfig-topology-{view}.{ext}"'),
+                                  ("Cache-Control", "no-store")])
+
+
+def web_layout(handler, form, sess):
+    from .web import _can
+    if not _can(sess["role"], "manage_devices"):
+        return handler._send(handler._page("Topology", '<div class="err">Not permitted.</div>', sess), 403)
+    view = (form.get("view") or [""])[0]
+    back = (form.get("back") or [""])[0]
+    if not back.startswith("/topology?view=") or any(c in back for c in "\r\n"):
+        back = "/topology"
+    try:
+        if (form.get("action") or [""])[0] == "clear":
+            clear_layout(handler.manager, sess["username"], view)
+        else:
+            save_layout(handler.manager, sess["username"], view, (form.get("positions") or [""])[0])
+    except ValueError as exc:
+        return handler._send(handler._page("Topology", f'<div class="err">{html.escape(str(exc))}</div>', sess), 400)
+    return handler._redirect(back)
