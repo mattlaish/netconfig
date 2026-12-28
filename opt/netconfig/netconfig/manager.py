@@ -1183,7 +1183,16 @@ class Manager:
                 persist_snmp_raw(self,dev,snapshot[0],snapshot[1],observed_at=snapshot[2],sample_token=snapshot[3],credential_proof=snapshot[4])
         profile=self.vendor_profiles.match(facts.get("sysobjectid", ""))
         roots=collection_specs(profile) if profile else self.mibindex.collection_roots(facts.get("sysobjectid", ""), max_roots=12)
-        if not roots:
+        # ADP-19: standard MIB-2 hardware tables, independent of any vendor profile.
+        from .hardware_mib import STANDARD_ROOTS
+        standard=STANDARD_ROOTS if self.settings.get("snmp_standard_hardware", True) else ()
+        from .host_processes import configured as process_checks, ROOTS as PROCESS_ROOTS
+        if process_checks(dev):
+            standard=tuple(standard)+PROCESS_ROOTS      # ADP-13: only for devices with process checks
+        from .windows_services import configured as service_checks, ROOTS as SERVICE_ROOTS
+        if service_checks(dev):
+            standard=tuple(standard)+SERVICE_ROOTS      # ADP-14: Windows services, only when configured
+        if not roots and not standard:
             save_vendor([],0)
             return {"objects": 0, "roots": 0, "skipped": "no matching vendor profile or MIB objects"}
         previous = self.db.get_mib_poll_status(device_name)
@@ -1209,9 +1218,22 @@ class Manager:
                     found[oid]={"oid":oid,"name":detail["name"],"value":value,"mib_source":source}
             except Exception as exc:
                 errors.append(snmp_reason(exc))
+        hardware=0
+        for root,limit,label in standard:
+            try:
+                pairs=_snmp.walk_subtree(dev["host"],root,version=version,community=community,v3=v3,port=port,timeout=self.settings.get("snmp_timeout",2.0),max_vars=limit)
+            except Exception as exc:
+                errors.append(snmp_reason(exc))
+                continue
+            for oid,value in pairs:
+                oid=str(oid or "").lstrip(".")
+                if oid.startswith(root+".") and oid not in found:
+                    detail=self.mibindex.resolve_detail(oid)
+                    found[oid]={"oid":oid,"name":detail["name"],"value":value,"mib_source":"Standard hardware MIB: "+label}
+                    hardware+=1
         error='; '.join(errors[:5])
-        save_vendor(list(found.values()),len(roots),error)
-        return {"objects":len(found),"roots":len(roots),"error":error,"profile":profile.id if profile else ""}
+        save_vendor(list(found.values()),len(roots)+len(standard),error)
+        return {"objects":len(found),"roots":len(roots)+len(standard),"error":error,"profile":profile.id if profile else "","hardware_objects":hardware}
 
     def storage_status(self):
         try:
@@ -1288,6 +1310,11 @@ class Manager:
         self.sensors.refresh_device_health(device_name)
         if refresh_aggregate:
             self.sensors.refresh_endpoint_evidence("")
+            try:
+                from .endpoint_history import maybe_record
+                maybe_record(self)
+            except Exception as exc:
+                _obs_event("endpoint_history_failed", device=device_name, error=str(exc)[:200])
         bridged = []
         transitioned_links = set()
         for transition in self.sensors.transitions_after_id(before_id, device=device_name):
@@ -1422,7 +1449,17 @@ class Manager:
                                     dev["host"], port=port, version=version, community=community,
                                     v3=v3, timeout=self.settings.get("snmp_timeout", 2.0),
                                     ifdescr=ifdescr)
-                            batch.append(("network_tables",{"ip_neighbors":ip_neighbors,"vlan_fdb":vlan_fdb},network_stamp,uuid.uuid4().hex,credential_proof))
+                            tables={"ip_neighbors":ip_neighbors,"vlan_fdb":vlan_fdb}
+                            # NET-10: a failed BGP/OSPF walk keeps the saved view
+                            # (no key, so no replacement) and never fails the tables.
+                            try:
+                                with _snmp.trace_capture(trace_cb):
+                                    tables["routing_neighbors"] = _snmp.poll_routing_neighbors(
+                                        dev["host"], port=port, version=version, community=community,
+                                        v3=v3, timeout=self.settings.get("snmp_timeout", 2.0))
+                            except Exception as exc:
+                                _obs_event("central_routing_neighbors_failed",device=device_name,error=str(exc)[:200])
+                            batch.append(("network_tables",tables,network_stamp,uuid.uuid4().hex,credential_proof))
                             # Do not leave a partially appended discovery on
                             # an unexpected staging failure.
                             adjacency=[]
@@ -1527,7 +1564,8 @@ class Manager:
     def snmp_poll_all(self, vendor_force=False):
         """Poll every SNMP-enabled device with a bounded worker pool."""
         from .site_snmp_controller import ownership
-        devices = [d for d in self.inv.all() if d.get("snmp_version") and not ownership(self,d["name"])]
+        # Disabled devices (including merged duplicates, DSC-04) are skipped, as the device form promises.
+        devices = [d for d in self.inv.all(only_enabled=True) if d.get("snmp_version") and not ownership(self,d["name"])]
         workers = max(1, min(int(self.settings.get("snmp_workers", 8) or 8),
                              max(1, len(devices))))
         out = {}

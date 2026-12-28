@@ -180,7 +180,7 @@ def test_native_legacy_delivery_interrupted_after_admission(isolated_schema,tmp_
     finally:m.close()
 
 
-@pytest.mark.parametrize('kind',['dns','ntp','sql_health','vcenter','hyperv','azure_health'])
+@pytest.mark.parametrize('kind',['dns','ntp','sql_health','vcenter','hyperv','azure_health','mail','ldap','script','k8s','radius','http_content'])
 def test_native_verified_adapter_saves_replays_and_goes_down(isolated_schema,tmp_path,monkeypatch,kind):
     """Verified adapters use the normal save path and Channel state on PostgreSQL."""
     from netconfig.manager import Manager
@@ -204,6 +204,24 @@ def test_native_verified_adapter_saves_replays_and_goes_down(isolated_schema,tmp
         elif kind=='vcenter':
             import test_parity04_vcenter_adapter as fx; fx.setup(m,monkeypatch); name='vc-test'
             up,down=fx.result('POWERED_ON',stamp),fx.result('POWERED_OFF',stamp+5)
+        elif kind=='http_content':
+            import test_adp08_http_content as fx; fx.setup(m); name='http-test'
+            up,down=fx.result('match',stamp),fx.result('mismatch',stamp+5)
+        elif kind=='radius':
+            import test_adp17_radius_checks as fx; fx.setup(m); name='radius-test'
+            up,down=fx.result('ok',stamp),fx.result('unreachable',stamp+5)
+        elif kind=='k8s':
+            import test_adp22_k8s_checks as fx; fx.setup(m); name='k8s-test'
+            up,down=fx.result('normal',stamp),fx.result('abnormal',stamp+5)
+        elif kind=='script':
+            import test_adp24_script_sensors as fx; fx.setup(m); name='script-test'
+            up,down=fx.result('ok',stamp),fx.result('critical',stamp+5)
+        elif kind=='ldap':
+            import test_adp17_ldap_checks as fx; fx.setup(m); name='ldap-test'
+            up,down=fx.result('ok',stamp),fx.result('invalid_response',stamp+5)
+        elif kind=='mail':
+            import test_adp18_mail_checks as fx; fx.setup(m); name='mail-test'
+            up,down=fx.result('ok',stamp),fx.result('rejected',stamp+5)
         elif kind=='azure_health':
             import test_parity04_azure_health as fx; fx.setup(m,monkeypatch); name=fx.DEVICE
             up,down=fx.result('Available',stamp),fx.result('Unavailable',stamp+5)
@@ -1078,4 +1096,314 @@ def test_native_live_snmp_poll_failure_rolls_back(isolated_schema,tmp_path,monke
         assert m.inv.get_facts('sw')==previous and not m.inv.get_interfaces('sw')
         assert count('monitor_skipped_receipts')==receipts
         assert mp.pending_snmp_cycle(m,'sw') is None
+    finally:m.close()
+
+
+def test_native_routing_neighbors_poll_save_and_alert(isolated_schema,tmp_path,monkeypatch):
+    """NET-10 on PostgreSQL: BGP/OSPF rows saved by the durable cycle; a drop opens an alert, return resolves it."""
+    from test_web_ux import _device
+    from test_interface_channels import row
+    from test_net10_routing_neighbors import peer, tables
+    from netconfig import snmp
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'routing-fixture')
+    try:
+        m.settings['workspace_alerts']='on'
+        _device(m,'core','192.0.2.3',device_type='network',snmp_version='v2c')
+        m.db.conn.execute("UPDATE devices SET created=?,updated=? WHERE name='core'",(time.time()-3600,time.time()-3600))
+        state={'peer':'established'}
+        monkeypatch.setattr(snmp,'poll_system',lambda *a,**kw:{'reachable':True,'sysobjectid':'1.3.6.1.4.1.9','uptime_ticks':1000})
+        monkeypatch.setattr(snmp,'poll_interfaces',lambda *a,**kw:[row()])
+        monkeypatch.setattr(snmp,'poll_ip_neighbors',lambda *a,**kw:tables()['ip_neighbors'])
+        monkeypatch.setattr(snmp,'poll_vlan_fdb',lambda *a,**kw:tables()['vlan_fdb'])
+        monkeypatch.setattr(snmp,'poll_routing_neighbors',lambda *a,**kw:[peer(state=state['peer']),peer('10.1.0.2','full','ospf')])
+        monkeypatch.setattr(m,'_refresh_topology_identity',lambda *a,**kw:None)
+        monkeypatch.setattr(m,'_poll_vendor_mibs',lambda *a,**kw:{'objects':0})
+        monkeypatch.setattr(m,'_discover_neighbors_admitted',lambda *a,**kw:[])
+        assert m.snmp_poll('core')['ok']
+        assert [(r['protocol'],r['state']) for r in m.db.get_routing_neighbors('core')]==[('bgp','established'),('ospf','full')]
+        state['peer']='idle'
+        assert m.snmp_poll('core')['ok']
+        assert len(m.db.list_operational_alerts(state='OPEN'))==1
+        state['peer']='established'
+        assert m.snmp_poll('core')['ok']
+        assert m.db.list_operational_alerts(state='OPEN')==[]
+    finally:m.close()
+
+
+def test_native_ip_conflict_history_alert_and_cleanup(isolated_schema,tmp_path,monkeypatch):
+    """INV-05 on PostgreSQL: ARP history and MAC changes saved by the durable cycle; alternation alerts."""
+    from test_web_ux import _device
+    from test_interface_channels import row
+    from test_net10_routing_neighbors import tables
+    from netconfig import snmp, ip_conflicts
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'conflict-fixture')
+    try:
+        m.settings['workspace_alerts']='on'
+        _device(m,'core','192.0.2.3',device_type='network',snmp_version='v2c')
+        m.db.conn.execute("UPDATE devices SET created=?,updated=? WHERE name='core'",(time.time()-3600,time.time()-3600))
+        mac={'now':'00:11:22:33:44:01'}
+        def ips(*a,**kw):
+            return [dict(r,mac=mac['now']) for r in tables()['ip_neighbors']]
+        monkeypatch.setattr(snmp,'poll_system',lambda *a,**kw:{'reachable':True,'sysobjectid':'1.3.6.1.4.1.9','uptime_ticks':1000})
+        monkeypatch.setattr(snmp,'poll_interfaces',lambda *a,**kw:[row()])
+        monkeypatch.setattr(snmp,'poll_ip_neighbors',ips)
+        monkeypatch.setattr(snmp,'poll_vlan_fdb',lambda *a,**kw:tables()['vlan_fdb'])
+        monkeypatch.setattr(snmp,'poll_routing_neighbors',lambda *a,**kw:[])
+        monkeypatch.setattr(m,'_refresh_topology_identity',lambda *a,**kw:None)
+        monkeypatch.setattr(m,'_poll_vendor_mibs',lambda *a,**kw:{'objects':0})
+        monkeypatch.setattr(m,'_discover_neighbors_admitted',lambda *a,**kw:[])
+        for value in ('01','01','02','02','01','01','02'):
+            mac['now']='00:11:22:33:44:'+value
+            assert m.snmp_poll('core')['ok']
+            time.sleep(0.01)
+        found=ip_conflicts.analyze(m.db,device='core')
+        assert found[0]['kind']=='conflict' and found[0]['ip']=='192.0.2.10' and found[0]['returns']==2
+        assert {h['mac']:h['polls'] for h in m.db.ip_mac_history('core','192.0.2.10')}=={'00:11:22:33:44:01':4,'00:11:22:33:44:02':3}
+        alerts=m.db.list_operational_alerts(state='OPEN')
+        assert len(alerts)==1 and alerts[0]['event_type']=='IP_CONFLICT'
+        m.inv.rename('core','core2')
+        assert len(m.db.ip_mac_changes(0))==3
+        m.inv.delete('core2')
+        assert m.db.ip_mac_changes(0)==[] and m.db.ip_mac_history('core2','192.0.2.10')==[]
+    finally:m.close()
+
+
+def test_native_endpoint_history_sightings_moves_and_rename(isolated_schema,tmp_path,monkeypatch):
+    """INV-03 on PostgreSQL: sightings upsert, moves are serial rows, rename follows, retention prunes."""
+    from test_web_ux import _device
+    from test_inv03_endpoint_history import row, MAC
+    from netconfig import endpoint_history as eh
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'endpoint-fixture')
+    try:
+        t=time.time()-1000
+        eh.record(m,now=t,rows=[row()])
+        eh.record(m,now=t+300,rows=[row(device='acc2',port='Gi2/0/9',ifindex='9')])
+        eh.record(m,now=t+600,rows=[row(status='TRANSIT_ONLY',device='core')])
+        assert eh.sightings(m.db,[MAC])[MAC]['device']=='acc2' and eh.move_counts(m.db,[MAC],0)=={MAC:1}
+        _device(m,'acc1','192.0.2.5')
+        m.inv.rename('acc1','access-1')
+        assert eh.recent_moves(m.db,since=0)[0]['from_device']=='access-1'
+        eh.record(m,now=t+40*86400,rows=[])
+        assert eh.sightings(m.db,[MAC])=={} and eh.recent_moves(m.db,since=0)==[]
+    finally:m.close()
+
+
+def test_native_firmware_catalog_and_readiness_plan(isolated_schema,tmp_path,monkeypatch):
+    """CFG-08 part 1 on PostgreSQL: verified image registration and a saved readiness plan."""
+    import hashlib
+    from test_web_ux import _device
+    from netconfig import firmware
+    d=tmp_path/'firmware'; d.mkdir(); image=b'firmware'*1000
+    (d/'img.bin').write_bytes(image)
+    monkeypatch.setenv('NETCONFIG_FIRMWARE_DIR',str(d))
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'firmware-fixture')
+    try:
+        image_id=firmware.register(m,'admin',vendor='V',model_pattern='M*',version='2',filename='img.bin',
+                                   published_checksum=hashlib.sha256(image).hexdigest())
+        assert firmware.images(m)[0]['id']==image_id
+        _device(m,'sw','192.0.2.9')
+        plan_id,checks,ready=firmware.plan(m,'oper','sw',image_id)
+        assert not ready and firmware.plans(m)[0]['id']==plan_id and checks[0]['state']=='pass'
+        m.inv.rename('sw','sw-renamed')
+        assert firmware.plans(m)[0]['device']=='sw-renamed'
+    finally:m.close()
+
+
+def test_native_advisory_import_replace_and_match(isolated_schema,tmp_path,monkeypatch):
+    """CFG-07 on PostgreSQL: serial advisory tables, same-source replacement in one transaction, matching."""
+    from test_web_ux import _device
+    from test_snmp_channels import save
+    from test_cfg07_advisories import doc
+    from netconfig import advisories
+    d=tmp_path/'advisories'; d.mkdir()
+    monkeypatch.setenv('NETCONFIG_ADVISORY_DIR',str(d))
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'advisory-fixture')
+    try:
+        (d/'a.json').write_text(json.dumps(doc()))
+        (d/'b.json').write_text(json.dumps(doc(advisories=doc()['advisories'][:1])))
+        (d/'bad.json').write_text(json.dumps(doc(advisories=[dict(doc()['advisories'][0],affected=['soon'])])))
+        advisories.import_file(m,'admin','a.json')
+        with pytest.raises(ValueError):
+            advisories.import_file(m,'admin','bad.json')
+        source_id,_,replaced=advisories.import_file(m,'admin','b.json')
+        assert replaced and [s['id'] for s in advisories.sources(m)]==[source_id]
+        assert m.db.conn.execute("SELECT COUNT(*) AS n FROM advisory_entries").fetchone()['n']==2
+        _device(m,'sw','192.0.2.9',device_type='network',snmp_version='v2c')
+        E='1.3.6.1.2.1.47.1.1.1.1.'
+        save(m,[(E+'5.1',3),(E+'13.1','C9300-48P'),(E+'10.1','17.9.4')],at=time.time()-5,name='sw')
+        r=advisories.evaluate(m)
+        assert [(f['device'],f['advisory'],f['state']) for f in r['findings']]==[('sw','CVE-2026-0001','affected')]
+        assert r['lifecycle'][0]['state']=='soon'
+        advisories.delete_source(m,'admin',source_id)
+        assert m.db.conn.execute("SELECT COUNT(*) AS n FROM advisory_entries").fetchone()['n']==0
+    finally:m.close()
+
+
+def test_native_discovery_range_background_scan(isolated_schema,tmp_path,monkeypatch):
+    """DSC-01 on PostgreSQL: serial range rows, overlap refusal, background parallel scan, revocation."""
+    from netconfig import discovery_ranges as ranges, manual_discovery as discovery, icmp, optional_features
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'discovery-range-fixture')
+    try:
+        m.settings.update(optional_discovery_enrollment=True,optional_icmp_checks=True)
+        optional_features.publish(m,m.settings)
+        monkeypatch.setattr(icmp,'check',lambda host,**kw:icmp.parse_output(
+            '1 packets transmitted, 1 received\nrtt min/avg/max/mdev = 1/1/1/0 ms',0,1))
+        rid=ranges.approve(m,'admin',name='lab',cidr='198.51.100.0/28',excludes=['198.51.100.9'],max_hosts=16,
+                           rate=20,parallelism=4,days=7,reason='native')
+        with pytest.raises(ValueError,match='overlaps'):
+            ranges.approve(m,'admin',name='x',cidr='198.51.100.0/29',excludes=[],max_hosts=8,rate=5,parallelism=1,days=1,reason='x')
+        p=discovery.plan_for(m,['198.51.100.0/28'],[])
+        assert p['range']['id']==rid and '198.51.100.9' not in p['hosts']
+        discovery.scan(m,p,'oper',background=True)
+        for _ in range(250):
+            if discovery.runs(m)[0]['state']!='RUNNING':
+                break
+            time.sleep(0.02)
+        run=discovery.runs(m)[0]
+        assert run['state']=='PENDING_REVIEW' and len(run['results'])==13
+        ranges.revoke(m,'admin',rid)
+        assert ranges.active(m)==[] and ranges.listing(m)[0]['revoked_by']=='admin'
+    finally:m.close()
+
+
+def test_native_dns_reconcile_runs_and_pruning(isolated_schema,tmp_path,monkeypatch):
+    """INV-06 on PostgreSQL: serial run rows, results saved, oldest runs pruned past KEEP."""
+    from test_web_ux import _device
+    from netconfig import dns_reconcile as dr
+    monkeypatch.setattr(dr,'forward',lambda name:{'192.0.2.1'} if name=='core.example.net' else dr._NOT_FOUND)
+    monkeypatch.setattr(dr,'reverse',lambda addr:'core.example.net' if addr=='192.0.2.1' else dr._NOT_FOUND)
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'dns-fixture')
+    try:
+        _device(m,'core','192.0.2.1');_device(m,'sw','192.0.2.2')
+        first=dr.run(m,'oper')
+        latest=dr.runs(m)[0]
+        assert latest['id']==first and latest['summary']['ok']==1 and latest['summary']['no_ptr']==1
+        for _ in range(dr.KEEP+2):
+            dr.run(m,'oper')
+        assert len(dr.runs(m,limit=100))==dr.KEEP and dr.runs(m)[-1]['id']>first
+    finally:m.close()
+
+
+def test_native_dhcp_lease_import_replace_and_findings(isolated_schema,tmp_path,monkeypatch):
+    """INV-06 on PostgreSQL: serial lease rows, same-source replacement, comparison with ARP history."""
+    from test_inv06_dhcp_leases import ISC, KEA, NOW
+    from netconfig import dhcp_leases as dl
+    d=tmp_path/'dhcp'; d.mkdir()
+    (d/'a.leases').write_text(ISC); (d/'b.csv').write_text(KEA)
+    monkeypatch.setenv('NETCONFIG_DHCP_DIR',str(d))
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'dhcp-fixture')
+    try:
+        assert dl.import_file(m,'admin','srv','a.leases',now=NOW)['leases']==3
+        r=dl.import_file(m,'admin','srv','b.csv',now=NOW)
+        assert r['replaced'] and [s['name'] for s in dl.sources(m)]==['srv'] and len(dl.leases(m))==3
+        m.db.conn.execute("INSERT INTO ip_mac_history (device, ip, mac, first_seen, last_seen, polls) VALUES (?,?,?,?,?,1)",
+                          ('core','192.0.2.20','00:11:22:33:44:77',NOW-60,NOW-60))
+        m.db.conn.commit()
+        assert [(f['kind'],f['ip']) for f in dl.evaluate(m,now=NOW)]==[('mac_mismatch','192.0.2.20')]
+        assert dl.leases(m,'00-11-22-33-44-20')[0]['ip']=='192.0.2.20'
+        dl.delete_source(m,'admin',dl.sources(m)[0]['id'])
+        assert dl.leases(m)==[]
+    finally:m.close()
+
+
+def test_native_topology_layout_save_apply_and_clear(isolated_schema,tmp_path,monkeypatch):
+    """NET-11 on PostgreSQL: whole-view layout replaced in one transaction, applied to the export model."""
+    import json as _json
+    from test_web_ux import _device
+    from netconfig import topology_export as tx
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'layout-fixture')
+    try:
+        _device(m,'a','192.0.2.1');_device(m,'b','192.0.2.2')
+        assert tx.save_layout(m,'admin','physical',_json.dumps({'a':{'x':10,'y':20},'b':{'x':30,'y':40}}))==2
+        assert tx.save_layout(m,'admin','physical',{'a':{'x':11,'y':21}})==1
+        assert tx.saved_positions(m,'physical')=={'a':(11.0,21.0)} and tx.layout_info(m,'physical')['nodes']==1
+        model=tx.diagram(m,'physical',{'show_unconnected':['1']})
+        assert model['positions']['a']==(11.0,21.0) and 'b' in model['positions']
+        assert tx.clear_layout(m,'admin','physical')==1 and tx.saved_positions(m,'physical')=={}
+    finally:m.close()
+
+
+def test_native_compliance_exception_applied_renamed_and_revoked(isolated_schema,tmp_path,monkeypatch):
+    """CFG-04 on PostgreSQL: serial exception rows, application to a fresh report, rename and delete."""
+    import json as _json
+    from test_web_ux import _device
+    from netconfig import compliance, compliance_exceptions as cx
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'exception-fixture')
+    try:
+        _device(m,'sw','192.0.2.9'); m.store.save('sw','hostname sw\nno ip http server\n')
+        report=compliance.evaluate_fleet(m.store,m.inv.all())
+        m.db.conn.execute("INSERT INTO compliance_runs (ts, standard, run_by, total, passed, failed, report) VALUES (?,?,?,?,?,?,?)",
+                          (time.time(),'','t',0,0,0,_json.dumps(report)))
+        m.db.conn.commit()
+        rule=next(r['id'] for r in report['devices'][0]['results'] if r['status']=='fail')
+        exc=cx.add(m,'appr',rule_id=rule,device='sw',reason='native',days=7)
+        fresh=cx.apply(m,compliance.evaluate_fleet(m.store,m.inv.all()))
+        assert fresh['exceptions_applied']==1 and fresh['devices'][0]['failed']==report['devices'][0]['failed']-1
+        m.inv.rename('sw','sw2')
+        assert cx.active(m)[0]['device']=='sw2' and cx.active(m)[0]['id']==exc
+        m.inv.delete('sw2')
+        assert cx.active(m)==[]
+    finally:m.close()
+
+
+def test_native_siem_forward_cursor_and_resend(isolated_schema,tmp_path,monkeypatch):
+    """OPS-08 on PostgreSQL: start position, octet-framed TCP delivery, saved cursor and pending count."""
+    from test_ops08_siem_forward import TcpCollector, enable
+    from netconfig import siem_forward as sf
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'siem-fixture')
+    collector=TcpCollector()
+    try:
+        m.db.audit('old','before_enable','','')
+        enable(m,port=collector.port,sources=['audit'])
+        m.db.audit('alice','device_save','sw1','')
+        assert sf.tick(m,hostname='pg')=={'audit':1}
+        assert 'action="device_save"' in collector.wait(1)[0]
+        st={x['source']:x for x in sf.status(m)}
+        assert st['audit']['pending']==0 and st['audit']['sent_count']==1
+    finally:
+        collector.close();m.close()
+
+
+def test_native_device_merge_and_undo(isolated_schema,tmp_path,monkeypatch):
+    """DSC-04 on PostgreSQL: candidates from identity, merge in one transaction, polling skip, undo."""
+    from test_web_ux import _device
+    from netconfig import device_merge as dm
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'merge-fixture')
+    try:
+        _device(m,'a','192.0.2.1',snmp_version='v2c');_device(m,'b','10.0.0.1',snmp_version='v2c')
+        for name in ('a','b'):
+            m.db.conn.execute("INSERT INTO topology_device_identity (device, chassis_serial, source, ts) VALUES (?,?,?,?)",
+                              (name,'SERIAL-XYZ1','lldp',time.time()))
+        m.db.conn.commit()
+        assert [g['devices'] for g in dm.candidates(m)]==[['a','b']]
+        merge_id=dm.merge(m,'appr','a','b','native')
+        assert m.inv.get('b')['enabled']==0 and dm.candidates(m)==[]
+        polled=[]
+        monkeypatch.setattr(m,'snmp_poll',lambda name,**kw:polled.append(name) or {'ok':True})
+        m.snmp_poll_all()
+        assert polled==['a']
+        dm.undo(m,'appr',merge_id)
+        assert m.inv.get('b')['enabled']==1
+    finally:m.close()
+
+
+def test_native_path_traces_save_history_and_cooldown(isolated_schema,tmp_path,monkeypatch):
+    """NET-07 on PostgreSQL: a measured path is saved, annotated, compared and rate limited."""
+    from test_web_ux import _device
+    from netconfig import path_probe
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'path-fixture')
+    try:
+        _device(m,'edge','192.0.2.1');_device(m,'srv','203.0.113.9')
+        clock=[time.time()]
+        monkeypatch.setattr(path_probe.time,'time',lambda: clock[0])
+        paths=[['192.0.2.1','198.51.100.7','203.0.113.9'],['192.0.2.1','198.51.100.99','203.0.113.9']]
+        run=lambda host: {'hops':[{'hop':n+1,'addresses':[a],'rtt_ms':1.0} for n,a in enumerate(paths.pop(0))],'reached':True,'error':''}
+        first=path_probe.start(m,'srv','tester',runner=run,background=False)
+        with pytest.raises(ValueError,match='less than a minute'):
+            path_probe.start(m,'srv','tester',runner=run,background=False)
+        clock[0]+=61
+        second=path_probe.start(m,'srv','tester',runner=run,background=False)
+        assert second>first
+        latest,older=path_probe.history(m,'srv')
+        assert latest['id']==second and latest['changed_hops']==[2] and latest['hops'][0]['devices']==['edge']
     finally:m.close()

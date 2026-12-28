@@ -5,7 +5,7 @@ from netconfig.manager import Manager
 
 
 class _Inv:
-    def all(self):
+    def all(self, only_enabled=False):     # same signature as Inventory.all
         return [{"name": f"d{i}", "snmp_version": "v2c"} for i in range(6)]
 
 

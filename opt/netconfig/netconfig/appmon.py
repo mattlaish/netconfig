@@ -36,9 +36,16 @@ def _collection_reason(exc):
     return exception_code(exc)
 
 
-def check_tls(host, port=443, timeout=5.0):
-    """TLS handshake with verification. Reports validity, days-to-expiry, issuer."""
+def check_tls(host, port=443, timeout=5.0, revocation=False):
+    """TLS handshake with verification. Reports validity, days-to-expiry, issuer.
+
+    With ``revocation`` the verified leaf is also checked by OCSP/CRL
+    (``tls_revocation``); a verified revocation makes the certificate invalid.
+    A trust-path failure is refined with the chain the server presented.
+    """
+    from . import tls_revocation
     out = {"checked": True, "valid": False}
+    presented = []
     # First collect protocol/cipher details without verification.  Verification
     # is performed separately below so a broken chain does not hide the other
     # TLS posture evidence.
@@ -51,6 +58,10 @@ def check_tls(host, port=443, timeout=5.0):
                 if cipher:
                     out["cipher"] = cipher[0]
                     out["cipher_bits"] = cipher[2]
+                try:
+                    presented = tls_revocation.presented_chain(ss)
+                except Exception:
+                    presented = []
     except Exception as e:
         out["handshake_error"] = str(e)
 
@@ -92,17 +103,38 @@ def check_tls(host, port=443, timeout=5.0):
                     out["expires_days"] = int((exp - time.time()) // 86400)
                     out["expires"] = na
                 out["issuer"] = _name(cert.get("issuer"))
+                if presented:
+                    out["chain_presented"] = len(presented)
+                if revocation:
+                    try:
+                        chain = tls_revocation.verified_chain(ss)
+                    except Exception:
+                        chain = []
+                    if chain:
+                        out["chain_verified"] = len(chain)
+                    rev = tls_revocation.check(chain, cert) if chain else {
+                        "status": "unknown", "code": "REVOCATION_UNVERIFIED", "method": "",
+                        "detail": tls_revocation.DETAILS["REVOCATION_UNVERIFIED"]}
+                    out["revocation"] = rev
+                    if rev["status"] == "revoked":
+                        out["valid"] = False
+                        out["error"] = "certificate revoked"
+                        out["reason_code"] = "TLS_CERT_REVOKED"
     except ssl.SSLCertVerificationError as e:
         out["error"] = getattr(e, "verify_message", None) or str(e)
         from .monitor_diagnostics import tls_verification_reason
         out["reason_code"] = tls_verification_reason(e)
+        if presented:
+            out["chain_presented"] = len(presented)
+        if out["reason_code"] == "TLS_TRUST_PATH_FAILED":
+            out["reason_code"] = tls_revocation.diagnose_chain(getattr(e, "verify_code", None), presented)
     except Exception as e:
         out["error"] = str(e)
         out["reason_code"] = _collection_reason(e)
     return out
 
 
-def check_http(url, timeout=5.0, expect=None):
+def check_http(url, timeout=5.0, expect=None, revocation=False):
     """HTTP GET; returns status, latency, ok. For https also runs a TLS check.
     Uses an unverified context for the GET so the HTTP status is still reported
     when the certificate is invalid (cert validity is reported separately)."""
@@ -137,7 +169,7 @@ def check_http(url, timeout=5.0, expect=None):
         out["ok"] = False
     p = urlparse(url)
     if p.scheme == "https" and p.hostname:
-        out["tls"] = check_tls(p.hostname, p.port or 443, timeout)
+        out["tls"] = check_tls(p.hostname, p.port or 443, timeout, revocation=revocation)
     return out
 
 
@@ -162,13 +194,13 @@ def parse_targets(spec, host=""):
     return targets
 
 
-def check_all(spec, host="", timeout=5.0, workers=8):
+def check_all(spec, host="", timeout=5.0, workers=8, revocation=False):
     targets = parse_targets(spec, host)
     if not targets:
         return []
     results = []
     with ThreadPoolExecutor(max_workers=min(workers, len(targets))) as ex:
-        futs = {ex.submit(check_http, u, timeout, e): (u, e) for u, e in targets}
+        futs = {ex.submit(check_http, u, timeout, e, revocation): (u, e) for u, e in targets}
         for fut, (u, e) in futs.items():
             try:
                 r = fut.result()

@@ -314,10 +314,12 @@ def nav_groups(role, manager):
         admin.append(("/settings", "Settings"))
     if _can(role, "manage_users"):
         admin.append(("/users", "Users"))
+    if _can(role, "settings"):
+        admin.append(("/siem-forwarding", "SIEM forwarding"))
     if _can(role, "manage_devices"):
         admin.append(("/vault", "Vault"))
     admin += [("/audit", "Audit"), ("/mib", "MIB Library"), ("/help", "Help")]
-    monitor = [("/traffic", "Traffic")]
+    monitor = [("/traffic", "Traffic"), ("/compare", "Compare")]
     if workspaces.visible(manager, "alerts"):
         monitor.insert(0, ("/alerts", "Alerts"))
         if role == "admin" and getattr(getattr(manager, "db", None), "dialect", None) in ("sqlite", "postgres"):
@@ -328,9 +330,10 @@ def nav_groups(role, manager):
     groups = [
         ("Overview", [("/dashboard", "Dashboard"), ("/search", "Search")]),
         ("Monitor", monitor),
-        ("Inventory", [("/", "Devices"), ("/groups", "Groups"), ("/endpoints", "Endpoints"),
+        ("Inventory", [("/", "Devices"), ("/groups", "Groups"), ("/endpoints", "Endpoints"), ("/ip-conflicts", "IP conflicts"), ("/dns-check", "DNS check"), ("/dhcp-leases", "DHCP leases"), ("/hardware-inventory", "Hardware"), ("/device-duplicates", "Duplicates"), ("/cmdb-export", "CMDB export"),
                        ("/topology", "Topology"), ("/topology?view=l3", "Routing topology"), ("/dependencies", "Dependencies")]),
-        ("Compliance", [("/compliance", "Compliance & drift"), ("/config-search", "Config search")]),
+        ("Compliance", [("/compliance", "Compliance & drift"), ("/config-search", "Config search"),
+                        ("/firmware", "Firmware"), ("/advisories", "Advisories & EoS")]),
         ("Collection", [("/operations", "Operations"), ("/snmp", "SNMP"), ("/runs", "Run Log"),
                         ("/diagnostics", "Diagnostics"), ("/traces", "Protocol Traces"), ("/collection-tasks", "Collection tasks")]),
         ("Administration", admin),
@@ -615,13 +618,15 @@ def saved_port_checks(handler, dev, sess=None):
         if not status_is_current(r["ts"], interval):
             cls, st = "b-dim", f"{st} (out of date)"
         ms = f'{int(float(r["value"]))} ms' if r.get("value") not in (None, "") else "—"
-        rows += (f'<tr><td>{_e(target)}</td><td><span class="badge {cls}">{_e(st)}</span></td>'
+        note = f'<div class="muted">{_e(r["detail"])}</div>' if r.get("detail") else ""
+        rows += (f'<tr><td>{_e(target)}</td><td><span class="badge {cls}">{_e(st)}</span>{note}</td>'
                  f'<td class="muted">{_e(ms)}</td><td class="muted">{_fmt_ts(r["ts"])}</td></tr>')
     table = (f'<table><tr><th>Port</th><th>Status</th><th>Latency</th><th>Checked</th></tr>{rows}</table>'
              if rows else '<p class="muted">Not checked yet.</p>')
     return (f'<div class="panel"><h2>TCP / UDP ports</h2>{_check_controls(handler, dev, sess, "port")}'
-            f'<p class="muted">Configured: <code>{_e(spec)}</code>. UDP is best-effort '
-            f'(<code>open|filtered</code> when the port is silent).</p>{table}</div>')
+            f'<p class="muted">Configured: <code>{_e(spec)}</code>. UDP: DNS, NTP, SNMPv3, TFTP, NetBIOS, SSDP and SIP '
+            f'ports get a real protocol request and are open only on a valid reply; other UDP ports are open on any '
+            f'reply. Silence is <code>open|filtered</code>.</p>{table}</div>')
 
 
 def saved_endpoint_checks(handler, dev, sess=None):
@@ -1654,7 +1659,7 @@ class WebUxMixin:
                     spec = copied_monitor_urls(spec, source["host"], host)
                 except ValueError:
                     return out({"error": "Enter a valid new host and endpoint URL."}, 400)
-            for checked in appmon.check_all(spec, host, timeout=5.0):
+            for checked in appmon.check_all(spec, host, timeout=5.0, revocation=True):
                 results.append({"check": "HTTP " + checked["url"], "ok": bool(checked.get("ok")),
                                 "detail": monitor.endpoint_detail(checked) or f'HTTP {checked.get("status")}'})
                 if checked.get("tls"):

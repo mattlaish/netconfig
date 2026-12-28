@@ -677,6 +677,66 @@ def _inet_address(value, addr_type=None):
         return ("", "")
 
 
+BGP_STATES = {1: "idle", 2: "connect", 3: "active", 4: "opensent", 5: "openconfirm", 6: "established"}
+OSPF_STATES = {1: "down", 2: "attempt", 3: "init", 4: "twoWay", 5: "exchangeStart",
+               6: "exchange", 7: "loading", 8: "full"}
+ROUTING_UP = {("bgp", "established"), ("ospf", "full")}
+MAX_ROUTING_NEIGHBORS = 1024
+
+
+def _dotted(value):
+    """IpAddress-typed value as dotted quad; '' when it is not one."""
+    if isinstance(value, (bytes, bytearray)) and len(value) == 4:
+        return ".".join(str(b) for b in value)
+    if isinstance(value, str):
+        try:
+            return str(ipaddress.IPv4Address(value))
+        except ValueError:
+            return ""
+    return ""
+
+
+def _count(value):
+    return str(value) if type(value) is int and value >= 0 else ""
+
+
+def poll_routing_neighbors(host, *, port=161, version="v2c", community="public",
+                           v3=None, timeout=2.0, retries=1):
+    """BGP4-MIB bgpPeerTable and OSPF-MIB ospfNbrTable (standard MIB-2, IPv4 peers).
+
+    Read-only. An agent without these MIBs returns no rows, never an error.
+    Rows whose index is not a valid IPv4 address are skipped.
+    """
+    BGP = ".1.3.6.1.2.1.15.3.1"
+    B_STATE, B_ADMIN, B_AS = BGP + ".2", BGP + ".3", BGP + ".9"
+    B_TRANS, B_TIME = BGP + ".15", BGP + ".16"
+    OSPF = ".1.3.6.1.2.1.14.10.1"
+    O_RID, O_STATE, O_EVENTS = OSPF + ".3", OSPF + ".6", OSPF + ".7"
+    kw = dict(version=version, community=community, v3=v3, port=port, timeout=timeout, retries=retries,
+              max_rows=MAX_ROUTING_NEIGHBORS)
+    out = []
+    for idx, cols in walk_table(host, [B_STATE, B_ADMIN, B_AS, B_TRANS, B_TIME], **kw).items():
+        neighbor = _dotted(idx)
+        if not neighbor or type(cols.get(B_STATE)) is not int:
+            continue
+        out.append({"protocol": "bgp", "neighbor": neighbor, "remote_as": _count(cols.get(B_AS)),
+                    "router_id": "", "state": BGP_STATES.get(cols[B_STATE], "unknown"),
+                    "admin_state": {1: "stop", 2: "start"}.get(cols.get(B_ADMIN), ""),
+                    "established_seconds": _count(cols.get(B_TIME)), "transitions": _count(cols.get(B_TRANS))})
+    for idx, cols in walk_table(host, [O_RID, O_STATE, O_EVENTS], **kw).items():
+        parts = idx.split(".")
+        neighbor = _dotted(".".join(parts[:4])) if len(parts) == 5 else ""
+        if not neighbor or type(cols.get(O_STATE)) is not int:
+            continue
+        # Address-less (unnumbered) neighbours are keyed by interface index.
+        if neighbor == "0.0.0.0":
+            neighbor = "ifindex:" + parts[4]
+        out.append({"protocol": "ospf", "neighbor": neighbor, "remote_as": "",
+                    "router_id": _dotted(cols.get(O_RID)), "state": OSPF_STATES.get(cols[O_STATE], "unknown"),
+                    "admin_state": "", "established_seconds": "", "transitions": _count(cols.get(O_EVENTS))})
+    return out[:MAX_ROUTING_NEIGHBORS]
+
+
 def poll_ip_neighbors(host, *, port=161, version="v2c", community="public",
                       v3=None, timeout=2.0, retries=1, ifdescr=None):
     """IP-MIB ipNetToPhysicalTable, with legacy IPv4 fallback.

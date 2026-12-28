@@ -38,3 +38,8 @@ NETCONFIG_HOME=/var/lib/netconfig
 #NETCONFIG_NODE_ID=netconfig-node-a
 #NETCONFIG_FAILURE_DOMAIN=site-a
 #NETCONFIG_HA_STANDBY=1
+
+# HTTPS checks ask the certificate's CA (OCSP, then CRL) whether it is revoked,
+# cached per certificate. On networks that cannot reach public CAs the result is
+# "Revocation unknown" (never a failure); set this to stop the lookups entirely.
+#NETCONFIG_TLS_REVOCATION=off

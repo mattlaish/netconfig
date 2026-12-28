@@ -21,13 +21,13 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 | 狀態 | 項目數 | 定義 |
 | --- | ---: | --- |
 | 已有來源功能 | 19 | 已有來源功能，不等於全廠牌或實機資格驗證完成 |
-| 部分實作 | 127 | 已有部分能力或基礎，本列完整驗收尚未達成 |
-| 待實作 | 12 | 待實作，不是已提供功能 |
-| 待核對 | 2 | 須重新核對來源，未認定完成 |
+| 部分實作 | 137 | 已有部分能力或基礎，本列完整驗收尚未達成 |
+| 待實作 | 4 | 待實作，不是已提供功能 |
+| 待核對 | 0 | 須重新核對來源，未認定完成 |
 
 ## 分段交付
 
-2026-12-22 狀態同步：D-series（PARITY-01～06、10）已有來源程式與測試的 35 項由「待實作」改為「部分實作」，各附程式與測試證據；沒有任何項目升為「已有來源功能」，完整驗收仍未達成。仍待實作 12 項：SITE-05/08/14、NOC-08、ADP-17/18/22/24、NET-07/09/10、CFG-08（2026-12-23 CFG-02 設定檔全文搜尋、2026-12-24 FLW-06 採樣比例與 exporter 時間改為部分實作）。原生 PostgreSQL／HA、實機與 AlmaLinux 均未執行；67.16 RPM 未重建。 現有資料庫增長、介面噪音、路由過期和 UI 缺陷也在清單中，不能用新增功能取代修正。
+2026-12-22 狀態同步：D-series（PARITY-01～06、10）已有來源程式與測試的 35 項由「待實作」改為「部分實作」，各附程式與測試證據；沒有任何項目升為「已有來源功能」，完整驗收仍未達成。仍待實作 4 項：SITE-05/08/14、NET-09（2026-12-26 CFG-08 受控韌體更新改為部分實作：映像以廠商公布的雜湊驗證後登錄，逐台檢查升級就緒（映像未變、型號相符、版本已知且不同、24 小時內備份、已排維護時窗、設備可達）並留存稽核，複製／安裝／重開機仍未實作；2026-12-25 ADP-22 Kubernetes 唯讀叢集健康改為部分實作；2026-12-25 ADP-24 受控自訂程式 Sensor 改為部分實作；2026-12-25 ADP-17 已完成 LDAP／LDAPS 與 RADIUS Status-Server，DHCP 仍待實作；2026-12-27 DSC-04 重複設備合併：依設備自報機箱序號、機箱 MAC（強）或 sysName＋sysObjectID（弱）列出候選，人工選擇保留項後合併——重複項停用（保留於清單與歷史，不再收集、監控、SNMP 輪詢）、群組成員移至保留項、加 merged-into 標籤，記錄證據並稽核，可復原；修正 SNMP 背景輪詢原未略過停用設備；2026-12-27 OPS-08 SIEM 轉送：稽核紀錄與新營運告警以 RFC 5424 或 CEF（syslog 內）經 UDP／TCP／TLS 送往既有 SIEM 收集器（TCP／TLS 採 RFC 6587 長度框，TLS 驗證憑證與名稱，可指定 CA），每來源保存傳送位置，重啟續傳，TCP／TLS 失敗整批重送（至少一次）、UDP 盡力而為，啟用時自現有最後一筆開始，每 10 秒每來源最多 500 筆，關閉即停止；管理頁含設定、測試訊息與待送／錯誤狀態並稽核；2026-12-27 CFG-04 合規例外（接受風險）：核准者／管理員就最新稽核中失敗或未知的控制項，對單一設備或全部設備設定例外（原因、補償控制、工單、1–365 天期限），稽核時保留實際結果但不計分並寫入該次報告，通過時提示例外已不需要，撤銷或到期於下次稽核生效，設備更名跟隨、刪除即撤銷，頁面顯示涵蓋數量並稽核；2026-12-27 NET-11 共用版面與網路圖匯出：每個拓撲檢視的節點位置可由核准者／管理員儲存為所有人的預設（僅位置，與網路證據分開，消失節點忽略、新節點自動排版，可清除並稽核）；伺服器端依頁面相同篩選、位置、標籤與證據樣式匯出 draw.io 及 GraphML（實體／L3／合併），附「保存證據、非即時連通證明」說明；2026-12-27 INV-06 DHCP 租約對照：管理員匯入 ISC dhcpd／Kea／dnsmasq／Windows 匯出租約檔（來源、格式、SHA-256、同來源重匯取代），與 ARP 歷史、受管設備及最新 DNS 檢查比對：租約位址被他 MAC 使用、租約結束後仍使用、受管設備使用動態租約、同 MAC 多筆租約、租約主機名與 PTR 不符；可查租約、CSV 匯出；不連線或寫入 DHCP 伺服器（寫入管理尚未）；2026-12-26 INV-06 唯讀 DNS 對照：以本機解析器檢查受管設備名稱可解析、位址有 PTR、PTR 名稱正向解析回同一位址（另可含子網 ARP 觀測位址），逾時或錯誤列為未知而非不符，保存最近 20 次並顯示與上次差異、CSV 匯出；不寫入 DNS／DHCP／設備清單（DHCP 租約對照與寫入管理尚未）；2026-12-26 DSC-01 核准發現範圍：管理員以理由核准 IPv4 前綴（最多 4096 位址、不可重疊、到期日），各自設定每輪主機數（≤256）、每秒探測數（≤20）、並行數（≤8）及永不探測位址；範圍內掃描依其限制背景並行執行，撤銷或到期於下一探測即中止並保留已觀測結果；所有啟用範圍的排除位址對每次掃描（含臨時掃描）生效；範圍外臨時掃描仍限 16 位址；2026-12-26 CFG-07 韌體公告與 EoS 對照：管理員放入 netconfig-advisories-1 JSON（來源、取得日期、SHA-256 記錄，同來源重匯取代，任一無效項整檔拒絕），依設備自報 ENTITY-MIB 型號與版本判定受影響／版本未知／不受影響，未報型號列為未檢查，超過 90 天來源標示過期，EoS 過期／一年內到期，CSV 匯出，韌體頁顯示各映像可修正的公告（不下載公告、不接觸設備）；2026-12-26 ADP-14 Windows 服務 Sensor：winservice=名稱 由 Windows SNMP LanManager MIB 已啟動服務表判定（不在表中＝未執行、暫停／等待＝警告、無表＝Unknown），程序與磁碟沿用 ADP-13／HOST-RESOURCES（效能計數器尚未）；2026-12-26 INV-07 CMDB 匯出：固定欄位目錄可勾選（設備、SNMP 資訊、群組、ENTITY-MIB 型號／序號／版本），依群組或標籤篩選，CSV／JSON 與 API（inventory:read），憑證與憑證參照不在目錄中、無法匯出，並留稽核；2026-12-26 NTF-10 告警郵件改為原因、數值、時間優先，附回到 NetConfig 的告警與設備連結（需設定公開網址，未設定則不產生連結），主旨帶原因、不附大圖；2026-12-26 INV-04 本地 IPAM 子網依 7 天 ARP 歷史顯示實際使用：使用率、各位址最後出現時間／MAC／路由器，以及未出現且未保留的候選空位（標明僅為候選、非可用證明）；2026-12-26 SLA-09 排程報表可附群組可用率（1–30 個 UTC+8 日，依現有群組日報），每次執行保存並提供 CSV 與可列印 HTML（由瀏覽器另存 PDF），郵件附可讀摘要，無證據時段標示不完整、不計為正常；2026-12-26 ADP-13 獨立程序 Sensor：process=NAME[:MIN] 以 HOST-RESOURCES-MIB 程序表計算執行中程序數（Linux／Windows SNMP），只對設定的設備走訪，無程序表為 Unknown（systemd 服務狀態與 load 尚未實作）；2026-12-26 FLW-03 Exporter 身份：可設定 exporter 位址別名，未設定時以設備自己回報的介面位址對應（兩台設備同位址則不猜），流量頁顯示對應依據與 observation domain（v9 source ID／v5 engine）；2026-12-26 INV-03 端點首次／末次出現與移動：只有從一個直接埠換到另一個直接埠才算移動，經 trunk／上行／鄰居埠學到的路徑只更新最後出現、不算移動，保留 30 天且有上限，端點頁與移動頁顯示（SQLite／PostgreSQL）；2026-12-26 INV-02 依 ENTITY-MIB 收集機箱、模組、電源、風扇、堆疊成員的型號、序號與硬體／韌體／軟體版本，附來源與觀測時間，設備頁與「Hardware」總表及 CSV 匯出；未回報欄位留空、不從 sysDescr 猜測；2026-12-26 FLW-09 NetFlow v5／v9 解出 DSCP、來源／目的 AS、介面與方向，以及匯出端（NBAR／AVC）應用程式 ID 與名稱表，流量頁新增「QoS / AS / Apps」並標明資料來源，Port 猜測不冒充應用識別，PostgreSQL 歷史一併保存；2026-12-26 IPFIX 也接受並對應 ToS／DSCP、AS、介面與方向（應用程式 ID 為可變長度欄位，IPFIX 尚未支援）；2026-12-26 ADP-19 任何廠牌皆收集標準硬體 MIB：ENTITY-SENSOR（溫度、風扇、電壓、電流、功率等，依設備 scale／precision 換算、以設備回報的運作狀態判定）、ENTITY-STATE 電源／風扇狀態、UPS-MIB 電池與輸出，不自行猜門檻（RAID、儲存陣列仍待廠牌 Profile）；2026-12-26 ADP-06 UDP 連接埠對 DNS、NTP、SNMPv3（引擎探索，不帶憑證）、TFTP、NetBIOS、SSDP、SIP 送出真實協定請求，只有對應的有效回覆才算開啟，ICMP 不可達算關閉、無回覆仍為 open|filtered；2026-12-25 ADP-08 HTTP 內容／JSON 檢查：狀態碼、必含／禁含文字、JSON 值判斷與最多兩個數值擷取，Token 只在 root 管理的設定檔、不進結果與日誌，只連設備位址、不跟隨轉址（表單登入流程尚未實作）；2026-12-25 INV-05 依 ARP 歷史判定 IP 衝突：同一設備同一介面 MAC 來回交替（至少兩次回到舊 MAC、各 MAC 至少兩次輪詢）才算衝突，單次變更與 VRRP／HSRP／GLBP 虛擬 MAC 不算，可追到 MAC、介面、交換器埠與時間，並發出／解除告警（跨設備不比對）；2026-12-25 FLW-07 NetFlow v5／v9 接收端已分開序號缺口（沒收到）、作業系統緩衝丟棄、無模板／格式錯誤（解不了）與存檔佇列滿／無效紀錄，並處理匯出端重開機與模板逾期（IPFIX 另有自己的計數）；2026-12-25 ADP-09 HTTPS 檢查已分開缺中繼憑證、不受信任根與自簽，並以已驗證的 OCSP／CRL 判定撤銷；2026-12-26 郵件（隱含 TLS）與 LDAPS 檢查也做撤銷判定（STARTTLS 埠與 TCP TLS 尚未）；2026-12-23 CFG-02 設定檔全文搜尋、2026-12-24 FLW-06 採樣比例與 exporter 時間、2026-12-25 NET-10 BGP／OSPF 鄰居、NOC-08 多時間序列對照、ADP-18 郵件服務檢查與 NET-07 主動逐跳探測改為部分實作）。原生 PostgreSQL／HA、實機與 AlmaLinux 均未執行；67.16 RPM 未重建。 現有資料庫增長、介面噪音、路由過期和 UI 缺陷也在清單中，不能用新增功能取代修正。
 
 | 分段 | 可操作結果 | 範圍 | 進度 |
 | --- | --- | --- | --- |
@@ -116,7 +116,7 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 
 | ID | 功能 | 現況 | 完整驗收要達到的結果 |
 | --- | --- | --- | --- |
-| DSC-01 | 核准 IP／CIDR 發現範圍 | 待核對 | 限制主機數、速率、並行數與排除網段，不自行擴大掃描。 |
+| DSC-01 | 核准 IP／CIDR 發現範圍 | 部分實作 | 限制主機數、速率、並行數與排除網段，不自行擴大掃描。 |
 | DSC-02 | Ping／ARP／SNMP 辨識 | 部分實作 | ICMP 被擋不等於設備不存在，身份需來源證據。 |
 | DSC-03 | sysObjectID／Vendor Profile 配對 | 部分實作 | 預覽廠牌與建議監控，未知不猜測。 |
 | DSC-04 | 名稱、IP、MAC、序號去重 | 部分實作 | 同設備多個位址可人工合併，避免重複負載。 |
@@ -127,7 +127,7 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 | DSC-09 | 憑證與權限預先測試 | 部分實作 | 測試未儲存值，區分認證、權限、協定與不支援。 |
 | DSC-10 | 定期發現與待審清單 | 部分實作 | 重掃不重複建立，新出現和消失設備有待辦。 |
 
-已核對的來源入口：[device_templates.py](opt/netconfig/netconfig/device_templates.py)、[manager.py](opt/netconfig/netconfig/manager.py)、[manual_discovery.py](opt/netconfig/netconfig/manual_discovery.py)、[web_optional.py](opt/netconfig/netconfig/web_optional.py)、[web_ux.py](opt/netconfig/netconfig/web_ux.py)、[test_parity03_inheritance_discovery.py](tests/test_parity03_inheritance_discovery.py)。
+已核對的來源入口：[device_merge.py](opt/netconfig/netconfig/device_merge.py)、[device_templates.py](opt/netconfig/netconfig/device_templates.py)、[discovery_ranges.py](opt/netconfig/netconfig/discovery_ranges.py)、[manager.py](opt/netconfig/netconfig/manager.py)、[manual_discovery.py](opt/netconfig/netconfig/manual_discovery.py)、[web_device_merge.py](opt/netconfig/netconfig/web_device_merge.py)、[web_optional.py](opt/netconfig/netconfig/web_optional.py)、[web_ux.py](opt/netconfig/netconfig/web_ux.py)、[test_dsc01_discovery_ranges.py](tests/test_dsc01_discovery_ranges.py)、[test_dsc04_device_merge.py](tests/test_dsc04_device_merge.py)、[test_parity03_inheritance_discovery.py](tests/test_parity03_inheritance_discovery.py)。
 
 ### SLA · 可用率、歷史與 SLA
 
@@ -145,7 +145,7 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 | SLA-08 | 站點、群組、業務服務 SLA | 部分實作 | 可定目標及工作時段，下鑽造成違約的監控。 |
 | SLA-09 | 排程 HTML／CSV／PDF 報表 | 部分實作 | 期間超過保留範圍時標不完整，不私自延長保存。 |
 
-已核對的來源入口：[availability_daily.py](opt/netconfig/netconfig/availability_daily.py)、[availability_reports.py](opt/netconfig/netconfig/availability_reports.py)、[availability_windows.py](opt/netconfig/netconfig/availability_windows.py)、[history_policy.py](opt/netconfig/netconfig/history_policy.py)、[history_rollup.py](opt/netconfig/netconfig/history_rollup.py)、[operational_alerts.py](opt/netconfig/netconfig/operational_alerts.py)、[sensor.py](opt/netconfig/netconfig/sensor.py)、[site_sla_contracts.py](opt/netconfig/netconfig/site_sla_contracts.py)、[test_parity04_availability_cadence.py](tests/test_parity04_availability_cadence.py)、[test_parity04_daily_availability_recovery.py](tests/test_parity04_daily_availability_recovery.py)、[test_parity04_pause_business_intervals.py](tests/test_parity04_pause_business_intervals.py)、[test_parity04_reliability_continuity.py](tests/test_parity04_reliability_continuity.py)、[test_parity04_site_sla_contracts.py](tests/test_parity04_site_sla_contracts.py)。
+已核對的來源入口：[availability_daily.py](opt/netconfig/netconfig/availability_daily.py)、[availability_reports.py](opt/netconfig/netconfig/availability_reports.py)、[availability_windows.py](opt/netconfig/netconfig/availability_windows.py)、[history_policy.py](opt/netconfig/netconfig/history_policy.py)、[history_rollup.py](opt/netconfig/netconfig/history_rollup.py)、[operational_alerts.py](opt/netconfig/netconfig/operational_alerts.py)、[report_availability.py](opt/netconfig/netconfig/report_availability.py)、[sensor.py](opt/netconfig/netconfig/sensor.py)、[site_sla_contracts.py](opt/netconfig/netconfig/site_sla_contracts.py)、[test_parity04_availability_cadence.py](tests/test_parity04_availability_cadence.py)、[test_parity04_daily_availability_recovery.py](tests/test_parity04_daily_availability_recovery.py)、[test_parity04_pause_business_intervals.py](tests/test_parity04_pause_business_intervals.py)、[test_parity04_reliability_continuity.py](tests/test_parity04_reliability_continuity.py)、[test_parity04_site_sla_contracts.py](tests/test_parity04_site_sla_contracts.py)、[test_sla09_scheduled_availability.py](tests/test_sla09_scheduled_availability.py)。
 
 ### SITE · 完整分站 Collector 與 HA
 
@@ -199,10 +199,10 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 | NOC-05 | 告警、待辦、SLA、維護 Widget | 部分實作 | 必要審批待辦不因隱藏區域消失，遵守權限。 |
 | NOC-06 | 全螢幕自動刷新 | 部分實作 | 不重置篩選與滾動，也不延長閒置登入。 |
 | NOC-07 | 拓撲、站點及服務地圖 | 部分實作 | 讀保存證據，GET 不偷偷啟動掃描。 |
-| NOC-08 | 多時間序列對照 | 待實作 | 可比較不同設備同時間資料，缺口不畫成 0。 |
+| NOC-08 | 多時間序列對照 | 部分實作 | 可比較不同設備同時間資料，缺口不畫成 0。 |
 | NOC-09 | 分享範圍與撤銷 | 部分實作 | 不能用可重用管理員 token 建公開看板。 |
 
-已核對的來源入口：[operations_correlation.py](opt/netconfig/netconfig/operations_correlation.py)、[web_mc9.py](opt/netconfig/netconfig/web_mc9.py)、[web_noc_layout.py](opt/netconfig/netconfig/web_noc_layout.py)、[web_traffic.py](opt/netconfig/netconfig/web_traffic.py)、[web_ui.py](opt/netconfig/netconfig/web_ui.py)、[test_p2_noc020506_layout.py](tests/test_p2_noc020506_layout.py)。
+已核對的來源入口：[operations_correlation.py](opt/netconfig/netconfig/operations_correlation.py)、[series_compare.py](opt/netconfig/netconfig/series_compare.py)、[web_compare.py](opt/netconfig/netconfig/web_compare.py)、[web_mc9.py](opt/netconfig/netconfig/web_mc9.py)、[web_noc_layout.py](opt/netconfig/netconfig/web_noc_layout.py)、[web_traffic.py](opt/netconfig/netconfig/web_traffic.py)、[web_ui.py](opt/netconfig/netconfig/web_ui.py)、[test_noc08_compare.py](tests/test_noc08_compare.py)、[test_p2_noc020506_layout.py](tests/test_p2_noc020506_layout.py)。
 
 ### NTF · 通知、升級與送達政策
 
@@ -222,7 +222,7 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 | NTF-10 | 精簡通知與 Web 處理連結 | 部分實作 | 原因、值、時間及連結優先，不強制寄 2/30 天大圖。 |
 | NTF-11 | 短效可撤銷 Email 操作 | 部分實作 | 確認或暫停連結要有角色、期限、重放保護和稽核。 |
 
-已核對的來源入口：[duty_planning_local.py](opt/netconfig/netconfig/duty_planning_local.py)、[mailer.py](opt/netconfig/netconfig/mailer.py)、[monitor_inheritance.py](opt/netconfig/netconfig/monitor_inheritance.py)、[notification_email_actions.py](opt/netconfig/netconfig/notification_email_actions.py)、[notification_escalation_web.py](opt/netconfig/netconfig/notification_escalation_web.py)、[notification_https.py](opt/netconfig/netconfig/notification_https.py)、[notification_policy.py](opt/netconfig/netconfig/notification_policy.py)、[notification_rotation_web.py](opt/netconfig/netconfig/notification_rotation_web.py)、[oauth.py](opt/netconfig/netconfig/oauth.py)、[operational_alerts.py](opt/netconfig/netconfig/operational_alerts.py)、[workspaces.py](opt/netconfig/netconfig/workspaces.py)、[test_ntf03_route_review.py](tests/test_ntf03_route_review.py)、[test_ntf05_local_duty.py](tests/test_ntf05_local_duty.py)、[test_parity03_inheritance_discovery.py](tests/test_parity03_inheritance_discovery.py)、[test_parity05_down_delay_scope_holiday.py](tests/test_parity05_down_delay_scope_holiday.py)、[test_parity05_https_email.py](tests/test_parity05_https_email.py)、[test_parity05_rotation.py](tests/test_parity05_rotation.py)、[test_parity05_schedule_bound_actions.py](tests/test_parity05_schedule_bound_actions.py)。
+已核對的來源入口：[duty_planning_local.py](opt/netconfig/netconfig/duty_planning_local.py)、[mailer.py](opt/netconfig/netconfig/mailer.py)、[monitor_inheritance.py](opt/netconfig/netconfig/monitor_inheritance.py)、[notification_email_actions.py](opt/netconfig/netconfig/notification_email_actions.py)、[notification_escalation_web.py](opt/netconfig/netconfig/notification_escalation_web.py)、[notification_https.py](opt/netconfig/netconfig/notification_https.py)、[notification_links.py](opt/netconfig/netconfig/notification_links.py)、[notification_policy.py](opt/netconfig/netconfig/notification_policy.py)、[notification_rotation_web.py](opt/netconfig/netconfig/notification_rotation_web.py)、[oauth.py](opt/netconfig/netconfig/oauth.py)、[operational_alerts.py](opt/netconfig/netconfig/operational_alerts.py)、[workspaces.py](opt/netconfig/netconfig/workspaces.py)、[test_ntf03_route_review.py](tests/test_ntf03_route_review.py)、[test_ntf05_local_duty.py](tests/test_ntf05_local_duty.py)、[test_ntf10_compact_notifications.py](tests/test_ntf10_compact_notifications.py)、[test_parity03_inheritance_discovery.py](tests/test_parity03_inheritance_discovery.py)、[test_parity05_down_delay_scope_holiday.py](tests/test_parity05_down_delay_scope_holiday.py)、[test_parity05_https_email.py](tests/test_parity05_https_email.py)、[test_parity05_rotation.py](tests/test_parity05_rotation.py)、[test_parity05_schedule_bound_actions.py](tests/test_parity05_schedule_bound_actions.py)。
 
 ### ADP · 監控類型完整擴充目錄
 
@@ -246,16 +246,16 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 | ADP-14 | Windows service／process／disk／performance | 部分實作 | 現有系統基礎不等於完整 WMI/WinRM/PerfCounter Adapter。 |
 | ADP-15 | VMware vCenter／ESXi／VM／Datastore | 部分實作 | 低權限 API，資源、主機/VM 關係可分組。 |
 | ADP-16 | Hyper-V／Cluster／VM | 部分實作 | 固定只讀查詢與權限、超時，不假裝 VMware Adapter 兼容。 |
-| ADP-17 | DHCP／LDAP／RADIUS | 待實作 | 測協定與驗證語義，不只看 port open。 |
-| ADP-18 | SMTP／IMAP／POP／郵件往返 | 待實作 | 服務檢查和可選測試寄信分開，只有明確啟用才送測試信。 |
+| ADP-17 | DHCP／LDAP／RADIUS | 部分實作 | 測協定與驗證語義，不只看 port open。 |
+| ADP-18 | SMTP／IMAP／POP／郵件往返 | 部分實作 | 服務檢查和可選測試寄信分開，只有明確啟用才送測試信。 |
 | ADP-19 | UPS／Storage／RAID／PSU／Fan／Temp | 部分實作 | Vendor MIB 基礎已有，硬體狀態、單位與限值仍須對應。 |
 | ADP-20 | FortiGate VPN／HA／Session／資源 | 部分實作 | 轉為分組 Sensor 和心跳圖，不只堆原始 OID 列。 |
 | ADP-21 | AWS／Azure／Microsoft 365 | 部分實作 | 最小權限 API、請求預算、受控範本及 vault 憑證。 |
-| ADP-22 | Container／Kubernetes | 待實作 | 節點、容器、工作負載及資源，限制高基數標籤。 |
+| ADP-22 | Container／Kubernetes | 部分實作 | 節點、容器、工作負載及資源，限制高基數標籤。 |
 | ADP-23 | 自訂 SNMP／REST／JSON Sensor | 部分實作 | 統一 Channel 對應、縮放、門檻和預覽。 |
-| ADP-24 | 受控自訂程式 Sensor | 待實作 | 只允許管理員登記程式，限輸出、時間、資源與權限。 |
+| ADP-24 | 受控自訂程式 Sensor | 部分實作 | 只允許管理員登記程式，限輸出、時間、資源與權限。 |
 
-已核對的來源入口：[appmon.py](opt/netconfig/netconfig/appmon.py)、[azure_health_adapter.py](opt/netconfig/netconfig/azure_health_adapter.py)、[cloud_read_adapter.py](opt/netconfig/netconfig/cloud_read_adapter.py)、[dns_adapter.py](opt/netconfig/netconfig/dns_adapter.py)、[hyperv_adapter.py](opt/netconfig/netconfig/hyperv_adapter.py)、[icmp.py](opt/netconfig/netconfig/icmp.py)、[ntp_adapter.py](opt/netconfig/netconfig/ntp_adapter.py)、[ping_monitor.py](opt/netconfig/netconfig/ping_monitor.py)、[portmon.py](opt/netconfig/netconfig/portmon.py)、[sensor_channels.py](opt/netconfig/netconfig/sensor_channels.py)、[snmp.py](opt/netconfig/netconfig/snmp.py)、[sql_health_adapter.py](opt/netconfig/netconfig/sql_health_adapter.py)、[structured_protocols.py](opt/netconfig/netconfig/structured_protocols.py)、[vcenter_adapter.py](opt/netconfig/netconfig/vcenter_adapter.py)、[vendor_profiles.py](opt/netconfig/netconfig/vendor_profiles.py)、[web_channels.py](opt/netconfig/netconfig/web_channels.py)、[test_adp21_cloud_read.py](tests/test_adp21_cloud_read.py)、[test_parity04_azure_health.py](tests/test_parity04_azure_health.py)、[test_parity04_dns_system_resolver.py](tests/test_parity04_dns_system_resolver.py)、[test_parity04_hyperv_snapshot.py](tests/test_parity04_hyperv_snapshot.py)、[test_parity04_ntp_adapter.py](tests/test_parity04_ntp_adapter.py)、[test_parity04_sql_profiles.py](tests/test_parity04_sql_profiles.py)、[test_parity04_vcenter_adapter.py](tests/test_parity04_vcenter_adapter.py)、[test_sensor_channels_ping.py](tests/test_sensor_channels_ping.py)。
+已核對的來源入口：[adapter_kinds.py](opt/netconfig/netconfig/adapter_kinds.py)、[appmon.py](opt/netconfig/netconfig/appmon.py)、[azure_health_adapter.py](opt/netconfig/netconfig/azure_health_adapter.py)、[cloud_read_adapter.py](opt/netconfig/netconfig/cloud_read_adapter.py)、[dns_adapter.py](opt/netconfig/netconfig/dns_adapter.py)、[hardware_mib.py](opt/netconfig/netconfig/hardware_mib.py)、[host_processes.py](opt/netconfig/netconfig/host_processes.py)、[http_content_adapter.py](opt/netconfig/netconfig/http_content_adapter.py)、[hyperv_adapter.py](opt/netconfig/netconfig/hyperv_adapter.py)、[icmp.py](opt/netconfig/netconfig/icmp.py)、[k8s_adapter.py](opt/netconfig/netconfig/k8s_adapter.py)、[ldap_adapter.py](opt/netconfig/netconfig/ldap_adapter.py)、[mail_adapter.py](opt/netconfig/netconfig/mail_adapter.py)、[ntp_adapter.py](opt/netconfig/netconfig/ntp_adapter.py)、[ping_monitor.py](opt/netconfig/netconfig/ping_monitor.py)、[portmon.py](opt/netconfig/netconfig/portmon.py)、[radius_adapter.py](opt/netconfig/netconfig/radius_adapter.py)、[script_adapter.py](opt/netconfig/netconfig/script_adapter.py)、[sensor_channels.py](opt/netconfig/netconfig/sensor_channels.py)、[snmp.py](opt/netconfig/netconfig/snmp.py)、[sql_health_adapter.py](opt/netconfig/netconfig/sql_health_adapter.py)、[structured_protocols.py](opt/netconfig/netconfig/structured_protocols.py)、[tls_revocation.py](opt/netconfig/netconfig/tls_revocation.py)、[udp_probes.py](opt/netconfig/netconfig/udp_probes.py)、[vcenter_adapter.py](opt/netconfig/netconfig/vcenter_adapter.py)、[vendor_profiles.py](opt/netconfig/netconfig/vendor_profiles.py)、[web_channels.py](opt/netconfig/netconfig/web_channels.py)、[windows_services.py](opt/netconfig/netconfig/windows_services.py)、[test_adp06_udp_probes.py](tests/test_adp06_udp_probes.py)、[test_adp08_http_content.py](tests/test_adp08_http_content.py)、[test_adp09_mail_ldap_revocation.py](tests/test_adp09_mail_ldap_revocation.py)、[test_adp09_tls_revocation.py](tests/test_adp09_tls_revocation.py)、[test_adp13_process_sensors.py](tests/test_adp13_process_sensors.py)、[test_adp14_windows_services.py](tests/test_adp14_windows_services.py)、[test_adp17_ldap_checks.py](tests/test_adp17_ldap_checks.py)、[test_adp17_radius_checks.py](tests/test_adp17_radius_checks.py)、[test_adp18_mail_checks.py](tests/test_adp18_mail_checks.py)、[test_adp19_hardware_mib.py](tests/test_adp19_hardware_mib.py)、[test_adp21_cloud_read.py](tests/test_adp21_cloud_read.py)、[test_adp22_k8s_checks.py](tests/test_adp22_k8s_checks.py)、[test_adp24_script_sensors.py](tests/test_adp24_script_sensors.py)、[test_d06_tls_verification_evidence.py](tests/test_d06_tls_verification_evidence.py)、[test_parity04_azure_health.py](tests/test_parity04_azure_health.py)、[test_parity04_dns_system_resolver.py](tests/test_parity04_dns_system_resolver.py)、[test_parity04_hyperv_snapshot.py](tests/test_parity04_hyperv_snapshot.py)、[test_parity04_ntp_adapter.py](tests/test_parity04_ntp_adapter.py)、[test_parity04_sql_profiles.py](tests/test_parity04_sql_profiles.py)、[test_parity04_vcenter_adapter.py](tests/test_parity04_vcenter_adapter.py)、[test_sensor_channels_ping.py](tests/test_sensor_channels_ping.py)。
 
 ### NET · 網路拓撲、路徑與品質
 
@@ -269,13 +269,13 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 | NET-04 | 過期路由可見及更新 | 部分實作 | 最後已知路徑標過期並可更新，一小時後不能無聲消失。 |
 | NET-05 | ARP／FDB／Trunk 端點關聯 | 部分實作 | 保留原始證據，可過濾與例外，不把未知 Access 當必然端點。 |
 | NET-06 | IP→MAC→switch/port 查找匯出 | 已有來源功能 | 已有線索與匯出；不充分證據標 likely/歧義。 |
-| NET-07 | 主動逐跳探測與歷史 | 待實作 | 區分保存路由模擬與實測路徑，探測有範圍和負載限制。 |
+| NET-07 | 主動逐跳探測與歷史 | 部分實作 | 區分保存路由模擬與實測路徑，探測有範圍和負載限制。 |
 | NET-08 | WAN loss／latency／jitter／QoS | 部分實作 | 量測或 IPSLA 指標有來源，未知不能猜。 |
 | NET-09 | Wireless AP／client／radio | 待實作 | 控制器、AP 及漫遊訊號有正確來源。 |
-| NET-10 | BGP／OSPF／路由鄰居 | 待實作 | 監控 session 和路由變化，不用靜態表代替協定健康。 |
+| NET-10 | BGP／OSPF／路由鄰居 | 部分實作 | 監控 session 和路由變化，不用靜態表代替協定健康。 |
 | NET-11 | 版面、圖例、標籤及 diagram 匯出 | 部分實作 | 保存位置與網路證據分開，匯出能實際用作網路圖。 |
 
-已核對的來源入口：[l3.py](opt/netconfig/netconfig/analytics/l3.py)、[endpoint_ports.py](opt/netconfig/netconfig/endpoint_ports.py)、[icmp.py](opt/netconfig/netconfig/icmp.py)、[l3topology.py](opt/netconfig/netconfig/l3topology.py)、[ping_monitor.py](opt/netconfig/netconfig/ping_monitor.py)、[topology.py](opt/netconfig/netconfig/topology.py)、[web_ui.py](opt/netconfig/netconfig/web_ui.py)、[test_sensor_channels_ping.py](tests/test_sensor_channels_ping.py)。
+已核對的來源入口：[l3.py](opt/netconfig/netconfig/analytics/l3.py)、[endpoint_ports.py](opt/netconfig/netconfig/endpoint_ports.py)、[icmp.py](opt/netconfig/netconfig/icmp.py)、[l3topology.py](opt/netconfig/netconfig/l3topology.py)、[path_probe.py](opt/netconfig/netconfig/path_probe.py)、[ping_monitor.py](opt/netconfig/netconfig/ping_monitor.py)、[routing_neighbors.py](opt/netconfig/netconfig/routing_neighbors.py)、[snmp.py](opt/netconfig/netconfig/snmp.py)、[topology.py](opt/netconfig/netconfig/topology.py)、[topology_export.py](opt/netconfig/netconfig/topology_export.py)、[web_path_probe.py](opt/netconfig/netconfig/web_path_probe.py)、[web_routing_neighbors.py](opt/netconfig/netconfig/web_routing_neighbors.py)、[web_ui.py](opt/netconfig/netconfig/web_ui.py)、[test_net07_path_probe.py](tests/test_net07_path_probe.py)、[test_net10_routing_neighbors.py](tests/test_net10_routing_neighbors.py)、[test_net11_diagram_export.py](tests/test_net11_diagram_export.py)、[test_sensor_channels_ping.py](tests/test_sensor_channels_ping.py)。
 
 ### FLW · 流量分析與接收品質
 
@@ -295,7 +295,7 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 | FLW-10 | 7 天明細／30 天每日總量 | 已有來源功能 | 保留目前政策，缺口和彙總範圍可查。 |
 | FLW-11 | 流量、健康、SLA 與拓撲聯動 | 部分實作 | 由繁忙介面下鑽來源目的，對照同時間健康。 |
 
-已核對的來源入口：[ipfix_offline.py](opt/netconfig/netconfig/ipfix_offline.py)、[ipfix_runtime.py](opt/netconfig/netconfig/ipfix_runtime.py)、[netflow.py](opt/netconfig/netconfig/netflow.py)、[netflow_history.py](opt/netconfig/netconfig/netflow_history.py)、[web_traffic.py](opt/netconfig/netconfig/web_traffic.py)、[test_netflow_history_postgres.py](tests/integration/test_netflow_history_postgres.py)、[test_d01_ipfix_integration.py](tests/test_d01_ipfix_integration.py)、[test_flw02_offline_ipfix.py](tests/test_flw02_offline_ipfix.py)、[test_flw06_sampling_time.py](tests/test_flw06_sampling_time.py)。
+已核對的來源入口：[ipfix_offline.py](opt/netconfig/netconfig/ipfix_offline.py)、[ipfix_runtime.py](opt/netconfig/netconfig/ipfix_runtime.py)、[netflow.py](opt/netconfig/netconfig/netflow.py)、[netflow_history.py](opt/netconfig/netconfig/netflow_history.py)、[operations_correlation.py](opt/netconfig/netconfig/operations_correlation.py)、[web_traffic.py](opt/netconfig/netconfig/web_traffic.py)、[test_netflow_history_postgres.py](tests/integration/test_netflow_history_postgres.py)、[test_d01_ipfix_integration.py](tests/test_d01_ipfix_integration.py)、[test_flw02_offline_ipfix.py](tests/test_flw02_offline_ipfix.py)、[test_flw03_exporter_identity.py](tests/test_flw03_exporter_identity.py)、[test_flw06_sampling_time.py](tests/test_flw06_sampling_time.py)、[test_flw07_receiver_health.py](tests/test_flw07_receiver_health.py)、[test_flw09_classification.py](tests/test_flw09_classification.py)、[test_flw09_ipfix_classification.py](tests/test_flw09_ipfix_classification.py)。
 
 ### CFG · 設定、合規與變更管理
 
@@ -309,10 +309,10 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 | CFG-04 | 標準設定、範本與 Drift | 部分實作 | 例外、基準來源、差異和影響可查。 |
 | CFG-05 | 審批、RBAC、分批套用及驗證 | 部分實作 | 沿用既有核准，不因分站繞過權限。 |
 | CFG-06 | Rollback 與不確定結果恢復 | 部分實作 | 安全重試與待人工恢復分開。 |
-| CFG-07 | 韌體／EOS／CVE 對照 | 待核對 | 先核對來源與型號對應，資料過期及適用性可查。 |
-| CFG-08 | 受控韌體更新工作流程 | 待實作 | 映像校驗、備份、審批、維護、重啟及復原整體驗收。 |
+| CFG-07 | 韌體／EOS／CVE 對照 | 部分實作 | 先核對來源與型號對應，資料過期及適用性可查。 |
+| CFG-08 | 受控韌體更新工作流程 | 部分實作 | 映像校驗、備份、審批、維護、重啟及復原整體驗收。 |
 
-已核對的來源入口：[campaigns.py](opt/netconfig/netconfig/campaigns.py)、[compliance.py](opt/netconfig/netconfig/compliance.py)、[config_search.py](opt/netconfig/netconfig/config_search.py)、[store.py](opt/netconfig/netconfig/store.py)、[structured_changes.py](opt/netconfig/netconfig/structured_changes.py)、[web_config_search.py](opt/netconfig/netconfig/web_config_search.py)、[workflow.py](opt/netconfig/netconfig/workflow.py)、[test_cfg02_config_search.py](tests/test_cfg02_config_search.py)。
+已核對的來源入口：[advisories.py](opt/netconfig/netconfig/advisories.py)、[campaigns.py](opt/netconfig/netconfig/campaigns.py)、[compliance.py](opt/netconfig/netconfig/compliance.py)、[compliance_exceptions.py](opt/netconfig/netconfig/compliance_exceptions.py)、[config_search.py](opt/netconfig/netconfig/config_search.py)、[firmware.py](opt/netconfig/netconfig/firmware.py)、[store.py](opt/netconfig/netconfig/store.py)、[structured_changes.py](opt/netconfig/netconfig/structured_changes.py)、[web_advisories.py](opt/netconfig/netconfig/web_advisories.py)、[web_compliance_exceptions.py](opt/netconfig/netconfig/web_compliance_exceptions.py)、[web_config_search.py](opt/netconfig/netconfig/web_config_search.py)、[web_firmware.py](opt/netconfig/netconfig/web_firmware.py)、[workflow.py](opt/netconfig/netconfig/workflow.py)、[test_cfg02_config_search.py](tests/test_cfg02_config_search.py)、[test_cfg04_compliance_exceptions.py](tests/test_cfg04_compliance_exceptions.py)、[test_cfg07_advisories.py](tests/test_cfg07_advisories.py)、[test_cfg08_firmware_readiness.py](tests/test_cfg08_firmware_readiness.py)。
 
 ### INV · 資產、IPAM 與端點
 
@@ -328,7 +328,7 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 | INV-06 | DHCP／DNS 對照與更新 | 部分實作 | 唯讀同步和寫入管理分開；寫入另走權限及稽核。 |
 | INV-07 | CMDB 介接與欄位匯出 | 部分實作 | 可選欄位和範圍，不匯出明文憑證。 |
 
-已核對的來源入口：[inventory.py](opt/netconfig/netconfig/inventory.py)、[ipam_asset_review.py](opt/netconfig/netconfig/ipam_asset_review.py)、[ipam_local.py](opt/netconfig/netconfig/ipam_local.py)、[ipam_offline_review.py](opt/netconfig/netconfig/ipam_offline_review.py)、[network_intelligence.py](opt/netconfig/netconfig/network_intelligence.py)、[web_evidence.py](opt/netconfig/netconfig/web_evidence.py)、[test_inv0305_asset_review.py](tests/test_inv0305_asset_review.py)、[test_inv04_local_ipam.py](tests/test_inv04_local_ipam.py)、[test_inv06_offline_review.py](tests/test_inv06_offline_review.py)。
+已核對的來源入口：[cmdb_export.py](opt/netconfig/netconfig/cmdb_export.py)、[dhcp_leases.py](opt/netconfig/netconfig/dhcp_leases.py)、[dns_reconcile.py](opt/netconfig/netconfig/dns_reconcile.py)、[endpoint_history.py](opt/netconfig/netconfig/endpoint_history.py)、[hardware_mib.py](opt/netconfig/netconfig/hardware_mib.py)、[inventory.py](opt/netconfig/netconfig/inventory.py)、[ip_conflicts.py](opt/netconfig/netconfig/ip_conflicts.py)、[ipam_asset_review.py](opt/netconfig/netconfig/ipam_asset_review.py)、[ipam_local.py](opt/netconfig/netconfig/ipam_local.py)、[ipam_observed.py](opt/netconfig/netconfig/ipam_observed.py)、[ipam_offline_review.py](opt/netconfig/netconfig/ipam_offline_review.py)、[network_intelligence.py](opt/netconfig/netconfig/network_intelligence.py)、[web_cmdb_export.py](opt/netconfig/netconfig/web_cmdb_export.py)、[web_dhcp_leases.py](opt/netconfig/netconfig/web_dhcp_leases.py)、[web_dns_reconcile.py](opt/netconfig/netconfig/web_dns_reconcile.py)、[web_endpoint_moves.py](opt/netconfig/netconfig/web_endpoint_moves.py)、[web_evidence.py](opt/netconfig/netconfig/web_evidence.py)、[web_hardware_inventory.py](opt/netconfig/netconfig/web_hardware_inventory.py)、[web_ip_conflicts.py](opt/netconfig/netconfig/web_ip_conflicts.py)、[test_inv02_hardware_inventory.py](tests/test_inv02_hardware_inventory.py)、[test_inv0305_asset_review.py](tests/test_inv0305_asset_review.py)、[test_inv03_endpoint_history.py](tests/test_inv03_endpoint_history.py)、[test_inv04_local_ipam.py](tests/test_inv04_local_ipam.py)、[test_inv04_observed_use.py](tests/test_inv04_observed_use.py)、[test_inv05_ip_conflicts.py](tests/test_inv05_ip_conflicts.py)、[test_inv06_dhcp_leases.py](tests/test_inv06_dhcp_leases.py)、[test_inv06_dns_reconcile.py](tests/test_inv06_dns_reconcile.py)、[test_inv06_offline_review.py](tests/test_inv06_offline_review.py)、[test_inv07_cmdb_export.py](tests/test_inv07_cmdb_export.py)。
 
 ### OPS · 可靠性、安全、API 與操作完成度
 
@@ -347,7 +347,7 @@ SITE-03 已有來源功能；SITE-04 已有分站 SNMP、中央派工、分段�
 | OPS-09 | 升級、回復、備份與版本顯示 | 部分實作 | 核對完整性、保留既有資料與設定，不覆寫已交付 RPM。 |
 | OPS-10 | 真實環境及規模驗證 | 部分實作 | Linux、PostgreSQL、廠牌和規模證據分開，不用模擬冒充實機 PASS。 |
 
-已核對的來源入口：[history_maintenance.py](opt/netconfig/netconfig/history_maintenance.py)、[optional_features.py](opt/netconfig/netconfig/optional_features.py)、[supportability.py](opt/netconfig/netconfig/supportability.py)、[web_security_runtime.py](opt/netconfig/netconfig/web_security_runtime.py)、[workspaces.py](opt/netconfig/netconfig/workspaces.py)。
+已核對的來源入口：[history_maintenance.py](opt/netconfig/netconfig/history_maintenance.py)、[optional_features.py](opt/netconfig/netconfig/optional_features.py)、[siem_forward.py](opt/netconfig/netconfig/siem_forward.py)、[supportability.py](opt/netconfig/netconfig/supportability.py)、[web_security_runtime.py](opt/netconfig/netconfig/web_security_runtime.py)、[web_siem_forward.py](opt/netconfig/netconfig/web_siem_forward.py)、[workspaces.py](opt/netconfig/netconfig/workspaces.py)、[test_ops08_siem_forward.py](tests/test_ops08_siem_forward.py)。
 
 ## 官方對照來源
 

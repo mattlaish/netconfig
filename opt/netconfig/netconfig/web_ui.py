@@ -1441,6 +1441,8 @@ def _render_l3_topology_page(handler, q, sess, view):
     positions, canvas_width, canvas_height = _topology_layered_positions(
         nodes, canvas_edges, "id"
     )
+    from .topology_export import apply_saved as _apply_saved, toolbar as _diagram_toolbar
+    positions, canvas_width, canvas_height = _apply_saved(handler.manager, view, positions, canvas_width, canvas_height)
     layout_key = f"netconfig-topology-layout-{'v3' if combined else 'v2'}-{view}"
     svg = [
         f'<div class="topology-shell"><svg id="topology-canvas" '
@@ -1586,7 +1588,7 @@ def _render_l3_topology_page(handler, q, sess, view):
                 view, show_inferred=show_inferred,
                 show_unconnected=show_unconnected, include_stale=include_stale,
                 show_shared_nexthops=show_shared_nexthops)
-            + learning + f'<div class="panel topology-print-panel">{_topology_print_caption(view)}{toolbar}{note}{"".join(svg)}</div>{_TOPOLOGY_JS}'
+            + learning + f'<div class="panel topology-print-panel">{_topology_print_caption(view)}{toolbar}{_diagram_toolbar(handler, view, sess, q)}{note}{"".join(svg)}</div>{_TOPOLOGY_JS}'
             f'<div class="panel"><h3>L3 evidence</h3><table><tr><th>Kind</th><th>From</th><th>To</th><th>VRF</th><th>Next hop</th><th>Interface</th><th>Evidence</th><th>Freshness</th><th>Route source</th><th>Route proof</th><th>Resolution</th><th>Confidence</th><th>Resolution evidence</th><th>Routes</th></tr>'
             f'{edge_rows or "<tr><td colspan=14 class=muted>No visible L3 graph evidence yet. Run normal configuration collection on supported Layer-3 devices.</td></tr>"}</table></div>'
             f'<div class="panel"><h3>Unresolved / ambiguous next hops</h3><table><tr><th>State</th><th>Device</th><th>VRF</th><th>Destination</th><th>Next hop</th><th>Route source</th><th>Route proof</th><th>Evidence</th></tr>'
@@ -1783,6 +1785,8 @@ def render_topology_page(handler, q, sess):
     positions, canvas_width, canvas_height = _topology_layered_positions(
         graph_nodes, canvas_edges, "device"
     )
+    from .topology_export import apply_saved as _apply_saved, toolbar as _diagram_toolbar
+    positions, canvas_width, canvas_height = _apply_saved(handler.manager, "physical", positions, canvas_width, canvas_height)
     svg = [
         f'<div class="topology-shell"><svg id="topology-canvas" '
         f'data-layout-key="netconfig-topology-layout-v2-physical" '
@@ -1891,7 +1895,7 @@ def render_topology_page(handler, q, sess):
               + '<span><i class="topology-swatch unknown"></i>No adjacency evidence</span></div>'
               '<p class="topology-note">Physical defaults to confirmed LLDP/CDP adjacency. FDB/MAC learning paths and devices without evidence are hidden unless explicitly enabled. '
               'Drag nodes to arrange the canvas. Wheel to zoom; drag empty space to pan. Layout is stored only in this browser and never changes network truth.</p>')
-    inner = (f'<div class="panel topology-print-panel">{_topology_print_caption("physical")}{toolbar}{legend}{"".join(svg)}</div>{_TOPOLOGY_JS}'
+    inner = (f'<div class="panel topology-print-panel">{_topology_print_caption("physical")}{toolbar}{_diagram_toolbar(handler, "physical", sess, q)}{legend}{"".join(svg)}</div>{_TOPOLOGY_JS}'
              f'<div class="panel topology-evidence-table"><h3>Visible topology evidence</h3><table><tr><th>Evidence</th><th>From</th><th>Local port</th><th>To</th><th>Remote port</th><th>Protocol</th><th>Confidence</th><th>Evidence detail</th></tr>'
              f'{evidence_rows or "<tr><td colspan=8 class=muted>No confirmed managed adjacency yet. Use Discover now, or explicitly show inferred/unconnected evidence.</td></tr>"}</table>'
              f'<p class="muted">Only LLDP/CDP OBSERVED edges are physical adjacency and are traversed by downstream-impact analysis.</p></div>'

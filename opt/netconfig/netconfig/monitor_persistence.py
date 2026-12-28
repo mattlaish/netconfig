@@ -10,6 +10,7 @@ from . import monitor, service_channels
 from .history_policy import HISTORY_SECONDS, history_space_available as filesystem_history_available
 from .sensor_channels import numeric
 from .storage_transactions import projection_transaction, write_transaction, table_present
+from .adapter_kinds import ADAPTER_KINDS
 
 # Existing configured maxima: 64 ports + 32 HTTP targets with optional TLS.
 MAX_ROWS = 128
@@ -138,6 +139,24 @@ def _prepare(dev, results, source, now, *, local=True):
             validate(result,expected)
         if kind == "ntp":
             from .ntp_adapter import validate
+            validate(result,targets[(kind,target)])
+        if kind == "mail":
+            from .mail_adapter import validate
+            validate(result,targets[(kind,target)])
+        if kind == "ldap":
+            from .ldap_adapter import validate
+            validate(result,targets[(kind,target)])
+        if kind == "script":
+            from .script_adapter import validate
+            validate(result,targets[(kind,target)])
+        if kind == "k8s":
+            from .k8s_adapter import validate
+            validate(result,targets[(kind,target)])
+        if kind == "http_content":
+            from .http_content_adapter import validate
+            validate(result,targets[(kind,target)])
+        if kind == "radius":
+            from .radius_adapter import validate
             validate(result,targets[(kind,target)])
         if kind == "dns":
             if status not in {"match", "mismatch", "not_found", "unknown"}:
@@ -340,7 +359,7 @@ def _persist_storage(manager, dev, results):
         if any(row["kind"]=="cloud_read" or (row["kind"]=="azure_health" and azure_vault_profile(dev['host'],monitor.saved_check_targets(dev)[(row['kind'],row['target'])])) for _,_,row in prepared) and manager.vault.exists():
             stack.enter_context(manager.vault.guard())
         stack.enter_context(projection_transaction(conn))
-        advanced = any(row["kind"] in {"dns","ntp","sql_health","vcenter","hyperv","azure_health","cloud_read"}
+        advanced = any(row["kind"] in ADAPTER_KINDS
                        for _,_,row in prepared)
         if advanced and getattr(conn,"dialect","sqlite")=="postgres":
             # Serialize with inventory updates that may not take the shared
@@ -351,7 +370,7 @@ def _persist_storage(manager, dev, results):
         if (not current or not current["enabled"] or current["host"] != dev["host"]
                 or monitor.saved_check_targets(current) != monitor.saved_check_targets(dev)
                 or current.get("created") != dev.get("created")
-                or (any(row["sample_token"].startswith(BOUND_PREFIX) or row["kind"] in {"dns","ntp","sql_health","vcenter","hyperv","azure_health","cloud_read"}
+                or (any(row["sample_token"].startswith(BOUND_PREFIX) or row["kind"] in ADAPTER_KINDS
                         for _,_,row in prepared) and current.get("updated")!=dev.get("updated"))
                 or dev["name"] in assigned_devices(manager)):
             raise ValueError("Central monitor configuration or ownership changed; check again.")
@@ -441,7 +460,7 @@ def _persist_storage(manager, dev, results):
         try:
             rows = [row for _, _, row in prepared]
             if getattr(conn, "dialect", "sqlite") == "postgres" and any(
-                    row["kind"] in {"dns","ntp","sql_health","vcenter","hyperv","azure_health","cloud_read"} for row in rows):
+                    row["kind"] in ADAPTER_KINDS for row in rows):
                 # Complete storage path inside this strict transaction. Public
                 # persist() and normalize_results() refuse adapters not yet
                 # verified on PostgreSQL (service_channels.POSTGRES_ADAPTER_KINDS).
@@ -655,7 +674,8 @@ def _prepare_snmp_raw(manager, dev, category, payload, *, observed_at, sample_to
                 or (payload["interfaces"] is not None and (not isinstance(payload["interfaces"],list) or len(payload["interfaces"])>4096))):
             raise ValueError("Invalid central SNMP topology sample.")
     if category=="network_tables":
-        if set(payload)!={"ip_neighbors","vlan_fdb"} or any(
+        # NET-10 routing neighbours are optional, so older staged payloads still validate.
+        if set(payload)-{"routing_neighbors"}!={"ip_neighbors","vlan_fdb"} or any(
                 not isinstance(rows,list) or len(rows)>8192 or not all(isinstance(row,dict) for row in rows)
                 for rows in payload.values()):
             raise ValueError("Invalid central network-table sample.")
@@ -706,6 +726,7 @@ def _raw_system_detail(payload):
 _SNMP_EXTRA_RAW = {
     "mib_values": ("oid", 8192),
     "ip_neighbors": ("ip,ifindex,mac", 8192),
+    "routing_neighbors": ("protocol,neighbor", 1024),
     "vlan_fdb": ("fdb_id,mac,ifindex,bridge_port", 8192),
     "arp_entries": ("ip", 8192),
     "mac_table": ("mac", 8192),
@@ -782,6 +803,8 @@ def _bundle_changed_scopes(category, payload):
         "network_tables": ("ip_neighbors", "arp_entries", "vlan_fdb", "mac_table"),
         "lldp": (), "cdp": (),
     }[category]
+    if category == "network_tables" and "routing_neighbors" in payload:
+        tables = (*tables, "routing_neighbors")
     scopes = {(name, None) for name in tables} | {("current", category)}
     if category == "topology" and payload["interfaces"] is not None:
         scopes.add(("topology_interface_identity", None))
@@ -826,7 +849,7 @@ def persist_snmp_raw(manager, dev, category, payload, *, observed_at, sample_tok
                                    (dev["name"],category)).fetchone()
             times=[watermark["ts"]] if watermark else []
             if category=="network_tables":
-                for table in ("ip_neighbors","vlan_fdb","arp_entries","mac_table"):
+                for table in ("ip_neighbors","vlan_fdb","arp_entries","mac_table","routing_neighbors"):
                     # Fixed internal table names, never supplied by the caller.
                     times.append(conn.execute(f"SELECT MAX(ts) AS ts FROM {table} WHERE device=?",(dev["name"],)).fetchone()["ts"])
             else:
@@ -886,6 +909,7 @@ def persist_snmp_raw(manager, dev, category, payload, *, observed_at, sample_tok
         if category in {"network_tables","lldp","cdp"}:
             device=dev["name"]
             expected={}
+            pending_routing=None
             if category=="network_tables":
                 ips, fdb=payload["ip_neighbors"],payload["vlan_fdb"]
                 for table in ("ip_neighbors","arp_entries","vlan_fdb","mac_table"):
@@ -897,6 +921,15 @@ def persist_snmp_raw(manager, dev, category, payload, *, observed_at, sample_tok
                     expected["arp_entries"]=_expected_raw_rows(device,stamp,arp,"ip mac ifindex","ip")
                     manager.db.set_ip_neighbors(device,ips,observed_at=stamp)
                     manager.db.set_arp(device,arp,observed_at=stamp)
+                if "routing_neighbors" in payload:
+                    # A complete walk: an empty list means the device has no
+                    # BGP/OSPF neighbours (or these MIBs), so it replaces.
+                    routing=payload["routing_neighbors"]
+                    expected["routing_neighbors"]=_expected_raw_rows(device,stamp,routing,
+                        "protocol neighbor remote_as router_id state admin_state established_seconds transitions","protocol neighbor")
+                    before=manager.db.get_routing_neighbors(device)
+                    manager.db.set_routing_neighbors(device,routing,observed_at=stamp)
+                    pending_routing=(before,routing)
                 if fdb:
                     mac=[{"mac":r.get("mac",""),"port":r.get("bridge_port",""),
                           "ifindex":r.get("ifindex",""),"ifdescr":r.get("ifdescr","")} for r in fdb]
@@ -925,6 +958,14 @@ def persist_snmp_raw(manager, dev, category, payload, *, observed_at, sample_tok
                         else _extra_raw_rows(conn,device,name))
                 if actual!=rows:
                     raise ValueError("Central SNMP raw evidence changed.")
+            if pending_routing is not None:
+                # NET-10: session alerts in the same transaction as the verified rows.
+                from .routing_neighbors import record_transitions
+                record_transitions(manager,device,pending_routing[0],manager.db.get_routing_neighbors(device))
+            if category=="network_tables" and payload["ip_neighbors"]:
+                # INV-05: conflict alerts from the ARP history just recorded.
+                from .ip_conflicts import record_alerts
+                record_alerts(manager,device,now=stamp)
             return checked(True,"collected" if conclusive else "unknown","" if conclusive else "RESPONSE_INVALID")
         history={}
         samples=manager.inv.set_interfaces(dev["name"],payload,history_seconds=HISTORY_SECONDS,

@@ -101,11 +101,30 @@ class WebAlertsMixin:
                                f'<input type=hidden name=id value="{item["id"]}"><input type=hidden name=action value=run><button class=ghost>Run now</button></form> '
                                f'<form method=post action="/report-schedule-action" class="inline-form">{self._csrf_field()}'
                                f'<input type=hidden name=id value="{item["id"]}"><input type=hidden name=action value="{next_action}"><button class=ghost>{"Disable" if item["enabled"] else "Enable"}</button></form>')
-                rows.append(f'<tr><td>#{item["id"]}</td><td>{html.escape(item["name"])}</td><td>{"on" if item["enabled"] else "off"}</td><td>{item["interval_seconds"]}s</td><td>{item["lookback_hours"]}h</td><td>{_fmt_ts(item["next_run_ts"])}</td><td>{actions}</td></tr>')
-            body += f'<div class="panel"><h2>Operational report schedules</h2><p class=muted>Create and manage scheduled monitoring summary reports here.</p><div class="table-wrap"><table><tr><th>ID</th><th>Name</th><th>State</th><th>Interval</th><th>Lookback</th><th>Next run</th><th>Actions</th></tr>{"".join(rows) or "<tr><td colspan=7 class=muted>No schedules.</td></tr>"}</table></div></div>'
+                avail = (f'{html.escape(item.get("availability_group") or "")}, {item.get("availability_days")} days'
+                         if item.get("availability_group") else "—")
+                rows.append(f'<tr><td>#{item["id"]}</td><td>{html.escape(item["name"])}</td><td>{"on" if item["enabled"] else "off"}</td><td>{item["interval_seconds"]}s</td><td>{item["lookback_hours"]}h</td><td>{avail}</td><td>{_fmt_ts(item["next_run_ts"])}</td><td>{actions}</td></tr>')
+            body += f'<div class="panel"><h2>Operational report schedules</h2><p class=muted>Create and manage scheduled monitoring summary reports here. A schedule can also include one group\'s availability (CSV and printable report on each run).</p><div class="table-wrap"><table><tr><th>ID</th><th>Name</th><th>State</th><th>Interval</th><th>Lookback</th><th>Availability</th><th>Next run</th><th>Actions</th></tr>{"".join(rows) or "<tr><td colspan=8 class=muted>No schedules.</td></tr>"}</table></div></div>'
+            runs = life.report_runs(20)
+            run_rows = "".join(
+                f'<tr><td>#{r["id"]}</td><td>{_fmt_ts(r["finished_ts"])}</td><td>{html.escape(r["status"])}</td>'
+                + (f'<td>{html.escape(str((r["summary"].get("availability") or {}).get("group", "")))}: '
+                   + (html.escape(r["summary"]["availability"]["error"]) if r["summary"]["availability"].get("error") else
+                      ("Unknown" if r["summary"]["availability"].get("availability") is None else
+                       f'{r["summary"]["availability"]["availability"]:.3f}%')
+                      + (' (incomplete)' if r["summary"]["availability"].get("incomplete") else ''))
+                   + f' <a href="/report-run?id={r["id"]}&amp;format=csv">CSV</a> '
+                     f'<a href="/report-run?id={r["id"]}&amp;format=html">Printable</a></td>'
+                   if r["summary"].get("availability") else '<td class=muted>—</td>')
+                + '</tr>' for r in runs)
+            body += ('<div class="panel"><h2>Recent report runs</h2><table><tr><th>Run</th><th>Finished</th><th>Status</th>'
+                     f'<th>Availability</th></tr>{run_rows or "<tr><td colspan=4 class=muted>No runs yet.</td></tr>"}</table></div>')
             if can_write:
                 body += (f'<div class="panel"><h3>Add report schedule</h3><form method=post action="/report-schedule-add">{self._csrf_field()}'
-                         f'<div class=row><div><label>Name</label><input name=name required></div><div><label>Interval seconds</label><input name=interval_seconds value=86400></div><div><label>Lookback hours</label><input name=lookback_hours value=24></div></div><button>Add schedule</button></form></div>')
+                         f'<div class=row><div><label>Name</label><input name=name required></div><div><label>Interval seconds</label><input name=interval_seconds value=86400></div><div><label>Lookback hours</label><input name=lookback_hours value=24></div></div>'
+                         '<div class=row><div><label>Availability group (optional)</label><select name=availability_group><option value="">None</option>'
+                         + "".join(f'<option value="{html.escape(g["name"])}">{html.escape(g["name"])}</option>' for g in m.inv.groups())
+                         + '</select></div><div><label>Availability days (1–30)</label><input name=availability_days value=7></div></div><button>Add schedule</button></form></div>')
         elif view == "legacy":
             legacy = m.db.alerts(limit=200)
             rows = ''.join(f'<tr><td>#{a["id"]}</td><td>{html.escape(a["state"])}</td><td>{html.escape(a["severity"])}</td><td>{html.escape(a["device"])}</td><td>{html.escape(a["message"])}</td><td>{_fmt_ts(a["last_ts"])}</td></tr>' for a in legacy)

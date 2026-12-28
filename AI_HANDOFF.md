@@ -38,7 +38,46 @@ PATCH-20261223-05: CFG-02 config archive full-text search (`/config-search`,
 redaction-aware). PATCH-20261223-06: `/raw`, `/diff` and device-page config
 views are masked for non-admins; `username … secret N` now scrubbed.
 PATCH-20261224-01: FLW-06 NetFlow sampling scale-up and exporter-time placement
-(live and PG history). HA failover between real machines, devices, AlmaLinux and RPM not
+(live and PG history); PATCH-20261225-01 adds an admin-entered per-exporter
+rate for exporters that sample without reporting it. PATCH-20261225-02: NET-10
+BGP/OSPF neighbour sessions polled, saved (SQLite/PG) and alerted.
+PATCH-20261225-03: NOC-08 Compare page (interface traffic across devices).
+PATCH-20261225-04: ADP-18 mail service checks (no login, no mail sent); adapter
+kinds now listed once in `adapter_kinds.py`. PATCH-20261225-05: NET-07 measured
+path (tracepath) with history on the device page. PATCH-20261225-06: ADP-17 LDAP/LDAPS
+root DSE checks (RADIUS and DHCP still open). PATCH-20261225-07: ADP-24 custom
+program sensors (root-owned /etc/netconfig/sensors.d, hard limits). PATCH-20261225-08:
+ADP-22 read-only Kubernetes cluster health (/etc/netconfig/kubernetes.d profiles).
+PATCH-20261225-09: ADP-17 RADIUS Status-Server (DHCP still open). PATCH-20261225-10:
+ADP-09 HTTPS chain diagnosis (missing intermediate / untrusted root / self-signed) and
+verified OCSP/CRL revocation (central checks only; mail/LDAPS TLS not yet). PATCH-20261225-11:
+FLW-07 NetFlow v5/v9 receiver health (sequence gaps, OS socket drops, no-template/malformed,
+restart/template expiry, history invalid vs queue-full). PATCH-20261225-12: INV-05 IP
+conflicts from ARP history (MAC alternation on one interface; alerts; /ip-conflicts; IPAM review).
+PATCH-20261225-13: ADP-08 HTTP content/JSON checks (http-check=NAME, /etc/netconfig/http.d; form login not yet).
+PATCH-20261226-01: ADP-06 protocol-level UDP probes (DNS/NTP/SNMPv3/TFTP/NetBIOS/SSDP/SIP; ICMP closed).
+PATCH-20261226-02: ADP-19 standard hardware MIBs for any vendor (ENTITY-SENSOR, ENTITY-STATE PSU/fan, UPS-MIB).
+PATCH-20261226-03: FLW-09 NetFlow DSCP/AS/interfaces/direction and exporter (NBAR) applications; Traffic "QoS / AS / Apps".
+PATCH-20261226-04: INV-02 ENTITY-MIB hardware inventory (model/serial/revisions/modules; device panel, /hardware-inventory, CSV).
+PATCH-20261226-05: INV-03 endpoint first/last seen and direct-port moves (learned path excluded; /endpoint-moves).
+PATCH-20261226-06: FLW-03 exporter aliases, interface-address matching and observation domains.
+PATCH-20261226-07: ADP-13 process sensors (process=NAME[:MIN], HOST-RESOURCES hrSWRunTable).
+PATCH-20261226-08: IPFIX accepts and maps ToS/DSCP, AS, interfaces, direction (FLW-09/FLW-02).
+PATCH-20261226-09: ADP-09 OCSP/CRL revocation for implicit-TLS mail and LDAPS checks.
+PATCH-20261226-10: CFG-08 part 1 firmware catalog (vendor checksum) and upgrade readiness; no device changes.
+PATCH-20261226-11: SLA-09 scheduled group availability in report runs (CSV, printable HTML, email summary).
+PATCH-20261226-12: INV-04 observed IP use in local IPAM from ARP history (utilization, last seen, free candidates).
+PATCH-20261226-13: NTF-10 compact alert emails (reason, value, times, links via web_public_url).
+PATCH-20261226-14: INV-07 CMDB export (chosen fields/scope, CSV/JSON, /api/v1/inventory-export; no credentials).
+PATCH-20261226-15: ADP-14 Windows service sensors (winservice=NAME, LanManager svSvcTable).
+PATCH-20261226-16: CFG-07 advisory and end-of-support matching (imported netconfig-advisories-1 JSON, ENTITY-MIB model/version, stale sources, firmware fixes).
+PATCH-20261226-17: DSC-01 approved discovery ranges (per-range host/rate/parallelism limits, never-probe exclusions, background scans, revocation).
+PATCH-20261226-18: INV-06 read-only DNS check (PTR, forward confirmation, device names, run history and changes).
+PATCH-20261227-01: INV-06 DHCP lease import and comparison (ISC/Kea/dnsmasq/Windows; ARP, devices, DNS; read-only).
+PATCH-20261227-02: NET-11 shared topology layouts and draw.io/GraphML diagram export.
+PATCH-20261227-03: CFG-04 compliance exceptions (accepted risk, expiry, report snapshot, coverage).
+PATCH-20261227-04: OPS-08 SIEM forwarding of audit and alerts (RFC 5424/CEF over UDP/TCP/TLS, resumable).
+PATCH-20261227-05: DSC-04 duplicate device candidates and manual merge/undo; SNMP poller skips disabled devices. HA failover between real machines, devices, AlmaLinux and RPM not
 run.
 
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)

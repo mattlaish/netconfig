@@ -16,6 +16,19 @@ import threading
 import time
 from collections import deque, defaultdict
 
+# Receiver accounting (FLW-07). Separates traffic that never arrived
+# (sequence gaps), arrived but was discarded by the OS socket buffer, and
+# arrived but could not be decoded (no current template, malformed).
+SEQ_MAX_GAP = 1 << 20          # larger jumps are a counter reset, not loss
+SEQ_REORDER_WINDOW = 1000      # this far behind = a late packet, not a reset
+TEMPLATE_MAX_AGE = 2 * 3600    # v9 templates not refreshed for 2 h are dropped
+MAX_TRACKED_EXPORTERS = 4096
+_UPTIME_WRAP = 1 << 32         # sysUpTime is milliseconds modulo 2^32
+HEALTH_KEYS = ("packets", "flows", "missing_flows", "missing_packets", "late_packets",
+               "sequence_resets", "exporter_restarts", "no_template_flowsets",
+               "no_template_bytes", "templates_expired", "malformed", "unsupported_version")
+SO_RXQ_OVFL = getattr(socket, "SO_RXQ_OVFL", 40)
+
 _PROTO = {1: "ICMP", 2: "IGMP", 6: "TCP", 17: "UDP", 47: "GRE", 50: "ESP",
           51: "AH", 58: "ICMPv6", 89: "OSPF", 132: "SCTP"}
 
@@ -45,7 +58,40 @@ _V9_FIELDS = {
     48: "sampler",    # FLOW_SAMPLER_ID (per record)
     152: "start_ms",  # flowStartMilliseconds (absolute)
     153: "end_ms",    # flowEndMilliseconds (absolute)
+    # FLW-09 classification, all as reported by the exporter.
+    5: "tos",         # SRC_TOS (DSCP is the top six bits)
+    10: "in_if",      # INPUT_SNMP
+    14: "out_if",     # OUTPUT_SNMP
+    16: "src_as",     # SRC_AS
+    17: "dst_as",     # DST_AS
+    61: "direction",  # DIRECTION: 0 ingress, 1 egress
+    95: "app_id",     # APPLICATION_ID (classification engine + selector, e.g. NBAR)
 }
+MAX_APP_NAMES = 4096   # per exporter
+# Common DSCP names (RFC 2474/2597/3246/5865); others are shown as numbers.
+DSCP_NAMES = {0: "BE (CS0)", 8: "CS1", 10: "AF11", 12: "AF12", 14: "AF13", 16: "CS2", 18: "AF21",
+              20: "AF22", 22: "AF23", 24: "CS3", 26: "AF31", 28: "AF32", 30: "AF33", 32: "CS4",
+              34: "AF41", 36: "AF42", 38: "AF43", 40: "CS5", 44: "VOICE-ADMIT", 46: "EF",
+              48: "CS6", 56: "CS7"}
+
+
+def dscp_name(value):
+    return DSCP_NAMES.get(value, f"DSCP {value}")
+
+
+def _classify(rec):
+    """Derived classification fields; absent when the exporter did not send them."""
+    tos = rec.pop("tos", None)
+    if tos is not None:
+        rec["dscp"] = (int(tos) >> 2) & 0x3F
+    for key in ("src_as", "dst_as", "in_if", "out_if"):
+        if key in rec and not rec[key]:
+            del rec[key]            # 0 = not known to the exporter
+    if "direction" in rec:
+        rec["direction"] = {0: "ingress", 1: "egress"}.get(rec["direction"])
+        if rec["direction"] is None:
+            del rec["direction"]
+    return rec
 
 # Exporter flow times are trusted only inside this window around receipt:
 # no more than an hour old (active timeouts are shorter) or 5 minutes ahead.
@@ -57,6 +103,91 @@ MAX_SAMPLING = 1 << 24
 
 def _sampling(value):
     return value if type(value) is int and 1 <= value <= MAX_SAMPLING else None
+
+
+MAX_OVERRIDES = 256
+
+
+def parse_sampling_overrides(text):
+    """Administrator-entered rates for exporters that sample without reporting it.
+
+    One ``ADDRESS N`` per line (``ADDRESS = N`` and ``ADDRESS 1:N`` also accepted,
+    ``#`` starts a comment). Returns {canonical address: N}.
+    """
+    import re
+    result = {}
+    for number, line in enumerate(str(text or "").splitlines(), 1):
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        m = re.fullmatch(r"(\S+?)\s*(?:=|\s)\s*(?:1:)?(\d{1,9})", line)
+        if not m:
+            raise ValueError(f"Sampling line {number}: use “ADDRESS N”, for example 192.0.2.1 100.")
+        try:
+            address = str(ipaddress.ip_address(m.group(1)))
+        except ValueError:
+            raise ValueError(f"Sampling line {number}: {m.group(1)!r} is not an IP address.") from None
+        rate = int(m.group(2))
+        if not 2 <= rate <= MAX_SAMPLING:
+            raise ValueError(f"Sampling line {number}: the rate must be 2 to {MAX_SAMPLING:,} (1 in N packets).")
+        if address in result:
+            raise ValueError(f"Sampling line {number}: {address} is listed twice.")
+        result[address] = rate
+        if len(result) > MAX_OVERRIDES:
+            raise ValueError(f"At most {MAX_OVERRIDES} exporters can have a sampling rate.")
+    return result
+
+
+def format_sampling_overrides(table):
+    return "\n".join(f"{address} {rate}" for address, rate in sorted((table or {}).items()))
+
+
+MAX_ALIASES = 512
+
+
+def parse_exporter_aliases(text):
+    """FLW-03: exporters that send from an address other than the device's
+    configured host (a loopback, a management VRF). One ``ADDRESS DEVICE`` per
+    line (``ADDRESS = DEVICE`` also accepted, ``#`` starts a comment).
+    Returns {canonical address: device name}."""
+    import re
+    result = {}
+    for number, line in enumerate(str(text or "").splitlines(), 1):
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        m = re.fullmatch(r"(\S+?)\s*(?:=|\s)\s*(\S.{0,127})", line)
+        if not m:
+            raise ValueError(f"Exporter alias line {number}: use “ADDRESS DEVICE”, for example 10.255.0.1 core-rtr1.")
+        try:
+            address = str(ipaddress.ip_address(m.group(1)))
+        except ValueError:
+            raise ValueError(f"Exporter alias line {number}: {m.group(1)!r} is not an IP address.") from None
+        name = m.group(2).strip()
+        if not name.isprintable():
+            raise ValueError(f"Exporter alias line {number}: the device name has control characters.")
+        if address in result:
+            raise ValueError(f"Exporter alias line {number}: {address} is listed twice.")
+        result[address] = name
+        if len(result) > MAX_ALIASES:
+            raise ValueError(f"At most {MAX_ALIASES} exporter aliases.")
+    return result
+
+
+def format_exporter_aliases(table):
+    return "\n".join(f"{address} {name}" for address, name in sorted((table or {}).items()))
+
+
+def override_for(table, exporter):
+    """The saved rate for one exporter; anything malformed is ignored."""
+    if not isinstance(table, dict) or not table:
+        return None
+    try:
+        key = str(ipaddress.ip_address(exporter))
+    except ValueError:
+        return None
+    rate = table.get(key)
+    return rate if _sampling(rate) and rate >= 2 else None
 
 
 def _finish(rec, now, *, sampling, source, start=None, end=None):
@@ -105,29 +236,131 @@ def _addr(raw):
 class NetflowParser:
     """Parses packets. Holds v9 templates per (exporter, source_id, template_id)."""
 
-    def __init__(self):
+    def __init__(self, overrides=None):
+        # overrides: callable returning {exporter address: N}, read on every packet
+        self.overrides = overrides
         self.templates = {}
         self.option_templates = {}
         # (exporter, source_id) -> interval; (exporter, source_id, sampler) -> interval
         self.sampling = {}
+        self.template_seen = {}
+        self.app_names = {}      # exporter -> {(source_id, app_id hex): name}
+        self.domains = {}        # exporter -> observation domains seen (v9 source ID, v5 engine)
+        self._seq = {}
+        self.health = {}
+        self._health_lock = threading.Lock()
+        self._now = None
+
+    # ---- receiver accounting -------------------------------------------
+    def count(self, exporter, key, n=1):
+        with self._health_lock:
+            h = self.health.get(exporter)
+            if h is None:
+                if len(self.health) >= MAX_TRACKED_EXPORTERS:
+                    return
+                h = self.health[exporter] = dict.fromkeys(HEALTH_KEYS, 0)
+            h[key] = max(0, h[key] + n)
+
+    def health_snapshot(self):
+        with self._health_lock:
+            out = {e: dict(h) for e, h in self.health.items()}
+        for exporter, seen in list(self.domains.items()):
+            if exporter in out:
+                out[exporter]["domains"] = sorted(seen)
+        for (exporter, _source, _tid) in list(self.templates):
+            if exporter in out:
+                out[exporter]["templates"] = out[exporter].get("templates", 0) + 1
+        return out
+
+    def _sequence(self, exporter, key, seq, uptime, advance, unit):
+        """Track one export sequence. Returns True when the exporter restarted.
+
+        v5 counts flows (``advance`` = records in the packet); v9 counts export
+        packets (``advance`` = 1, RFC 3954). A backwards sysUpTime that is not
+        the 49.7-day wrap is a restart: no loss is claimed across it.
+        """
+        prev = self._seq.get(key)
+        nxt = (seq + advance) % (1 << 32)
+        if prev is None:
+            if len(self._seq) < MAX_TRACKED_EXPORTERS * 4:
+                self._seq[key] = (nxt, uptime)
+            return False
+        expected, last_uptime = prev
+        wrapped = last_uptime > _UPTIME_WRAP - 3600_000 and uptime < 3600_000
+        if uptime + 1000 < last_uptime and not wrapped:
+            self.count(exporter, "exporter_restarts")
+            self._seq[key] = (nxt, uptime)
+            return True
+        diff = (seq - expected) % (1 << 32)
+        if diff == 0:
+            self._seq[key] = (nxt, uptime)
+        elif diff <= SEQ_MAX_GAP:
+            self.count(exporter, unit, diff)
+            self._seq[key] = (nxt, uptime)
+        elif diff >= (1 << 32) - SEQ_REORDER_WINDOW * max(1, advance):
+            # Arrived after a later packet; it was counted missing then.
+            self.count(exporter, "late_packets")
+            self.count(exporter, unit, -advance)
+        else:
+            self.count(exporter, "sequence_resets")
+            self._seq[key] = (nxt, uptime)
+        return False
+
+    def _domain(self, exporter, label):
+        with self._health_lock:
+            seen = self.domains.get(exporter)
+            if seen is None:
+                if len(self.domains) >= MAX_TRACKED_EXPORTERS:
+                    return
+                seen = self.domains[exporter] = set()
+            if len(seen) < 32:
+                seen.add(label)
+
+    def _forget_source(self, exporter, source_id):
+        for table in (self.templates, self.option_templates, self.template_seen):
+            for key in [k for k in table if k[0] == exporter and k[1] == source_id]:
+                del table[key]
+        for key in [k for k in self.sampling if k[0] == exporter and k[1] == source_id]:
+            del self.sampling[key]
+
+    def _reported_or_override(self, exporter, sampling, source):
+        """Exporter-reported sampling wins; else the administrator's rate."""
+        if _sampling(sampling) and sampling > 1:
+            return sampling, source
+        rate = override_for(self.overrides() if self.overrides else None, exporter)
+        return (rate, "operator") if rate else (None, "none")
 
     def parse(self, data, exporter, now=None):
         now = now or time.time()
+        self.count(exporter, "packets")
         if len(data) < 2:
+            self.count(exporter, "malformed")
             return []
         version = struct.unpack(">H", data[:2])[0]
         if version == 5:
-            return self._v5(data, exporter, now)
-        if version == 9:
-            return self._v9(data, exporter, now)
-        return []  # IPFIX/other: ignored for now
+            out = self._v5(data, exporter, now)
+        elif version == 9:
+            out = self._v9(data, exporter, now)
+        else:
+            self.count(exporter, "unsupported_version")
+            return []
+        if out:
+            self.count(exporter, "flows", len(out))
+        return out
 
     # ---- NetFlow v5: fixed 24-byte header + 48-byte records ----
     def _v5(self, data, exporter, now):
         if len(data) < 24:
+            self.count(exporter, "malformed")
             return []
         count = struct.unpack(">H", data[2:4])[0]
         sys_uptime, unix_secs, unix_nsecs = struct.unpack(">III", data[4:16])
+        flow_sequence = struct.unpack(">I", data[16:20])[0]
+        if 24 + 48 * count > len(data):
+            self.count(exporter, "malformed")
+        self._sequence(exporter, (exporter, 5, data[20:22]), flow_sequence, sys_uptime,
+                       count, "missing_flows")
+        self._domain(exporter, f"v5 engine {data[20]}/{data[21]}")
         clock = unix_secs + unix_nsecs / 1e9
         # Header sampling: top 2 bits mode, low 14 bits interval (0 = none).
         interval = struct.unpack(">H", data[22:24])[0] & 0x3FFF
@@ -141,10 +374,14 @@ class NetflowParser:
             d_pkts, d_oct, first, last = struct.unpack(">IIII", r[16:32])
             sport, dport = struct.unpack(">HH", r[32:36])
             prot = r[38]
-            rec = {"ts": now, "exporter": exporter, "src": _ip(src), "dst": _ip(dst),
-                   "sport": sport, "dport": dport, "proto": proto_name(prot),
-                   "packets": d_pkts, "bytes": d_oct}
-            out.append(_finish(rec, now, sampling=interval if interval > 1 else None, source="header",
+            in_if, out_if = struct.unpack(">HH", r[12:16])
+            src_as, dst_as = struct.unpack(">HH", r[40:44])
+            rec = _classify({"ts": now, "exporter": exporter, "src": _ip(src), "dst": _ip(dst),
+                             "sport": sport, "dport": dport, "proto": proto_name(prot),
+                             "packets": d_pkts, "bytes": d_oct, "tos": r[39], "in_if": in_if,
+                             "out_if": out_if, "src_as": src_as, "dst_as": dst_as})
+            sampling, source = self._reported_or_override(exporter, interval, "header")
+            out.append(_finish(rec, now, sampling=sampling, source=source,
                                start=_uptime_time(clock, sys_uptime, first),
                                end=_uptime_time(clock, sys_uptime, last)))
             off += 48
@@ -153,17 +390,24 @@ class NetflowParser:
     # ---- NetFlow v9: template-based ----
     def _v9(self, data, exporter, now):
         if len(data) < 20:
+            self.count(exporter, "malformed")
             return []
         count = struct.unpack(">H", data[2:4])[0]
-        sys_uptime, unix_secs = struct.unpack(">II", data[4:12])
+        sys_uptime, unix_secs, sequence = struct.unpack(">III", data[4:16])
         source_id = struct.unpack(">I", data[16:20])[0]
         header = (sys_uptime, unix_secs, source_id)
+        self._now = now
+        self._domain(exporter, f"v9 source ID {source_id}")
+        if self._sequence(exporter, (exporter, 9, source_id), sequence, sys_uptime, 1, "missing_packets"):
+            # Template IDs are not stable across an exporter restart.
+            self._forget_source(exporter, source_id)
         out = []
         off = 20
         seen = 0
         while off + 4 <= len(data) and seen < count:
             fsid, length = struct.unpack(">HH", data[off:off + 4])
             if length < 4 or off + length > len(data):
+                self.count(exporter, "malformed")
                 break
             body = data[off + 4:off + length]
             if fsid == 0:               # template flowset
@@ -172,12 +416,21 @@ class NetflowParser:
                 self._v9_option_templates(body, exporter, source_id)
             elif fsid >= 256:           # data flowset
                 key = (exporter, source_id, fsid)
+                if (key in self.template_seen and now - self.template_seen[key] > TEMPLATE_MAX_AGE):
+                    self.templates.pop(key, None)
+                    self.option_templates.pop(key, None)
+                    del self.template_seen[key]
+                    self.count(exporter, "templates_expired")
                 tmpl = self.templates.get(key)
                 if tmpl:
-                    out.extend(self._v9_records(body, tmpl, exporter, now, header))
-                    seen += len(out)
+                    records = self._v9_records(body, tmpl, exporter, now, header)
+                    out.extend(records)
+                    seen += len(records)
                 elif key in self.option_templates:
                     self._v9_options(body, self.option_templates[key], exporter, source_id)
+                else:
+                    self.count(exporter, "no_template_flowsets")
+                    self.count(exporter, "no_template_bytes", len(body))
             off += length
         return out
 
@@ -195,6 +448,7 @@ class NetflowParser:
                 o += 4
             if fields:
                 self.templates[(exporter, source_id, tid)] = fields
+                self.template_seen[(exporter, source_id, tid)] = self._now or time.time()
 
     def _v9_option_templates(self, body, exporter, source_id):
         o = 0
@@ -208,6 +462,7 @@ class NetflowParser:
             scopes = scope_len // 4
             self.option_templates[(exporter, source_id, tid)] = [
                 (None if i < scopes else ftype, flen) for i, (ftype, flen) in enumerate(fields)]
+            self.template_seen[(exporter, source_id, tid)] = self._now or time.time()
             o += scope_len + option_len
             if len(body) - o < 6:        # padding
                 return
@@ -223,7 +478,17 @@ class NetflowParser:
             for ftype, flen in tmpl:
                 if ftype in (34, 48, 50) and 1 <= flen <= 8:
                     values[ftype] = _int(body[p:p + flen])
+                elif ftype == 95 and 1 <= flen <= 16:
+                    values[95] = body[p:p + flen].hex()
+                elif ftype == 96 and 1 <= flen <= 256:
+                    values[96] = body[p:p + flen].split(b"\0", 1)[0].decode("utf-8", "replace").strip()
                 p += flen
+            if values.get(95) and values.get(96):
+                # NBAR/AVC application table: application ID -> name.
+                names = self.app_names.setdefault(exporter, {})
+                if (source_id, values[95]) in names or len(names) < MAX_APP_NAMES:
+                    names[(source_id, values[95])] = "".join(
+                        c for c in values[96][:64] if c.isprintable())
             if 48 in values and _sampling(values.get(50)):
                 self.sampling[(exporter, source_id, values[48])] = values[50]
             elif _sampling(values.get(34)):
@@ -254,6 +519,9 @@ class NetflowParser:
                         rec[key] = addr
                 elif key == "proto":
                     rec[key] = proto_name(_int(raw))
+                elif key == "app_id":
+                    if 1 <= len(raw) <= 16 and any(raw):
+                        rec[key] = raw.hex()
                 else:
                     rec[key] = _int(raw)
             out.append(self._v9_finish(rec, exporter, now, header))
@@ -277,7 +545,15 @@ class NetflowParser:
             sampling, source = self.sampling.get((exporter, source_id)), "options"
         for key in ("first", "last", "sampler", "start_ms", "end_ms"):
             rec.pop(key, None)
+        app_id = rec.pop("app_id", None)
+        if app_id:
+            name = self.app_names.get(exporter, {}).get((source_id, app_id))
+            engine, selector = int(app_id[:2], 16), app_id[2:]
+            rec["app"] = name or f"app {engine}:{int(selector, 16) if selector else 0}"
+            rec["app_source"] = "exporter"
+        _classify(rec)
         rec.pop("sampling", None)
+        sampling, source = self._reported_or_override(exporter, sampling, source)
         return _finish(rec, now, sampling=sampling, source=source, start=start, end=end)
 
 
@@ -344,13 +620,14 @@ def summarize_flows(flows, limit=8):
 class Collector:
     """UDP NetFlow collector. Keeps a bounded ring of recent flows per exporter."""
 
-    def __init__(self, bind="0.0.0.0", port=2055, max_flows=500, history=None, ipfix=None):
+    def __init__(self, bind="0.0.0.0", port=2055, max_flows=500, history=None, ipfix=None,
+                 sampling_overrides=None):
         self.history = history
         self.ipfix = ipfix
         self.bind = bind
         self.port = int(port)
         self.max_flows = int(max_flows)
-        self._parser = NetflowParser()
+        self._parser = NetflowParser(overrides=sampling_overrides)
         self._flows = defaultdict(lambda: deque(maxlen=self.max_flows))
         self._counts = defaultdict(int)
         self._sock = None
@@ -361,6 +638,9 @@ class Collector:
         self.last_error = None
         self.total_packets = 0
         self.total_flows = 0
+        # Cumulative datagrams the kernel discarded because the socket buffer
+        # was full (Linux SO_RXQ_OVFL); None where the OS cannot report it.
+        self.socket_drops = None
 
     def start(self):
         if self._running:
@@ -374,6 +654,11 @@ class Collector:
             s.close()
             raise
         s.settimeout(0.5)
+        try:
+            s.setsockopt(socket.SOL_SOCKET, SO_RXQ_OVFL, 1)
+            self.socket_drops = 0
+        except (OSError, AttributeError):
+            self.socket_drops = None
         self._sock = s
         self._running = True
         self.started_at = time.time()
@@ -383,14 +668,24 @@ class Collector:
             self.history.start()
 
     def _loop(self):
+        counted = self.socket_drops is not None
         while self._running:
             try:
-                data, addr = self._sock.recvfrom(65535)
+                if counted:
+                    data, ancillary, _flags, addr = self._sock.recvmsg(65535, socket.CMSG_SPACE(4))
+                    self._note_drops(ancillary)
+                else:
+                    data, addr = self._sock.recvfrom(65535)
             except socket.timeout:
                 continue
             except OSError:
                 break
             self.accept_datagram(data, addr)
+
+    def _note_drops(self, ancillary):
+        for level, kind, value in ancillary:
+            if level == socket.SOL_SOCKET and kind == SO_RXQ_OVFL and len(value) >= 4:
+                self.socket_drops = struct.unpack("=I", value[:4])[0]
 
     def accept_datagram(self, data, addr, *, now=None, monotonic=None):
         """The existing UDP receive path, also callable with isolated fixtures.
@@ -403,6 +698,7 @@ class Collector:
         try:
             flows = self._parser.parse(data, exporter, now=now)
         except Exception:
+            self._parser.count(exporter, "malformed")
             return False
         self._publish(exporter, flows)
         return True
@@ -444,11 +740,22 @@ class Collector:
         with self._lock:
             return dict(self._counts)
 
+    def receiver_health(self):
+        """Per-exporter loss accounting for NetFlow v5/v9 since this collector started."""
+        exporters = self._parser.health_snapshot()
+        totals = dict.fromkeys(HEALTH_KEYS, 0)
+        for h in exporters.values():
+            for key in HEALTH_KEYS:
+                totals[key] += h.get(key, 0)
+        return {"socket_drops": self.socket_drops, "totals": totals, "exporters": exporters,
+                "template_max_age": TEMPLATE_MAX_AGE}
+
     def status(self):
         result = {"running": self._running, "port": self.port, "bind": self.bind,
                   "started_at": self.started_at, "total_packets": self.total_packets,
                   "total_flows": self.total_flows, "exporters": len(self._counts),
-                  "last_error": self.last_error}
+                  "last_error": self.last_error,
+                  "receiver": self.receiver_health()}
         if self.ipfix is not None:
             result["ipfix"] = self.ipfix.status()
         return result
@@ -544,7 +851,8 @@ def flow_matches_query(flow, query):
     src, dst = str(flow.get("src") or ""), str(flow.get("dst") or "")
     name, _port, _side = service_for(
         flow.get("proto"), flow.get("sport"), flow.get("dport"))
-    return needle in src.lower() or needle in dst.lower() or needle in name.lower()
+    return (needle in src.lower() or needle in dst.lower() or needle in name.lower()
+            or needle in str(flow.get("app") or "").lower())
 
 
 def analyze_traffic(flows, *, window_seconds=3600, now=None, bucket_seconds=300,
@@ -585,6 +893,11 @@ def analyze_traffic(flows, *, window_seconds=3600, now=None, bucket_seconds=300,
                                     "labels": defaultdict(int)})
     convs = defaultdict(lambda: {"sent": 0, "received": 0, "sessions": set()})
     trend = defaultdict(float)
+    # FLW-09: only what the exporter reported; records without a field are counted, not guessed.
+    dscp = defaultdict(lambda: {"bytes": 0, "packets": 0, "records": 0})
+    as_pairs = defaultdict(lambda: {"bytes": 0, "packets": 0, "records": 0})
+    apps = defaultdict(lambda: {"bytes": 0, "packets": 0, "records": 0, "sources": set()})
+    reported = {"dscp": 0, "as": 0, "app": 0}
     sampled = set()
     first_ts = None
     total_b = total_p = records = 0
@@ -651,6 +964,19 @@ def analyze_traffic(flows, *, window_seconds=3600, now=None, bucket_seconds=300,
         cv = convs[(local, remote, name)]
         cv["sent" if outbound else "received"] += b
         cv["sessions"].add(sess)
+        if f.get("dscp") is not None:
+            reported["dscp"] += 1
+            row = dscp[int(f["dscp"])]
+            row["bytes"] += b; row["packets"] += p; row["records"] += 1
+        if f.get("src_as") or f.get("dst_as"):
+            reported["as"] += 1
+            row = as_pairs[(int(f.get("src_as") or 0), int(f.get("dst_as") or 0))]
+            row["bytes"] += b; row["packets"] += p; row["records"] += 1
+        if f.get("app") and f.get("app_source") == "exporter":
+            reported["app"] += 1
+            row = apps[str(f["app"])]
+            row["bytes"] += b; row["packets"] += p; row["records"] += 1
+            row["sources"].add(local)
 
     # Coverage is measured on the interval grid (first spanned interval through
     # the current one), so the average is the mean interval rate and can never
@@ -696,6 +1022,22 @@ def analyze_traffic(flows, *, window_seconds=3600, now=None, bucket_seconds=300,
     conv_rows.sort(key=lambda r: (r["bytes"], r["sessions"]), reverse=True)
     trend_rows = [{"ts": t, "bytes": int(round(trend[t])), "bps": trend[t] * 8.0 / bucket_seconds}
                   for t in sorted(trend)]
+    def ranked(table, make):
+        rows = [make(k, v) for k, v in table.items()]
+        rows.sort(key=lambda r: (r["bytes"], r["records"]), reverse=True)
+        return rows[:limit]
+    classification = {
+        "reported": dict(reported, records=records),
+        "dscp": ranked(dscp, lambda k, v: {"dscp": k, "name": dscp_name(k), "bytes": v["bytes"],
+                                           "packets": v["packets"], "records": v["records"],
+                                           "avg_bps": rate(v["bytes"])}),
+        "as_pairs": ranked(as_pairs, lambda k, v: {"src_as": k[0], "dst_as": k[1], "bytes": v["bytes"],
+                                                   "packets": v["packets"], "records": v["records"],
+                                                   "avg_bps": rate(v["bytes"])}),
+        "applications": ranked(apps, lambda k, v: {"app": k, "bytes": v["bytes"], "packets": v["packets"],
+                                                   "records": v["records"], "source_count": len(v["sources"]),
+                                                   "avg_bps": rate(v["bytes"])}),
+    }
     return {
         "window_seconds": window_seconds, "bucket_seconds": bucket_seconds,
         "coverage_seconds": coverage, "first_bucket_ts": first_bucket, "query": needle,
@@ -708,6 +1050,7 @@ def analyze_traffic(flows, *, window_seconds=3600, now=None, bucket_seconds=300,
                    "sampling": sorted(sampled)},
         "sources": host_rows(sources), "destinations": host_rows(dests),
         "services": svc_rows[:limit], "conversations": conv_rows[:limit], "trend": trend_rows,
+        "classification": classification,
     }
 
 

@@ -372,7 +372,9 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
         if sess.get("role") not in {"operator","approver","admin"}:
             return self._send(self._page("Ops Alerts", '<div class="err">Not permitted.</div>', sess), 403)
         try:
-            self.manager.alert_lifecycle.add_report_schedule((form.get("name") or [""])[0],sess["username"],interval_seconds=int((form.get("interval_seconds") or [86400])[0]),lookback_hours=int((form.get("lookback_hours") or [24])[0]))
+            group=(form.get("availability_group") or [""])[0]
+            self.manager.alert_lifecycle.add_report_schedule((form.get("name") or [""])[0],sess["username"],interval_seconds=int((form.get("interval_seconds") or [86400])[0]),lookback_hours=int((form.get("lookback_hours") or [24])[0]),
+                                                             availability_group=group,availability_days=int((form.get("availability_days") or [0])[0] or 0) if group else 0)
         except (ValueError,TypeError) as exc:
             return self._alerts_page({"view": ["reports"]}, sess, flash=str(exc))
         return self._redirect("/alerts?view=reports")
@@ -433,8 +435,11 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/snmp": lambda s: self._snmp_page(q, s),
             "/protocols": lambda s: self._protocols_page(q, s),
             "/topology": lambda s: self._topology_page(q, s),
+            "/topology-export": lambda s: self._topology_export(q, s),
+            "/siem-forwarding": lambda s: self._siem_page(q, s),
             "/dependencies": lambda s: self._dependencies_page(q, s),
             "/endpoints": lambda s: self._endpoints_page(q, s),
+            "/endpoint-moves": lambda s: self._endpoint_moves_page(q, s),
             "/ipam": lambda s: self._ipam_page(q, s),
             "/duty-planning": lambda s: self._duty_page(q, s),
             "/events": lambda s: self._events_page(q, s),
@@ -456,6 +461,16 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/runs": lambda s: self._runs_page(s, q),
             "/search": lambda s: self._search_page(q, s),
             "/config-search": lambda s: self._config_search_page(q, s),
+            "/compare": lambda s: self._compare_page(q, s),
+            "/ip-conflicts": lambda s: self._ip_conflicts_page(q, s),
+            "/dns-check": lambda s: self._dns_check_page(q, s),
+            "/dhcp-leases": lambda s: self._dhcp_leases_page(q, s),
+            "/device-duplicates": lambda s: self._duplicates_page(q, s),
+            "/hardware-inventory": lambda s: self._hardware_inventory_page(q, s),
+            "/firmware": lambda s: self._firmware_page(q, s),
+            "/advisories": lambda s: self._advisories_page(q, s),
+            "/report-run": lambda s: self._report_run_download(q, s),
+            "/cmdb-export": lambda s: self._cmdb_export_page(q, s),
             "/account": lambda s: self._account_page(s),
             "/device-import": lambda s: self._device_import_page(q, s),
             "/device-templates": lambda s: self._templates_page(s),
@@ -568,6 +583,8 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/trace-start": lambda: self._do_trace_start(form, sess),
             "/trace-stop": lambda: self._do_trace_stop(form, sess),
             "/topology-discover": lambda: self._do_topology_discover(form, sess),
+            "/topology-layout": lambda: self._do_topology_layout(form, sess),
+            "/siem-forwarding": lambda: self._do_siem(form, sess),
             "/endpoint-port-filter": lambda: self._do_endpoint_port_filter(form, sess),
             "/dependency-entity-save": lambda: self._do_dependency_entity_save(form, sess),
             "/dependency-edge-save": lambda: self._do_dependency_edge_save(form, sess),
@@ -597,6 +614,15 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/account-password": lambda: self._do_account_password(form, sess),
             "/device-import": lambda: self._do_device_import(form, sess),
             "/device-run": lambda: self._do_device_run(form, sess),
+            "/path-trace": lambda: self._do_path_trace(form, sess),
+            "/firmware-register": lambda: self._do_firmware_register(form, sess),
+            "/firmware-plan": lambda: self._do_firmware_plan(form, sess),
+            "/dns-check": lambda: self._do_dns_check(form, sess),
+            "/dhcp-lease-import": lambda: self._do_dhcp_lease_import(form, sess),
+            "/device-duplicates": lambda: self._do_duplicates(form, sess),
+            "/dhcp-lease-delete": lambda: self._do_dhcp_lease_delete(form, sess),
+            "/advisory-import": lambda: self._do_advisory_import(form, sess),
+            "/advisory-delete": lambda: self._do_advisory_delete(form, sess),
             "/group-save": lambda: self._do_group_save(form, sess),
             "/group-delete": lambda: self._do_group_delete(form, sess),
             "/monitor-inheritance": lambda: self._do_monitor_inheritance(form, sess),
@@ -613,6 +639,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/vendor-profile-delete": lambda: self._do_vendor_profile_delete(form, sess),
             "/vendor-profile-reload": lambda: self._do_vendor_profile_reload(form, sess),
             "/compliance-run": lambda: self._do_compliance_run(form, sess),
+            "/compliance-exception": lambda: self._do_compliance_exception(form, sess),
             _support_lifecycle_review.PATH: lambda: _support_lifecycle_review.post(self, sess, form),
             "/alert-rule-add": lambda: self._do_alert_rule_add(form, sess),
             "/alert-rule-delete": lambda: self._do_alert_rule_delete(form, sess),
@@ -1061,12 +1088,20 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
                             f'The weekly backup keeps the newest {self.manager.settings.get("backup_keep",5)} per device.</p>'
                             f'<table><tr><th>Snapshot</th><th>SHA-256</th><th></th></tr>{vrows}</table></div>')
         addresses = (self._arp_section(dev) + self._mac_port_section(dev)) if "network" in _dt else ""
+        if managed and "network" in _dt:
+            from .web_routing_neighbors import panel as routing_panel
+            snmp_panel += routing_panel(m, name)
+        if managed and dev.get("snmp_version"):
+            from .web_hardware_inventory import panel as hardware_panel
+            snmp_panel += hardware_panel(m, name)
+        from .web_path_probe import panel as path_panel
+        path_html = path_panel(self, m, name, sess)
         inner = render_tabs([
             ("overview", "Overview", monitoring_trends + meta + (run_panel if managed else "")),
             ("config", "Configuration", config_tab),
             ("snmp", "SNMP", snmp_panel if managed else ""),
             ("traffic", "Traffic", netflow_panel),
-            ("monitoring", "Monitoring", ping_panel + portmon_panel + appmon_panel),
+            ("monitoring", "Monitoring", ping_panel + portmon_panel + appmon_panel + path_html),
             ("addresses", "ARP / MAC", addresses),
         ], "device-tabs")
         daily_link = "/device-history?" + urllib.parse.urlencode({"name": name})
@@ -1347,6 +1382,13 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
         return self._redirect("/vault")
 
     def _settings_page_v2(self, sess, q=None, flash=None, draft=None, status=200):
+        def _alias_text(value):
+            from .netflow import format_exporter_aliases
+            return value if isinstance(value, str) else format_exporter_aliases(value if isinstance(value, dict) else {})
+        def _sampling_text(value):
+            # A rejected save redisplays the typed text; else the saved table.
+            from .netflow import format_sampling_overrides
+            return value if isinstance(value, str) else format_sampling_overrides(value if isinstance(value, dict) else {})
         if not _can(sess["role"], "settings"):
             return self._send(self._page("Settings", '<div class="err">Admin only.</div>', sess), 403)
         q = q or {}
@@ -1390,6 +1432,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
 <p class="muted">Console, archive and SSH execution defaults. Bind and port changes apply after restart.</p>
 {form}<div class="row">{field("web_bind","Console bind address","127.0.0.1 recommended; front with WAF for TLS")}
 {field("web_port","Console port")}</div>
+<div class="row">{field("web_public_url","Public web address","used for links in alert emails, e.g. https://netconfig.example.com; blank = no links")}</div>
 <div class="row">{field("keep_versions","Config copies to keep (manual collects)")}
 {field("backup_keep","Config copies to keep (weekly backup)")}</div>
 <div class="row">{field("connect_timeout","SSH connect timeout (s)")}
@@ -1454,6 +1497,12 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
 <p class=muted>Uses the History PostgreSQL connection and vault password from <a href="/settings?section=db">Database settings</a>, in a separate flow table. Independent of interface-history retention. Starts saving new records after restart; previously discarded flows cannot be recovered. Traffic pages show database failures and incomplete results.</p>
 <label style="color:var(--text);font-weight:400"><input type=checkbox name=netflow_resolve_names value=1 style="width:auto" {"checked" if s.get("netflow_resolve_names") else ""}> Look up host names (reverse DNS)</label>
 <div class=muted>Names are looked up in the background using this server's DNS resolver and cached; pages never wait for DNS.</div>
+<label>Sampling rate for exporters that do not report it</label>
+<textarea name=netflow_sampling_overrides rows=4 placeholder="192.0.2.1 100">{html.escape(_sampling_text(s.get("netflow_sampling_overrides")))}</textarea>
+<div class=muted>One exporter address and N (1 in N packets sampled) per line. Used only when the exporter does not report its own sampling rate; a reported rate always wins. Traffic from these exporters is multiplied by N and shown as an estimate. Applies to new flows immediately; saved history is not changed.</div>
+<label>Exporter aliases</label>
+<textarea name=netflow_exporter_aliases rows=3 placeholder="10.255.0.1 core-rtr1">{html.escape(_alias_text(s.get("netflow_exporter_aliases")))}</textarea>
+<div class=muted>One exporter address and device name per line, for devices that export from an address other than their configured host (a loopback or management interface). Without an alias, an address the device itself reported on an interface is matched automatically; an address reported by two devices is not guessed.</div>
 <button>Save NetFlow settings</button></form></div>"""
             content += self._netflow_setup()
             from .web_ipfix import settings_panel
@@ -1730,6 +1779,11 @@ The client secret is stored in the vault.</p>
             except ValueError as exc:
                 return invalid(f"Settings not saved. {exc}")
         elif section == "general":
+            from .notification_links import validate_public_url
+            try:
+                s["web_public_url"] = validate_public_url(g("web_public_url"))
+            except ValueError as exc:
+                return invalid(f"Settings not saved. {exc}")
             s["record_sessions"] = bool(form.get("record_sessions"))
             s["scrub_sessions"] = bool(form.get("scrub_sessions"))
         elif section == "features":
@@ -1742,6 +1796,12 @@ The client secret is stored in the vault.</p>
                 s[f"workspace_{area}"] = value
                 s.pop(f"web_{area}_enabled", None)
         elif section == "netflow":
+            from .netflow import parse_sampling_overrides, parse_exporter_aliases
+            try:
+                s["netflow_sampling_overrides"] = parse_sampling_overrides((form.get("netflow_sampling_overrides") or [""])[0])
+                s["netflow_exporter_aliases"] = parse_exporter_aliases((form.get("netflow_exporter_aliases") or [""])[0])
+            except ValueError as exc:
+                return invalid(f"Settings not saved. {exc}")
             s["netflow_enabled"] = bool(form.get("netflow_enabled"))
             s["netflow_resolve_names"] = bool(form.get("netflow_resolve_names"))
             s["netflow_history_enabled"] = bool(form.get("netflow_history_enabled"))
@@ -2491,6 +2551,85 @@ The client secret is stored in the vault.</p>
         # Secrets are masked unless the role may reveal them (admin).
         self._send(viewable_text(sess["role"], text), ctype="text/plain; charset=utf-8")
 
+    def _do_path_trace(self, form, sess):
+        from .web_path_probe import post
+        return post(self, form, sess)
+
+    def _compare_page(self, query, sess):
+        from .web_compare import page
+        return page(self, query, sess)
+
+    def _cmdb_export_page(self, query, sess):
+        from .web_cmdb_export import page
+        return page(self, query, sess)
+
+    def _report_run_download(self, query, sess):
+        from .report_availability import run_csv, run_html
+        try:
+            run_id = int((query.get("id") or ["0"])[0])
+        except ValueError:
+            run_id = 0
+        run = next((r for r in self.manager.alert_lifecycle.report_runs(500) if r["id"] == run_id), None)
+        if not run or not run["summary"].get("availability"):
+            return self._send(self._page("Report", '<div class="err">No availability data for that report run.</div>', sess), 404)
+        if (query.get("format") or [""])[0] == "csv":
+            return self._send(run_csv(run), 200, "text/csv; charset=utf-8",
+                              headers=[("Content-Disposition", f'attachment; filename="netconfig-availability-run-{run_id}.csv"'),
+                                       ("Cache-Control", "no-store")])
+        return self._send(run_html(run), 200, "text/html; charset=utf-8", headers=[("Cache-Control", "no-store")])
+
+    def _firmware_page(self, query, sess):
+        from .web_firmware import page
+        return page(self, query, sess)
+
+    def _do_firmware_register(self, form, sess):
+        from .web_firmware import register
+        return register(self, form, sess)
+
+    def _do_firmware_plan(self, form, sess):
+        from .web_firmware import check
+        return check(self, form, sess)
+
+    def _dhcp_leases_page(self, query, sess):
+        from .web_dhcp_leases import page
+        return page(self, query, sess)
+
+    def _do_dhcp_lease_import(self, form, sess):
+        from .web_dhcp_leases import do_import
+        return do_import(self, form, sess)
+
+    def _do_dhcp_lease_delete(self, form, sess):
+        from .web_dhcp_leases import do_delete
+        return do_delete(self, form, sess)
+
+    def _dns_check_page(self, query, sess):
+        from .web_dns_reconcile import page
+        return page(self, query, sess)
+
+    def _do_dns_check(self, form, sess):
+        from .web_dns_reconcile import do_run
+        return do_run(self, form, sess)
+
+    def _advisories_page(self, query, sess):
+        from .web_advisories import page
+        return page(self, query, sess)
+
+    def _do_advisory_import(self, form, sess):
+        from .web_advisories import do_import
+        return do_import(self, form, sess)
+
+    def _do_advisory_delete(self, form, sess):
+        from .web_advisories import do_delete
+        return do_delete(self, form, sess)
+
+    def _hardware_inventory_page(self, query, sess):
+        from .web_hardware_inventory import page
+        return page(self, query, sess)
+
+    def _ip_conflicts_page(self, query, sess):
+        from .web_ip_conflicts import page
+        return page(self, query, sess)
+
     def _config_search_page(self, query, sess):
         from .web_config_search import page
         return page(self, query, sess)
@@ -3001,6 +3140,8 @@ The client secret is stored in the vault.</p>
                         ev = html.escape(str(r.get("evidence") or "")[:200])
                         rem = "" if status == "pass" else f'<div class="muted">↳ {html.escape(str(r.get("remediation") or ""))}</div>'
                         kind = ('<br><span class="muted">operational evidence · not scored</span>' if not scored else '')
+                        from .web_compliance_exceptions import result_note as _exc_note
+                        b, status, kind = _exc_note(r, b, status, kind)
                         severity = str(r.get("severity") or "")
                         severity = severity if severity in {"low", "medium", "high", "critical"} else "low"
                         rrows += (f'<tr><td><span class="sev-{severity}">●</span> {html.escape(str(r.get("title") or "Saved control"))}<br>'
@@ -3018,7 +3159,12 @@ The client secret is stored in the vault.</p>
                                    f'<p>{interpretation["passed"]} pass / {interpretation["failed"]} fail / '
                                    f'{interpretation["unknown"]} unknown</p>{warning}'
                                    f'<div class="table-wrap"><table><tr><th>Control</th><th>Evidence / remediation</th><th>Result</th></tr>{rrows}</table></div></div>')
-        self._send(self._page("Compliance", controls + report_html, sess, flash=flash))
+        from .web_compliance_exceptions import panel as _exceptions_panel
+        self._send(self._page("Compliance", controls + report_html + _exceptions_panel(self, sess), sess, flash=flash))
+
+    def _do_compliance_exception(self, form, sess):
+        from .web_compliance_exceptions import action
+        return action(self, form, sess)
 
     def _do_compliance_run(self, form, sess):
         if not _can(sess["role"], "collect"):
@@ -3031,6 +3177,8 @@ The client secret is stored in the vault.</p>
             if m.db.dialect != "sqlite" or (standard and standard not in _compliance.standards()):
                 return self._send(self._page("Compliance", '<div class="err">Saved audit unavailable for this backend or standard.</div>', sess), 400)
             report = _compliance.evaluate_saved_config_fleet(m.store, devices, standard)
+            from . import compliance_exceptions as _cexc
+            report = _cexc.apply(m, report)
             t = report["totals"]
             try:
                 with m.db.conn.transaction():
@@ -3051,6 +3199,8 @@ The client secret is stored in the vault.</p>
         if mode:
             return self._send(self._page("Compliance", '<div class="err">Unsupported audit mode.</div>', sess), 400)
         report = _compliance.evaluate_fleet(m.store, devices, standard)
+        from . import compliance_exceptions as _cexc
+        report = _cexc.apply(m, report)
         t = report["totals"]
         m.db.conn.execute(
             "INSERT INTO compliance_runs (ts, standard, run_by, total, passed, failed, report) "
@@ -3126,9 +3276,37 @@ The client secret is stored in the vault.</p>
     def _topology_page(self, q, sess):
         self._send(self._page("Topology", render_topology_page(self, q, sess), sess))
 
+    def _duplicates_page(self, q, sess):
+        from .web_device_merge import page
+        return page(self, q, sess)
+
+    def _do_duplicates(self, form, sess):
+        from .web_device_merge import action
+        return action(self, form, sess)
+
+    def _siem_page(self, q, sess):
+        from .web_siem_forward import page
+        return page(self, q, sess)
+
+    def _do_siem(self, form, sess):
+        from .web_siem_forward import action
+        return action(self, form, sess)
+
+    def _topology_export(self, q, sess):
+        from .topology_export import web_export
+        return web_export(self, q, sess)
+
+    def _do_topology_layout(self, form, sess):
+        from .topology_export import web_layout
+        return web_layout(self, form, sess)
+
     def _do_endpoint_port_filter(self, form, sess):
         from .web_endpoint_ports import save_port_filters
         return save_port_filters(self, form, sess)
+
+    def _endpoint_moves_page(self, q, sess):
+        from .web_endpoint_moves import page
+        return page(self, q, sess)
 
     def _endpoints_page(self, q, sess):
         from . import network_intelligence as _ni
@@ -3154,6 +3332,10 @@ The client secret is stored in the vault.</p>
             export_params["device"] = device
         export_url = html.escape("/endpoints?" + urllib.parse.urlencode(export_params), quote=True)
         stats = _ni.summary(rows)
+        from . import endpoint_history as _eh
+        _now = time.time()
+        seen_by_mac = _eh.sightings(self.manager.db, [r.get("mac") for r in rows])
+        moves_by_mac = _eh.move_counts(self.manager.db, [r.get("mac") for r in rows], _now - _eh.RETENTION)
         devices = self.manager.inv.all()
         opts = ['<option value="">All evidence devices</option>']
         for d in devices:
@@ -3201,10 +3383,16 @@ The client secret is stored in the vault.</p>
                 chain.append('transit evidence ' + ', '.join(sorted(set(transit_ports))[:4]))
             evidence_html = '<br><span class="muted">→</span> '.join(html.escape(x) for x in chain)
             candidates = len(r.get("candidates") or [])
+            sight = seen_by_mac.get(str(r.get("mac") or "").lower())
+            moved = moves_by_mac.get(str(r.get("mac") or "").lower(), 0)
+            mac_q = html.escape(urllib.parse.urlencode({"mac": r.get("mac", "")}), quote=True)
+            seen_html = (f'{_fmt_ts(sight["first_seen"])}<br>{_fmt_ts(sight["last_seen"])}'
+                         + (f'<br><a href="/endpoint-moves?{mac_q}">{moved} move(s)</a>' if moved else "")
+                         if sight else '<span class="muted">not yet recorded</span>')
             body_rows.append(
                 f'<tr><td>{ip_html}</td><td><code>{html.escape(r.get("mac", ""))}</code></td>'
                 f'<td>{loc}</td><td>{vlan}</td><td><span class="badge {badge}">{html.escape(r.get("status", ""))}</span><br><span class="muted">{html.escape(r.get("confidence", ""))}</span></td>'
-                f'<td>{evidence_html}</td><td class=right>{candidates}</td></tr>')
+                f'<td>{evidence_html}</td><td class=right>{candidates}</td><td class=muted>{seen_html}</td></tr>')
         summary = (f'<b>{stats["total"]}</b> observed · <b>{stats["candidate"]}</b> candidate location(s) · '
                    f'<b>{stats["ambiguous"]}</b> ambiguous · <b>{stats["transit_only"]}</b> transit-only · '
                    f'<b>{stats["stale"]}</b> stale · <b>{stats["with_ipv4"]}</b> with IPv4')
@@ -3212,13 +3400,17 @@ The client secret is stored in the vault.</p>
             "Matching MACs are on filtered trunk / uplink ports. Enable Show trunk MACs to review them."
             if hidden_trunks and not show_trunk else
             "No endpoint matches. Poll the L3 gateway/firewall for ARP/IP-neighbor evidence and switches for FDB/MAC evidence.")
-        table = "".join(body_rows) or f'<tr><td colspan="7" class="muted">{empty_message}</td></tr>'
+        table = "".join(body_rows) or f'<tr><td colspan="8" class="muted">{empty_message}</td></tr>'
         inner = (f'<div class="panel"><h2>Endpoint lookup</h2><p><a class="btn ghost" href="{export_url}">Export CSV</a> <span class="muted">Export matching results; one row per IP address.</span></p><p class="muted">Search an IP or MAC. NetConfig joins ARP/IP-neighbor evidence from L3 devices to FDB/MAC evidence from switches before applying the device filter, so the gateway and access switch do not need to be the same device.</p>'
                  f'<p class="muted">{hidden_trunks} trunk-only result(s) hidden by default. Collected MAC/IP data is preserved.</p>'
                  f'<form method=get action="/endpoints"><label><input type="checkbox" name="show_trunk" value="1" {"checked" if show_trunk else ""}> Show trunk MACs</label><div class="row"><div><label>IP / MAC / switch / port</label><input name=q value="{html.escape(search)}" placeholder="e.g. 192.168.1.25"></div><div><label>Evidence device</label><select name=device>{"".join(opts)}</select></div><div style="flex:0"><label>&nbsp;</label><button>Find endpoint</button></div></div></form><p>{summary}</p>'
+                 '<p><a href="/ip-conflicts">IP address conflicts</a> <span class="muted">— addresses whose MAC keeps alternating in ARP.</span></p>'
+                 '<p><a href="/dhcp-leases">DHCP leases</a> <span class="muted">— imported lease files compared with ARP, devices and DNS (read-only).</span></p>'
+                 '<p><a href="/dns-check">DNS check</a> <span class="muted">— PTR records and forward confirmation for devices and observed addresses (read-only).</span></p>'
                  '<p class="muted">A single FDB candidate is a possible observation location, not proof of direct attachment. Known neighbor-facing ports are transit observations. Multiple candidates, outdated data and unknown locations remain explicit; an unseen downstream switch may still exist.</p></div>'
                  + port_filter_panel(self, device, sess)
-                 + f'<div class="panel"><div class="table-wrap"><table><tr><th>IP</th><th>MAC</th><th>Likely switch / port</th><th>VLAN</th><th>Result</th><th>Evidence chain</th><th>Candidates</th></tr>{table}</table></div></div>')
+                 + f'<div class="panel"><div class="table-wrap"><table><tr><th>IP</th><th>MAC</th><th>Likely switch / port</th><th>VLAN</th><th>Result</th><th>Evidence chain</th><th>Candidates</th><th>First / last seen</th></tr>{table}</table></div></div>'
+                 + _endpoint_moves_panel(self.manager, _now))
         self._send(self._page("Endpoints", inner, sess))
 
     def _do_topology_discover(self, form, sess):
@@ -3331,7 +3523,9 @@ def serve(manager, bind="127.0.0.1", port=8778):
             col = _nf.Collector(bind="0.0.0.0",
                                 port=int(manager.settings.get("netflow_port", 2055)),
                                 max_flows=int(manager.settings.get("netflow_max_flows", 10000)),
-                                history=history, ipfix=Admission(store_for(manager)))
+                                history=history, ipfix=Admission(store_for(manager)),
+                                # Read live, so a saved rate applies without a restart.
+                                sampling_overrides=lambda: manager.settings.get("netflow_sampling_overrides") or {})
             col.start()
             Console.netflow = col
             manager.runtime_collectors["netflow"] = col
@@ -3373,8 +3567,9 @@ def serve(manager, bind="127.0.0.1", port=8778):
     mon_iv = int(manager.settings.get("monitor_poll_interval", 0) or 0)
     # The controller stays idle when all checks are off; new Ping profiles can
     # become active from Settings without restarting the Web console.
-    from . import monitor as _monitor
+    from . import monitor as _monitor, siem_forward as _siem
     threading.Thread(target=_monitor.poller, args=(manager, max(1,mon_iv), stop), daemon=True).start()
+    threading.Thread(target=_siem.poller, args=(manager, stop), daemon=True).start()
     if mon_iv > 0:
         print(f"  Monitor poller: every {mon_iv}s (port/http/tls history + alerts)")
     life_iv = int(manager.settings.get("operational_lifecycle_interval", 0) or 0)
@@ -3438,3 +3633,8 @@ def serve(manager, bind="127.0.0.1", port=8778):
         if Console.syslog:
             Console.syslog.stop()
         httpd.shutdown()
+
+
+def _endpoint_moves_panel(manager, now):
+    from .web_endpoint_moves import panel
+    return panel(manager, now)

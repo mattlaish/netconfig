@@ -50,7 +50,10 @@ def test_bounded_profile_poll_and_generic_fallback(tmp_path, monkeypatch):
     monkeypatch.setattr(mm._snmp, 'walk_subtree', lambda host, root, **kw: calls.append((root, kw['max_vars'])) or [(root + '.999', '1')])
     try:
         r = m._poll_vendor_mibs('fg1', d, {'sysobjectid': '1.3.6.1.4.1.12356.101.1'}, 'v2c', 'public', None, 161, force=True)
-        assert r['profile'] == 'fortinet.fortigate' and len(calls) == 7 and (dict(calls)['1.3.6.1.4.1.12356.101.7.2'] == 512)
+        from netconfig.hardware_mib import STANDARD_ROOTS
+        # 7 profile roots, then the standard hardware MIB roots (ADP-19).
+        assert r['profile'] == 'fortinet.fortigate' and len(calls) == 7 + len(STANDARD_ROOTS) and (dict(calls)['1.3.6.1.4.1.12356.101.7.2'] == 512)
+        assert [c[0] for c in calls[7:]] == [root for root, _, _ in STANDARD_ROOTS]
     finally:
         m.close()
 

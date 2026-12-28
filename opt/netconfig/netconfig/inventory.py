@@ -186,8 +186,16 @@ class Inventory:
         with (lock if lock is not None else contextlib.nullcontext()):
             for tbl, col in (("devices", "name"), ("device_facts", "device"),
                              ("interface_stats", "device"), ("interface_samples", "device"),
-                             ("runs", "device"), ("group_members", "device_name")):
+                             ("runs", "device"), ("group_members", "device_name"),
+                             ("routing_neighbors", "device"), ("path_traces", "device"),
+                             ("ip_mac_history", "device"), ("ip_mac_changes", "device"),
+                             ("firmware_plans", "device"), ("compliance_exceptions", "device"),
+                             ("device_merges", "keep"), ("device_merges", "duplicate")):
                 self._conn.execute(f"UPDATE {tbl} SET {col}=? WHERE {col}=?", (new, old))
+            # INV-03 history keeps the MAC history but follows the device name.
+            self._conn.execute("UPDATE endpoint_sightings SET device=? WHERE device=?", (new, old))
+            self._conn.execute("UPDATE endpoint_moves SET from_device=? WHERE from_device=?", (new, old))
+            self._conn.execute("UPDATE endpoint_moves SET to_device=? WHERE to_device=?", (new, old))
             # Inventory also runs without SensorEngine (CLI/selftest/low-level
             # consumers); do not require the optional Sensor snapshot schema.
             sensor_table = ("SELECT 1 FROM information_schema.tables WHERE table_schema=current_schema() AND table_name='sensors'"
@@ -233,6 +241,13 @@ class Inventory:
         self._conn.execute("DELETE FROM devices WHERE name=?", (name,))
         self._conn.execute("DELETE FROM group_members WHERE device_name=?", (name,))
         self._conn.execute("DELETE FROM protocol_profiles WHERE device=?", (name,))
+        self._conn.execute("DELETE FROM routing_neighbors WHERE device=?", (name,))
+        self._conn.execute("DELETE FROM path_traces WHERE device=?", (name,))
+        self._conn.execute("DELETE FROM ip_mac_history WHERE device=?", (name,))
+        self._conn.execute("DELETE FROM ip_mac_changes WHERE device=?", (name,))
+        # CFG-04: an exception for a deleted device must not pass to a new device of the same name.
+        self._conn.execute("UPDATE compliance_exceptions SET revoked_ts=?, revoked_by='device deleted' "
+                           "WHERE device=? AND revoked_ts IS NULL", (time.time(), name))
         self._conn.commit()
 
     def all(self, only_enabled=False):

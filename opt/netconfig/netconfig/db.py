@@ -316,6 +316,13 @@ CREATE TABLE IF NOT EXISTS manual_discovery_runs (
     state TEXT NOT NULL, actor TEXT NOT NULL, plan_json TEXT NOT NULL,
     results_json TEXT NOT NULL DEFAULT '[]'
 );
+-- DSC-01 administrator-approved discovery ranges and their scan limits.
+CREATE TABLE IF NOT EXISTS discovery_ranges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, cidr TEXT NOT NULL,
+    excludes TEXT NOT NULL DEFAULT '[]', max_hosts INTEGER NOT NULL, rate INTEGER NOT NULL,
+    parallelism INTEGER NOT NULL, expires_ts REAL NOT NULL, reason TEXT NOT NULL,
+    approved_by TEXT NOT NULL DEFAULT '', approved_ts REAL NOT NULL, revoked_ts REAL, revoked_by TEXT
+);
 
 -- ---- users / RBAC ----------------------------------------------------------
 -- Console authentication is user-based (PBKDF2, suite standard). This is
@@ -619,6 +626,15 @@ CREATE TABLE IF NOT EXISTS ip_neighbors (
     PRIMARY KEY (device, ip, ifindex, mac)
 );
 CREATE INDEX IF NOT EXISTS idx_ip_neighbors_mac ON ip_neighbors(mac, ts);
+-- NET-10 BGP/OSPF neighbour sessions (current state per poll; text like the other raw tables)
+CREATE TABLE IF NOT EXISTS routing_neighbors (
+    device TEXT NOT NULL, protocol TEXT NOT NULL, neighbor TEXT NOT NULL,
+    remote_as TEXT NOT NULL DEFAULT '', router_id TEXT NOT NULL DEFAULT '',
+    state TEXT NOT NULL DEFAULT '', admin_state TEXT NOT NULL DEFAULT '',
+    established_seconds TEXT NOT NULL DEFAULT '', transitions TEXT NOT NULL DEFAULT '',
+    ts REAL,
+    PRIMARY KEY (device, protocol, neighbor)
+);
 CREATE TABLE IF NOT EXISTS vlan_fdb (
     device TEXT NOT NULL, vlan_id TEXT NOT NULL DEFAULT '', fdb_id TEXT NOT NULL DEFAULT '',
     mac TEXT NOT NULL, bridge_port TEXT NOT NULL DEFAULT '', ifindex TEXT NOT NULL DEFAULT '',
@@ -780,7 +796,8 @@ CREATE INDEX IF NOT EXISTS idx_notification_email_delivery ON notification_email
 CREATE TABLE IF NOT EXISTS report_schedules (
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
     interval_seconds INTEGER NOT NULL, lookback_hours INTEGER NOT NULL DEFAULT 24, next_run_ts REAL NOT NULL,
-    created_by TEXT NOT NULL DEFAULT '', created_ts REAL NOT NULL, updated_by TEXT NOT NULL DEFAULT '', updated_ts REAL NOT NULL
+    created_by TEXT NOT NULL DEFAULT '', created_ts REAL NOT NULL, updated_by TEXT NOT NULL DEFAULT '', updated_ts REAL NOT NULL,
+    availability_group TEXT NOT NULL DEFAULT '', availability_days INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_report_schedule_due ON report_schedules(enabled, next_run_ts);
 CREATE TABLE IF NOT EXISTS report_runs (
@@ -1198,6 +1215,110 @@ CREATE INDEX IF NOT EXISTS idx_l3_route_next_device
     ON l3_route_observations(next_device, vrf, destination_prefix, observed_ts);
 CREATE INDEX IF NOT EXISTS idx_l3_route_collection
     ON l3_route_observations(device, source_kind, collection_id);
+-- NET-07 measured paths from this controller (tracepath), bounded history
+CREATE TABLE IF NOT EXISTS path_traces (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, device TEXT NOT NULL, target TEXT NOT NULL,
+    started_ts REAL NOT NULL, finished_ts REAL, reached INTEGER NOT NULL DEFAULT 0,
+    hops TEXT NOT NULL DEFAULT '[]', actor TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_path_traces_device ON path_traces(device, started_ts);
+-- INV-05 ARP observation history: which MACs answered for an IP on which
+-- interface, and every MAC change, kept 7 days. Basis for IP conflict review.
+CREATE TABLE IF NOT EXISTS ip_mac_history (
+    device TEXT NOT NULL, ip TEXT NOT NULL, mac TEXT NOT NULL, ifindex TEXT NOT NULL DEFAULT '',
+    first_seen REAL NOT NULL, last_seen REAL NOT NULL, polls INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (device, ip, mac, ifindex)
+);
+CREATE INDEX IF NOT EXISTS idx_ip_mac_history_ip ON ip_mac_history(ip, last_seen);
+CREATE TABLE IF NOT EXISTS ip_mac_changes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, device TEXT NOT NULL, ip TEXT NOT NULL,
+    ifindex TEXT NOT NULL DEFAULT '', old_mac TEXT NOT NULL, new_mac TEXT NOT NULL, ts REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ip_mac_changes_key ON ip_mac_changes(device, ip, ts);
+CREATE INDEX IF NOT EXISTS idx_ip_mac_changes_ts ON ip_mac_changes(ts);
+-- INV-03 endpoint first/last seen, current direct location and moves (30 days).
+CREATE TABLE IF NOT EXISTS endpoint_sightings (
+    mac TEXT PRIMARY KEY, first_seen REAL NOT NULL, last_seen REAL NOT NULL,
+    last_ip TEXT NOT NULL DEFAULT '', device TEXT NOT NULL DEFAULT '', port TEXT NOT NULL DEFAULT '',
+    ifindex TEXT NOT NULL DEFAULT '', vlan TEXT NOT NULL DEFAULT '', located_ts REAL
+);
+CREATE INDEX IF NOT EXISTS idx_endpoint_sightings_seen ON endpoint_sightings(last_seen);
+CREATE TABLE IF NOT EXISTS endpoint_moves (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, mac TEXT NOT NULL, from_device TEXT NOT NULL,
+    from_port TEXT NOT NULL, to_device TEXT NOT NULL, to_port TEXT NOT NULL,
+    vlan TEXT NOT NULL DEFAULT '', ts REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_endpoint_moves_mac ON endpoint_moves(mac, ts);
+CREATE INDEX IF NOT EXISTS idx_endpoint_moves_ts ON endpoint_moves(ts);
+-- CFG-08 firmware image catalog (verified against the vendor checksum) and readiness plans.
+CREATE TABLE IF NOT EXISTS firmware_images (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, vendor TEXT NOT NULL, model_pattern TEXT NOT NULL,
+    version TEXT NOT NULL, filename TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL,
+    published_algorithm TEXT NOT NULL, published_checksum TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
+    added_by TEXT NOT NULL DEFAULT '', added_ts REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS firmware_plans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, device TEXT NOT NULL, image_id INTEGER NOT NULL,
+    created_by TEXT NOT NULL DEFAULT '', created_ts REAL NOT NULL, ready INTEGER NOT NULL DEFAULT 0,
+    checks TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX IF NOT EXISTS idx_firmware_plans_device ON firmware_plans(device, created_ts);
+-- CFG-07 imported vendor advisories (CVE) and end-of-support dates, with their source.
+CREATE TABLE IF NOT EXISTS advisory_sources (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, source_url TEXT NOT NULL DEFAULT '',
+    retrieved TEXT NOT NULL, filename TEXT NOT NULL, sha256 TEXT NOT NULL, advisory_count INTEGER NOT NULL DEFAULT 0,
+    lifecycle_count INTEGER NOT NULL DEFAULT 0, imported_by TEXT NOT NULL DEFAULT '', imported_ts REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS advisory_entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, source_id INTEGER NOT NULL, kind TEXT NOT NULL,
+    ident TEXT NOT NULL DEFAULT '', vendor TEXT NOT NULL DEFAULT '', models TEXT NOT NULL DEFAULT '[]',
+    affected TEXT NOT NULL DEFAULT '[]', fixed TEXT NOT NULL DEFAULT '', severity TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', end_of_sale TEXT NOT NULL DEFAULT '',
+    end_of_support TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_advisory_entries_source ON advisory_entries(source_id);
+-- INV-06 read-only DNS reconciliation runs (latest 20 kept).
+CREATE TABLE IF NOT EXISTS dns_reconcile_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, created_ts REAL NOT NULL, actor TEXT NOT NULL DEFAULT '',
+    scope TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '{}', results TEXT NOT NULL DEFAULT '[]'
+);
+-- INV-06 imported DHCP lease files (read-only; never pushed to a DHCP server).
+CREATE TABLE IF NOT EXISTS dhcp_lease_sources (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, filename TEXT NOT NULL, format TEXT NOT NULL,
+    sha256 TEXT NOT NULL, file_mtime REAL, lease_count INTEGER NOT NULL DEFAULT 0, active_count INTEGER NOT NULL DEFAULT 0,
+    imported_by TEXT NOT NULL DEFAULT '', imported_ts REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS dhcp_leases (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, source_id INTEGER NOT NULL, ip TEXT NOT NULL, mac TEXT NOT NULL DEFAULT '',
+    hostname TEXT NOT NULL DEFAULT '', starts REAL, ends REAL, state TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_dhcp_leases_source ON dhcp_leases(source_id);
+CREATE INDEX IF NOT EXISTS idx_dhcp_leases_ip ON dhcp_leases(ip);
+CREATE INDEX IF NOT EXISTS idx_dhcp_leases_mac ON dhcp_leases(mac);
+-- NET-11 shared diagram positions per topology view (layout only, never evidence).
+CREATE TABLE IF NOT EXISTS topology_layouts (
+    view TEXT NOT NULL, node TEXT NOT NULL, x REAL NOT NULL, y REAL NOT NULL,
+    saved_by TEXT NOT NULL DEFAULT '', saved_ts REAL NOT NULL, PRIMARY KEY (view, node)
+);
+-- CFG-04 compliance exceptions (accepted risk) with approver and expiry.
+CREATE TABLE IF NOT EXISTS compliance_exceptions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, rule_id TEXT NOT NULL, device TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL, compensating TEXT NOT NULL DEFAULT '', ticket TEXT NOT NULL DEFAULT '',
+    expires_ts REAL NOT NULL, approved_by TEXT NOT NULL DEFAULT '', approved_ts REAL NOT NULL,
+    revoked_ts REAL, revoked_by TEXT
+);
+-- OPS-08 SIEM forwarding position per source (resume after restart).
+CREATE TABLE IF NOT EXISTS siem_forward_cursor (
+    source TEXT PRIMARY KEY, last_id INTEGER NOT NULL DEFAULT 0, sent_count INTEGER NOT NULL DEFAULT 0,
+    last_sent_ts REAL, last_error TEXT NOT NULL DEFAULT '', last_error_ts REAL, updated_ts REAL NOT NULL
+);
+-- DSC-04 manual merges of devices registered twice (duplicate disabled, never deleted).
+CREATE TABLE IF NOT EXISTS device_merges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, keep TEXT NOT NULL, duplicate TEXT NOT NULL,
+    evidence TEXT NOT NULL DEFAULT '[]', reason TEXT NOT NULL, groups_added TEXT NOT NULL DEFAULT '[]',
+    prior_enabled INTEGER NOT NULL DEFAULT 1, merged_by TEXT NOT NULL DEFAULT '', merged_ts REAL NOT NULL,
+    undone_ts REAL, undone_by TEXT
+);
 CREATE TABLE IF NOT EXISTS l3_interface_observations (
     id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL DEFAULT 'default',
     device TEXT NOT NULL, vrf TEXT NOT NULL DEFAULT 'default', interface TEXT NOT NULL,
@@ -1394,6 +1515,9 @@ def _schema_statements(*, indexes=None):
 
 
 _MIGRATIONS = [
+    # SLA-09 scheduled group availability reports (0 days = none).
+    ("report_schedules", "availability_group", "TEXT NOT NULL DEFAULT ''"),
+    ("report_schedules", "availability_days", "INTEGER NOT NULL DEFAULT 0"),
     ("site_sla_report_schedules", "weekday", "INTEGER NOT NULL DEFAULT -1 CHECK(weekday IN (-1,0,1,2,3,4,5,6))"),
     ("monitor_snmp_pending", "credential_revision", "TEXT"),
     ("cloud_budget_waiters", "manual_requested", "INTEGER NOT NULL DEFAULT 0"),
@@ -1999,9 +2123,55 @@ class Database:
         q += " ORDER BY last_ts DESC LIMIT ?"; args.append(limit)
         return [dict(r) for r in self.conn.execute(q, args).fetchall()]
 
+    ARP_HISTORY_SECONDS = 7 * 86400
+
+    def _record_arp_history(self, device, entries, now):
+        """Append ARP observations before the current table is replaced.
+
+        A MAC change for an IP is compared with this device's previous
+        current entry; repeated writes at the same timestamp count once.
+        """
+        previous = {r["ip"]: dict(r) for r in self.conn.execute(
+            "SELECT ip, mac, ifindex, ts FROM arp_entries WHERE device=?", (device,)).fetchall()}
+        for e in entries:
+            ip, mac, ifindex = str(e.get("ip", "")), str(e.get("mac", "")).lower(), str(e.get("ifindex", ""))
+            if not ip or not mac:
+                continue
+            row = self.conn.execute(
+                "SELECT last_seen FROM ip_mac_history WHERE device=? AND ip=? AND mac=? AND ifindex=?",
+                (device, ip, mac, ifindex)).fetchone()
+            if row is None:
+                self.conn.execute(
+                    "INSERT INTO ip_mac_history (device, ip, mac, ifindex, first_seen, last_seen, polls) "
+                    "VALUES (?,?,?,?,?,?,1)", (device, ip, mac, ifindex, now, now))
+            elif row["last_seen"] < now:
+                self.conn.execute(
+                    "UPDATE ip_mac_history SET last_seen=?, polls=polls+1 "
+                    "WHERE device=? AND ip=? AND mac=? AND ifindex=?", (now, device, ip, mac, ifindex))
+            old = previous.get(ip)
+            if old and old["mac"] and str(old["mac"]).lower() != mac and (old["ts"] or 0) < now:
+                self.conn.execute(
+                    "INSERT INTO ip_mac_changes (device, ip, ifindex, old_mac, new_mac, ts) VALUES (?,?,?,?,?,?)",
+                    (device, ip, ifindex, str(old["mac"]).lower(), mac, now))
+        cutoff = now - self.ARP_HISTORY_SECONDS
+        self.conn.execute("DELETE FROM ip_mac_history WHERE device=? AND last_seen<?", (device, cutoff))
+        self.conn.execute("DELETE FROM ip_mac_changes WHERE device=? AND ts<?", (device, cutoff))
+
+    def ip_mac_changes(self, since):
+        return [dict(r) for r in self.conn.execute(
+            "SELECT device, ip, ifindex, old_mac, new_mac, ts FROM ip_mac_changes WHERE ts>=? "
+            "ORDER BY device, ip, ts, id", (since,)).fetchall()]
+
+    def ip_mac_history(self, device, ip):
+        return [dict(r) for r in self.conn.execute(
+            "SELECT device, ip, mac, ifindex, first_seen, last_seen, polls FROM ip_mac_history "
+            "WHERE device=? AND ip=? ORDER BY first_seen, mac", (device, ip)).fetchall()]
+
     def set_arp(self, device, entries, *, observed_at=None, positive_only=False):
         import time
         now = time.time() if observed_at is None else float(observed_at)
+        entries = list(entries)
+        self._record_arp_history(device, entries, now)
         if not positive_only:
             self.conn.execute("DELETE FROM arp_entries WHERE device=?", (device,))
         for e in entries:
@@ -2058,6 +2228,34 @@ class Database:
                  e.get("ifindex", ""), e.get("ifdescr", ""), e.get("neighbor_type", ""),
                  e.get("state", ""), e.get("source", ""), now))
         self.conn.commit()
+
+    ROUTING_FIELDS = ("protocol", "neighbor", "remote_as", "router_id", "state", "admin_state",
+                      "established_seconds", "transitions")
+
+    def set_routing_neighbors(self, device, entries, *, observed_at=None):
+        """Replace one device's BGP/OSPF neighbour view (caller owns the transaction)."""
+        import time
+        now = time.time() if observed_at is None else float(observed_at)
+        self.conn.execute("DELETE FROM routing_neighbors WHERE device=?", (device,))
+        seen = set()
+        for e in entries:
+            key = (str(e.get("protocol", "")), str(e.get("neighbor", "")))
+            if key in seen:
+                continue
+            seen.add(key)
+            self.conn.execute(
+                "INSERT INTO routing_neighbors (device," + ",".join(self.ROUTING_FIELDS) + ",ts) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (device, *(str(e.get(k, "") if e.get(k) is not None else "") for k in self.ROUTING_FIELDS), now))
+
+    def get_routing_neighbors(self, device=None):
+        if device:
+            rows = self.conn.execute(
+                "SELECT * FROM routing_neighbors WHERE device=? ORDER BY protocol,neighbor", (device,)).fetchall()
+        else:
+            rows = self.conn.execute(
+                "SELECT * FROM routing_neighbors ORDER BY device,protocol,neighbor").fetchall()
+        return [dict(r) for r in rows]
 
     def get_ip_neighbors(self, device=None):
         if device:
@@ -2488,9 +2686,11 @@ class Database:
     def list_notifications(self, limit=100):
         return [dict(r) for r in self.conn.execute("SELECT * FROM notification_deliveries ORDER BY id DESC LIMIT ?",(int(limit),)).fetchall()]
 
-    def add_report_schedule(self, name, interval_seconds, lookback_hours, next_run_ts, actor, now):
-        cur=self.conn.execute("INSERT INTO report_schedules(name,enabled,interval_seconds,lookback_hours,next_run_ts,created_by,created_ts,updated_by,updated_ts) VALUES(?,1,?,?,?,?,?,?,?)",
-                              (name,int(interval_seconds),int(lookback_hours),float(next_run_ts),actor,float(now),actor,float(now)))
+    def add_report_schedule(self, name, interval_seconds, lookback_hours, next_run_ts, actor, now, *,
+                            availability_group="", availability_days=0):
+        cur=self.conn.execute("INSERT INTO report_schedules(name,enabled,interval_seconds,lookback_hours,next_run_ts,created_by,created_ts,updated_by,updated_ts,availability_group,availability_days) VALUES(?,1,?,?,?,?,?,?,?,?,?)",
+                              (name,int(interval_seconds),int(lookback_hours),float(next_run_ts),actor,float(now),actor,float(now),
+                               str(availability_group or ""),int(availability_days or 0)))
         self.conn.commit(); return dict(self.conn.execute("SELECT * FROM report_schedules WHERE id=?",(cur.lastrowid,)).fetchone())
 
     def list_report_schedules(self):

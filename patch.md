@@ -1,3 +1,1056 @@
+## PATCH-20261227-05 — DSC-04 duplicate devices: candidates, manual merge, undo
+
+- Why: the same switch or firewall added twice (SVI and loopback, in-band
+  and out-of-band address) was polled, collected and alerted on twice,
+  doubling load and alerts, and nothing pointed it out.
+- New `device_merge.py`. Candidates are grouped by identity the devices
+  report: the same chassis serial (LLDP identity or ENTITY-MIB chassis)
+  or chassis MAC is a strong match; the same sysName with the same
+  sysObjectID is weak. Placeholder serials (N/A, 0, unknown...) and
+  zero/broadcast MACs are ignored.
+- Manual merge only (manage-devices permission): the operator chooses the
+  entry to keep; the merge must share at least one identity item. The
+  duplicate is disabled (kept with its history), the kept device gets the
+  duplicate's group memberships it lacks, the duplicate is tagged
+  `merged-into:<kept>`, and the merge (evidence, groups added, reason,
+  previous enabled state) is recorded in `device_merges` (SQLite and
+  PostgreSQL serial table) and audited. Undo restores the previous enabled
+  state. Device renames carry merge records.
+- Fix: `Manager.snmp_poll_all` now skips disabled devices, as the device
+  form already stated ("Disabled devices are skipped by collect-all and
+  background polling"); previously SNMP polling ignored the flag.
+- Page `Inventory → Duplicates` (`/device-duplicates`): candidate groups
+  with evidence and merge form; merge history with undo.
+- Tests: `tests/test_dsc04_device_merge.py` (3: serial/MAC/name
+  candidates; merge disables, moves groups, skips SNMP polling, rename,
+  undo, audit; page and permissions). `tests/test_snmp_concurrency.py`
+  fake inventory takes `only_enabled` like the real one. Native
+  PostgreSQL: `test_native_device_merge_and_undo`.
+- Totals: unit suite 6,319 passed (4 known sandbox-only failures); PG tier
+  118 passed (2 known protocol-fake failures needing CI SSH/SNMP).
+
+## PATCH-20261227-04 — OPS-08 SIEM forwarding of audit and alerts
+
+- Why: security teams watch their SIEM, not each tool's console; NetConfig's
+  audit trail (logins, changes, approvals, vault use) and its operational
+  alerts never reached it. OPS-08 asks to feed the existing SIEM rather
+  than build one.
+- New `siem_forward.py`. Audit rows and new operational alerts are sent as
+  RFC 5424 syslog with structured data (`netconfig@32473`), or CEF inside
+  RFC 5424, over UDP, TCP or TLS. TCP/TLS use RFC 6587 octet-counted
+  framing; TLS (1.2+) verifies the collector certificate and name against
+  the system trust store or a configured CA file. Severity: audit notice,
+  alerts by their severity (facility local4).
+- Delivery position per source is saved in `siem_forward_cursor`, so a
+  restart resumes after the last event sent. On TCP/TLS the position moves
+  only after the whole batch was written, so a failure resends (an event
+  can arrive twice); UDP is best-effort. Forwarding starts at the events
+  present when it is enabled; at most 500 events per source every 10 s;
+  messages are capped at 2048 bytes; off means nothing is sent. The poller
+  runs only on the scheduler leader.
+- Page `Administration → SIEM forwarding` (admin only): collector host,
+  port, transport, format, sources, CA file; "Send test message"; delivery
+  status per source (last event sent, waiting, sent, last error). Saves and
+  tests are audited. New setting `siem_forward`.
+- Tests: `tests/test_ops08_siem_forward.py` (4: formatting/escaping and
+  validation; TCP delivery, start position, failure without loss and
+  resend, off; UDP CEF and TLS with an untrusted then trusted self-signed
+  certificate; page, test message, permissions, audit). Native PostgreSQL:
+  `test_native_siem_forward_cursor_and_resend`.
+- Totals: unit suite 6,316 passed (4 known sandbox-only failures); PG tier
+  117 passed (2 known protocol-fake failures needing CI SSH/SNMP).
+
+## PATCH-20261227-03 — CFG-04 compliance exceptions
+
+- Why: a control that cannot be fixed yet (lab device, vendor limitation,
+  pending change) kept a device "needs attention" forever, with no record
+  of who accepted the risk, why, or until when.
+- New `compliance_exceptions.py` and table `compliance_exceptions` (SQLite
+  and PostgreSQL serial table). An approver or admin accepts a control
+  that the latest audit reported failing or unknown, for that device or
+  for all devices, with a reason, optional compensating control and
+  ticket, and 1–365 days validity. One active exception per rule and
+  scope; adding and revoking are audited.
+- Audit runs (live and saved-configuration) apply active exceptions: the
+  result keeps its real status (`excepted_status`) but is not scored, the
+  device and report totals are recounted, and the exception (id, reason,
+  approver, expiry, scope, ticket) is copied into the saved report, so
+  history shows what was accepted at the time. A covered control that now
+  passes is flagged as no longer needing its exception. Expired or revoked
+  exceptions stop applying at the next audit.
+- Device rename carries exceptions; deleting a device revokes its
+  exceptions so a new device with the same name does not inherit them.
+- Compliance page: "Exceptions (accepted risk)" panel with state, expiry,
+  approver and how many results each covered in the latest audit; add form
+  listing failing controls from the latest audit; revoke. Device detail
+  shows "excepted (fail)" with reason, approver and expiry.
+- Tests: `tests/test_cfg04_compliance_exceptions.py` (3: validation and
+  permissions; run marking, recount, saved-config mode, revoke, all-device
+  scope and expiry; unneeded exception, rename and delete). Native
+  PostgreSQL: `test_native_compliance_exception_applied_renamed_and_revoked`.
+- `web.py` stays under its 240,000-byte structural limit: the topology export/
+  layout handlers and the excepted-result rendering live in
+  `topology_export.py` and `web_compliance_exceptions.py`.
+- Totals: unit suite 6,312 passed (4 known sandbox-only failures); PG tier
+  116 passed (2 known protocol-fake failures needing CI SSH/SNMP).
+
+## PATCH-20261227-02 — NET-11 shared topology layouts and diagram export
+
+- Why: a tidied topology layout lived only in one browser's local storage,
+  and the only export was an SVG snapshot of the visible canvas, which
+  drawing tools cannot edit as a network diagram.
+- New `topology_export.py` and table `topology_layouts` (view, node, x, y;
+  composite key, SQLite and PostgreSQL). On the Physical, Layer 3 and
+  Combined views, approvers/admins can save the current positions as
+  everyone's default ("Save layout for everyone") or clear them. Only
+  positions are stored, never links or state; positions of nodes no longer
+  drawn are ignored and new nodes keep the automatic layout; the canvas
+  grows to fit. A browser's own drag positions still win until "Reset
+  layout". Saves replace the whole view in one transaction and are audited.
+- `/topology-export?view=physical|l3|combined&format=drawio|graphml`
+  selects nodes and edges with the same rules and flags as the page
+  (inferred paths, unconnected inventory, stale evidence, shared-subnet
+  next hops), uses the same positions (saved or automatic) and edge labels,
+  and styles evidence kinds (observed solid, inferred dashed, routes
+  arrowed). The draw.io file carries a caption that it shows saved
+  evidence, not live connectivity. GraphML keeps label, detail, kind and
+  x/y per node.
+- Tests: `tests/test_net11_diagram_export.py` (2: export node/edge sets
+  equal the page's drawn sets and parse as draw.io/GraphML for all views;
+  shared layout save/apply/clear, permissions, validation, audit, safe
+  redirect). Native PostgreSQL:
+  `test_native_topology_layout_save_apply_and_clear`.
+- Totals: unit suite 6,309 passed (4 known sandbox-only failures); PG tier
+  115 passed (2 known protocol-fake failures needing CI SSH/SNMP).
+
+## PATCH-20261227-01 — INV-06 DHCP lease import and comparison
+
+- Why: static addresses inside DHCP pools, managed devices on dynamic
+  leases and clients that outlive their leases cause the intermittent
+  conflicts INV-05 detects after the fact; the leases themselves were never
+  compared with what NetConfig observes.
+- New `dhcp_leases.py`. An administrator copies a lease file into
+  `NETCONFIG_DHCP_DIR` or `$NETCONFIG_HOME/dhcp` and imports it under a
+  source name. Formats detected from content: ISC dhcpd.leases (UTC times;
+  the last block per address wins), Kea memfile CSV, dnsmasq leases and
+  Windows `Get-DhcpServerv4Lease | Export-Csv` (expiry string not
+  interpreted; reservations recognized). Source, format, file SHA-256 and
+  mtime are recorded; the same source replaces its leases in one
+  transaction; links, directories, oversize (16 MiB / 50,000 leases) and
+  unknown formats are refused; import and removal are audited.
+- Findings, compared with ARP history, managed device addresses and the
+  latest DNS check: address used by another MAC in the last 24 h (active
+  lease), in use after the lease ended, managed device on a dynamic lease,
+  MAC holding several active leases (across sources), lease hostname
+  differs from the PTR name.
+- New tables `dhcp_lease_sources` and `dhcp_leases` (SQLite and PostgreSQL
+  serial tables). Page `Inventory → DHCP leases` (`/dhcp-leases`): sources,
+  findings (CSV, formula-safe), lease search by IP, MAC or hostname;
+  import/removal admin only. Linked from the Endpoints page.
+- NetConfig never connects to or changes a DHCP server. Write management
+  remains open (INV-06 stays partial).
+- Tests: `tests/test_inv06_dhcp_leases.py` (4: four formats, import
+  refusals/replacement/audit, every finding kind, pages/search/CSV/
+  permissions). Native PostgreSQL:
+  `test_native_dhcp_lease_import_replace_and_findings`.
+- Totals: unit suite 6,307 passed (4 known sandbox-only failures); PG tier
+  114 passed (2 known protocol-fake failures needing CI SSH/SNMP).
+
+## PATCH-20261226-18 — INV-06 read-only DNS check
+
+- Why: wrong or missing PTR records and device names that no longer
+  resolve break traceroutes, syslog and alert readability, and nothing in
+  NetConfig compared DNS with what it manages.
+- New `dns_reconcile.py`. Using the server's system resolver only, for
+  each managed device: a device given as a name must resolve (else "device
+  name does not resolve"); each address needs a PTR record ("no PTR
+  record"), and the PTR name must resolve back to the same address ("PTR
+  name points elsewhere" / "PTR name does not resolve"); a device given as
+  an address whose PTR first label differs from the device name gets a
+  note. Optionally the addresses seen in ARP within one subnet (INV-04/05
+  history) are checked the same way.
+- Bounded: at most 1024 devices and addresses per run, 8 lookup threads,
+  30 s run deadline; an unfinished or failed lookup is "unknown", never a
+  mismatch. Results sort problems first.
+- New table `dns_reconcile_runs` (SQLite and PostgreSQL serial table),
+  latest 20 kept; runs are audited. Page `Inventory → DNS check`
+  (`/dns-check`; running needs collect permission) shows the latest run,
+  changes since the previous run and a CSV export (formula-safe). Linked
+  from the Endpoints page.
+- Nothing is written to DNS, DHCP or the inventory. DHCP lease
+  comparison and write management remain open (INV-06 stays partial).
+- Tests: `tests/test_inv06_dns_reconcile.py` (5: each state, deadline,
+  saved runs with pruning, changes and observed subnet, page/CSV/
+  permissions, real resolver functions on localhost). Native PostgreSQL:
+  `test_native_dns_reconcile_runs_and_pruning`.
+- Totals: unit suite 6,303 passed (4 known sandbox-only failures); PG tier
+  113 passed (2 known protocol-fake failures needing CI SSH/SNMP).
+
+## PATCH-20261226-17 — DSC-01 approved discovery ranges
+
+- Why: discovery scope was chosen per scan by whoever could run it, capped
+  at 16 addresses, with no standing approval saying which networks may be
+  probed, how fast, or which addresses must never be touched.
+- New `discovery_ranges.py` and table `discovery_ranges` (SQLite and
+  PostgreSQL serial table). An administrator approves an IPv4 prefix (/20
+  or longer, ordinary unicast) with a reason, an expiry (1–365 days),
+  hosts per run (1–256), probe starts per second (1–20), probes in flight
+  (1–8) and never-probe addresses inside it. Active ranges cannot overlap,
+  so one set of limits applies to an address. Approval and revocation are
+  audited.
+- `manual_discovery.plan` (now via `plan_for`): scopes inside one active
+  range use its limits; mixing ranges or a range with ad hoc addresses is
+  refused; ad hoc scopes outside every range keep the existing 32-address
+  scope / 16-host limits. Never-probe addresses of every active range are
+  removed from every scan, ad hoc ones included. Nothing widens a range.
+- `manual_discovery.scan`: probes run in batches of the range's
+  parallelism with starts spaced by its rate, deadline derived from the
+  plan (at most 527 s at the largest limits); each probe first re-checks
+  the feature switches, the run claim and that the range is still active
+  with the same approval — revocation or expiry stops the scan and keeps
+  what was observed (INTERRUPTED). A preview that named a revoked range
+  is refused at scan time. Range scans from the Web run in the background
+  (the run shows "n of N so far"); ad hoc scans keep the previous
+  synchronous behaviour. No enrollment or review rule changed.
+- Discovery page: approved ranges panel (limits, state, approval reason,
+  revoke), admin-only approval form, range limits shown in the preview.
+- DSC-01 moves from review_required to partial.
+- Tests: `tests/test_dsc01_discovery_ranges.py` (4: approval limits,
+  overlap, revoke and audit; plan limits, mixing refusal and global
+  exclusions; background parallel scan within the parallelism limit,
+  managed addresses skipped, revocation mid-scan; pages and permissions).
+  Native PostgreSQL: `test_native_discovery_range_background_scan`.
+- Totals: unit suite 6,298 passed (4 known sandbox-only failures); PG tier
+  112 passed (2 known protocol-fake failures needing CI SSH/SNMP).
+
+## PATCH-20261226-16 — CFG-07 advisory and end-of-support matching
+
+- Why: nothing told an operator which devices run a version with a known
+  vulnerability or are past (or near) end of support, and CFG-08 firmware
+  planning could not say what an upgrade would fix.
+- New `advisories.py`. An administrator places a `netconfig-advisories-1`
+  JSON file (built from a vendor's advisory or end-of-life list) in
+  `NETCONFIG_ADVISORY_DIR` or `$NETCONFIG_HOME/advisories` and imports it
+  by name. The import records source, optional https URL, retrieved date
+  and file SHA-256; any invalid entry refuses the whole file and names the
+  entry; future retrieved dates, duplicate IDs, unknown severities and
+  links or directories are refused; importing the same source again
+  replaces its entries in one transaction. Removal and import are audited.
+  Nothing is downloaded.
+- Ranges: a version with optional `*`, or space-separated comparisons
+  (`<`, `<=`, `>`, `>=`, `=`) that must all hold; any range in the list
+  makes a version affected. Versions compare by numeric and letter parts
+  (17.9.4 < 17.9.4a < 17.10.1; 15.2(7)E2 < E3; "v7.2.5,build1517" =
+  7.2.5).
+- Matching uses only the model and software version a device reports in
+  ENTITY-MIB: affected / version unknown (model matches, version not
+  reported; never treated as safe) / not affected; devices with no reported
+  model are listed as not checked. Sources retrieved more than 90 days ago
+  are marked stale on every result. Lifecycle entries show past end of
+  support, ends within a year, or supported.
+- New tables `advisory_sources` and `advisory_entries` (SQLite and
+  PostgreSQL serial tables). Page `Compliance → Advisories & EoS`
+  (`/advisories`, CSV export with formula-injection protection; import
+  and removal admin only). The Firmware page gains a "Fixes" column:
+  imported advisories currently affecting a matching device that the
+  image's version is outside of.
+- CFG-07 moves from review_required to partial (no vendor feed or
+  automatic retrieval).
+- Tests: `tests/test_cfg07_advisories.py` (4: version ordering and range
+  grammar, whole-file validation and same-source replacement, exposure
+  states with staleness, lifecycle and image fixes, pages/CSV/permissions).
+  Native PostgreSQL: `test_native_advisory_import_replace_and_match`.
+- Totals: unit suite 6,294 passed (4 known sandbox-only failures); PG tier
+  111 passed (2 known protocol-fake failures needing CI SSH/SNMP).
+
+## PATCH-20261226-15 — ADP-14 Windows service sensors over SNMP
+
+- Why: a stopped Windows service (DHCP, print spooler, an agent, SQL
+  Server) could not be alerted on without a custom program sensor. The
+  Windows SNMP agent already lists started services, but in the
+  LanManager MIB (enterprise 77), which vendor profiles cannot read for
+  Windows (it identifies under enterprise 311).
+- New `windows_services.py`. `winservice=NAME` (display name; spaces as
+  %20; at most 16 per device; validated on save and kept out of the port
+  list). For devices with such a check only, the vendor poll also walks
+  svSvcName and svSvcOperatingState.
+- Sensor `host.windows_service` per name: active = OK, paused or pending =
+  warning, absent from a reported started-services table = not running
+  (critical), no table reported = Unknown. Case-insensitive display-name
+  match; channel with the state; removing the directive removes the
+  sensor. Editor group "Windows services (SNMP)". Windows processes and
+  disks are already covered by ADP-13 process checks and the existing
+  HOST-RESOURCES sensors; performance counters remain open (ADP-14 stays
+  partial).
+- Tests: `tests/test_adp14_windows_services.py` (3: tokens with spaces,
+  states and absence, poll walks only configured devices → sensor →
+  stopped service critical).
+- Totals: unit suite 6,290 passed (4 known sandbox-only failures); PG tier
+  110 passed (2 known protocol-fake failures needing CI SSH/SNMP).
+
+## PATCH-20261226-14 — INV-07 CMDB export
+
+- Why: feeding a CMDB meant using the raw inventory API (every column,
+  including credential reference names and notes) or copying by hand. A
+  CMDB needs chosen fields, a chosen scope and no credentials.
+- New `cmdb_export.py` with a fixed field catalog: name, address, type,
+  platform, enabled, tags, groups, SNMP sysName/sysDescr/sysObjectID/
+  location/contact, reachable, last polled, model/serial/software from the
+  device's ENTITY-MIB report (INV-02), added/changed times. Credential and
+  vault references, monitor markers, collection commands and notes are not
+  in the catalog and are refused if requested.
+- Inventory → CMDB export (`/cmdb-export`): pick fields, group or tag,
+  CSV (spreadsheet formulas neutralised) or JSON; each export is audited
+  with its fields and device count. API: `GET /api/v1/inventory-export`
+  (`fields=a,b`, `group=`, `tag=`; scope `inventory:read`; audited).
+- Tests: `tests/test_inv07_cmdb_export.py` (4: catalog excludes
+  credentials, scope and hardware fields, page CSV/JSON/refusal/audit,
+  API scope and refusal).
+- Unit suite 6,286 passed (4 sandbox-only failures); PostgreSQL tier 110
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
+## PATCH-20261226-13 — NTF-10 compact alert emails with links
+
+- Why: alert emails listed ID, state, severity, device, event and message
+  in that order, with no time and no way back to NetConfig. On a phone
+  the reason was buried and there was nothing to tap.
+- New `notification_links.py`. Alert emails (open, resolved, reminder,
+  escalations) now read: the reason first; the current primary value
+  ("Current primary at delivery: …", unchanged wording); device, severity
+  and state; first and last seen (UTC) and event count; links to the
+  active alerts and the device page; then alert number and event type.
+  The subject carries the reason, trimmed to 80 characters. No charts are
+  attached.
+- Links use a new Settings → General "Public web address"
+  (`web_public_url`, validated: http/https, host and optional port only),
+  falling back to `NETCONFIG_NOTIFICATION_EMAIL_ACTION_BASE`. With neither,
+  no link is written rather than guessing from the bind address.
+- Tests: `tests/test_ntf10_compact_notifications.py` (20: URL validation,
+  body order and times, links with and without an address, fallback,
+  subject trimming, settings save and rejection).
+- Unit suite 6,282 passed (4 sandbox-only failures); PostgreSQL tier 110
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
+## PATCH-20261226-12 — INV-04 observed IP use in local IPAM
+
+- Why: local IPAM kept only administrative records and said "Actual use:
+  Unknown" everywhere, so "which addresses are really in use, and which
+  look free?" still needed a manual sweep. The ARP history from INV-05
+  already holds the answer for routed subnets.
+- New `ipam_observed.py`: for a subnet, addresses listed in any polled
+  router's ARP table in the last 7 days (ARP history retention), each with
+  last seen time, MAC(s) and the router(s) that saw it; utilization = seen
+  / usable hosts; free candidates = not seen and without a current local
+  reservation or recorded use (first 20; IPv4 subnets up to /16).
+- Local IPAM page: an "Observed use" section for the selected subnet; the
+  record table's "Actual network use" column and exact-address lookup show
+  "Seen <time> (MAC via router)" or "Not seen in ARP for 7 days" instead of
+  Unknown. The page says plainly that a missing ARP entry is not proof an
+  address is free (silent hosts, other VRFs, polling gaps). Read-only: no
+  scanning, no assignment, nothing saved.
+- Tests: `tests/test_inv04_observed_use.py` (3: utilization, subnet
+  boundaries, reservations excluded from free candidates, ageing out,
+  large/IPv6 subnets, page text); one IPAM assertion updated for the new
+  wording.
+- Unit suite 6,264 passed (4 sandbox-only failures); PostgreSQL tier 110
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
+## PATCH-20261226-11 — SLA-09 scheduled group availability reports
+
+- Why: availability could be viewed per sensor and per group on demand,
+  but scheduled reports only carried the operational alert summary, so
+  nobody received a regular availability report and there was no saved
+  CSV or printable version to hand on.
+- Report schedules can name a device group and 1–30 days
+  (`report_schedules.availability_group` / `availability_days`, additive
+  columns on SQLite and PostgreSQL; validated: existing group, 1–30 days).
+- Each run of such a schedule adds an availability section built from the
+  existing group report (current membership, UTC+8 calendar days, frozen
+  daily estimates plus retained detail): overall availability and
+  coverage, devices represented and excluded, and per-sensor availability,
+  coverage, down and unknown seconds (at most 500 rows saved with the run).
+  Unknown time is never counted as up; a run with Unknown time, too many
+  sensors or a report error is saved as PARTIAL with the reason.
+- Alerts → Reports: schedule form fields, an Availability column, and
+  "Recent report runs" with CSV and printable HTML downloads
+  (`/report-run`); the HTML is self-contained and can be printed to PDF
+  from the browser (no server-side PDF). Report emails start with a
+  readable availability summary (overall, lowest ten sensors) before the
+  existing JSON.
+- Tests: `tests/test_sla09_scheduled_availability.py` (5: validation,
+  run with section and exports, errors reported, plain schedules
+  unchanged, email body and web pages).
+- Unit suite 6,261 passed (4 sandbox-only failures); PostgreSQL tier 110
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
+## PATCH-20261226-10 — CFG-08 part 1: firmware catalog and upgrade readiness
+
+- Why: CFG-08 (controlled firmware updates) was planned with nothing built.
+  Any upgrade must first establish that the image is genuine and that the
+  device is ready, and that part does not need to touch a device.
+- New `firmware.py`, Compliance → Firmware (`/firmware`):
+  - Catalog: an OS administrator places images in the firmware directory
+    (`NETCONFIG_FIRMWARE_DIR`, default `$NETCONFIG_HOME/firmware`); an
+    admin registers each with vendor, model pattern, version and the
+    vendor-published MD5/SHA-256/SHA-512. A mismatching checksum is refused.
+    Regular files only (no links, no paths), up to 4 GiB. Audited.
+  - Readiness check (operators who may collect): image present and
+    unchanged (SHA-256 recomputed), device model from ENTITY-MIB matches
+    the pattern, running version known and different, configuration backup
+    within 24 hours, a current or future maintenance window, device
+    reachable at the last poll. Missing evidence is "unknown", never a
+    pass; "ready" requires every check to pass. Saved as a plan with its
+    evidence and audited; plans follow device renames.
+- Copying, installing, rebooting and post-upgrade verification are not
+  implemented: no device is contacted. CFG-08 moves from planned to
+  partial (register now lists 4 planned items).
+- SQLite and PostgreSQL (`firmware_images`, `firmware_plans` serial tables).
+- Tests: `tests/test_cfg08_firmware_readiness.py` (5: checksum algorithms
+  and refusals, all-pass plan with audit, each failure explained including
+  a tampered image, stale backup, pages and permissions) and a native
+  PostgreSQL test.
+- Unit suite 6,256 passed (4 sandbox-only failures); PostgreSQL tier 110
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
+## PATCH-20261226-09 — ADP-09 revocation for mail and LDAPS checks
+
+- Why: PATCH-20261225-10 added verified OCSP/CRL revocation to HTTPS
+  checks only. Mail (SMTPS, IMAPS, POP3S) and LDAPS checks still accepted a
+  revoked certificate as verified.
+- After a verified implicit-TLS handshake, `mail_adapter` and
+  `ldap_adapter` now run the same check (`tls_revocation.socket_revocation`,
+  4 s budget to fit their deadlines; same cache, same off switch).
+- A revoked certificate is `tls=revoked`: status tls_unverified (the
+  service still answers, the certificate is not trusted) and the TLS
+  channel reads false, as for an untrusted chain. Other outcomes are
+  recorded as `rev=good|unknown|not_checked` on verified results; unknown
+  (CA unreachable) never fails the check.
+- Validation rejects contradictions (revoked without tls=revoked, revoked
+  reported as ok, revocation on an unverified session). Saved rows from
+  before this change, without `rev=`, still validate.
+- STARTTLS ports (not upgraded by these checks) and plain TCP TLS are not
+  covered; ADP-09 stays partial.
+- Tests: `tests/test_adp09_mail_ldap_revocation.py` (8, real local PKI with
+  OCSP/CRL and the mail/LDAP fake servers: good, revoked, unreachable CA,
+  contradictions, old rows); two existing assertions now include
+  `rev=not_checked` (their test CA lists no OCSP/CRL address).
+- Unit suite 6,251 passed (4 sandbox-only failures); PostgreSQL tier 109
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
+## PATCH-20261226-08 — IPFIX classification fields (FLW-09 / FLW-02)
+
+- Why: the IPFIX decoder is a strict subset that rejects a whole template
+  containing any element outside its list. Most real exporters include
+  ToS, interfaces and AS numbers in their templates, so those authorized
+  IPFIX sessions were refused outright, and FLW-09 classification was
+  v5/v9 only.
+- `ipfix_offline` now also accepts the standard fixed-width elements
+  ipClassOfService (5), ingressInterface (10), egressInterface (14),
+  bgpSourceAsNumber (16), bgpDestinationAsNumber (17) and flowDirection
+  (61), with their registered widths. Enterprise, variable-length and
+  unknown elements are still rejected, as before.
+- `ipfix_runtime._canonical` keeps the existing required field profiles and
+  treats these as optional: DSCP from ToS, AS and interfaces only when
+  non-zero, direction ingress/egress. They are row fields, never part of
+  the audited provenance, and flow into the QoS / AS / Apps view and the
+  PostgreSQL history columns added in PATCH-20261226-03.
+- The application ID (variable-length IE 95) is still not supported for
+  IPFIX.
+- Tests: `tests/test_flw09_ipfix_classification.py` (3: decoder widths,
+  authorized session → ring → history queue → analysis, profiles without
+  classification unchanged); existing IPFIX/D01 suites pass unchanged.
+- Unit suite 6,243 passed (4 sandbox-only failures); PostgreSQL tier 109
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
+## PATCH-20261226-07 — ADP-13 process sensors over SNMP
+
+- Why: there was no way to alert when a service process (nginx, sshd,
+  a database, an agent) stopped on a server, short of writing a custom
+  program sensor.
+- New `host_processes.py`. `process=NAME` or `process=NAME:MIN` (MIN 1-1000,
+  at most 16 per device) in a system device's ports/markers field. Strictly
+  validated when the device is saved; the port parser skips these tokens.
+- Only for devices with a process check, the vendor poll also walks the
+  standard HOST-RESOURCES-MIB process table (hrSWRunName, hrSWRunStatus;
+  bounded), implemented by Linux Net-SNMP and Windows SNMP agents.
+- Sensor `host.process` per name: number of running/runnable processes
+  (case-insensitive exact name; Linux reports at most 15 characters, Windows
+  the executable name). At least MIN = OK, fewer = critical, no process
+  table reported = Unknown (never "zero processes"). Channel with count and
+  health; removing the directive removes the sensor. Editor group
+  "Processes (SNMP)".
+- systemd unit state and load averages are not covered; ADP-13 stays partial.
+- Tests: `tests/test_adp13_process_sensors.py` (4: tokens and ports kept
+  apart, counting and statuses, missing table, poll walks only configured
+  devices → sensor → critical → removal).
+- Unit suite 6,240 passed (4 sandbox-only failures); PostgreSQL tier 109
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
+## PATCH-20261226-06 — FLW-03 exporter identity, aliases and observation domains
+
+- Why: an exporter was linked to a device only when its source address was
+  the device's configured host. Routers commonly export from a loopback or
+  management interface, so their traffic showed as "not in inventory" and
+  could not be filtered by device. Observation domains were invisible.
+- Settings → NetFlow: "Exporter aliases" (`netflow_exporter_aliases`), one
+  `ADDRESS DEVICE` per line, validated (IP address, printable name, no
+  duplicates, at most 512); rejected text is redisplayed for correction.
+- `operations_correlation.exporter_identities`: an alias wins; otherwise an
+  address the device itself reported on an interface (L3 interface
+  observations) is matched; an address reported by two devices is not
+  guessed. Aliased addresses also label traffic hosts.
+- The parser records observation domains per exporter (v9 source ID, v5
+  engine type/ID; at most 32 each) in receiver health.
+- Traffic → Exporters shows the device with how it was matched (alias,
+  device address, interface address), the observation domains, and points
+  to the alias setting when unmatched.
+- The analysis note no longer says AS/QoS/applications are never
+  established: it now points to the QoS / AS / Apps view (FLW-09).
+- Tests: `tests/test_flw03_exporter_identity.py` (5: alias parsing,
+  domains, identity order and ambiguity, exporters view, settings save and
+  rejection).
+- Unit suite 6,235 passed (4 sandbox-only failures); PostgreSQL tier 109
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
+## PATCH-20261226-05 — INV-03 endpoint first/last seen and moves
+
+- Why: the Endpoints page only showed where a MAC is now. "When did this
+  device first appear?", "when was it last seen?" and "did it move?" had
+  no answer, so tracing a moved or rogue device meant guesswork.
+- New `endpoint_history.py`, a snapshot of the existing endpoint
+  correlation taken after SNMP polls (throttled, `endpoint_history_interval`
+  default 300 s, also across nodes via the saved time):
+  - `endpoint_sightings`: per MAC first/last seen, last IP and current
+    direct location (device, port, VLAN). Only fresh observations count.
+  - `endpoint_moves`: recorded only when a MAC located on exactly one
+    direct (non-trunk, non-neighbour-facing) port is next located on a
+    different direct port. Sightings through trunks/uplinks/neighbour ports
+    (the learned path) update last seen but never move it; ambiguous or
+    unresolved observations do not change the location.
+  - Retention 30 days, at most 50,000 MACs (oldest dropped first). Device
+    rename carries over; device delete keeps the MAC history.
+- Web: Endpoints table gains "First / last seen" with a move count link;
+  "Endpoint moves · last 24 hours" panel; `/endpoint-moves` (30 days, or
+  one MAC with its first/last seen, current location and last IP).
+- SQLite and PostgreSQL (`endpoint_moves` serial table).
+- Tests: `tests/test_inv03_endpoint_history.py` (6: first/last seen and a
+  real move, learned path and ambiguity never move, stale not counted,
+  retention and cap, throttle across nodes and rename, pages) and a native
+  PostgreSQL test.
+- Unit suite 6,230 passed (4 sandbox-only failures); PostgreSQL tier 109
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
+## PATCH-20261226-04 — INV-02 hardware inventory from ENTITY-MIB
+
+- Why: NetConfig showed no model, serial number, software version or
+  module list for a device, so asset records, RMA and EoL checks needed
+  manual lookups on each box.
+- The standard hardware walk (ADP-19) now also reads ENTITY-MIB
+  entPhysicalDescr, HardwareRev, FirmwareRev, SoftwareRev, SerialNum and
+  ModelName (bounded per column, same cadence and evidence-bound save).
+- `hardware_mib.hardware_inventory()` lists chassis, modules, power
+  supplies, fans, stack members, CPUs and batteries (ports, sensors and
+  containers excluded) with name, description, model, serial, revisions
+  and observation time. Values are exactly what the device reported
+  (control characters removed); empty fields stay empty and nothing is
+  guessed from sysDescr, which is shown separately and unparsed.
+- Web: a "Hardware inventory" panel on the device SNMP tab; a new
+  Inventory → Hardware page (`/hardware-inventory`) with one row per
+  chassis/stack member, coverage ("N of M SNMP devices reported"), and a
+  CSV export of all components with source and UTC observation time
+  (spreadsheet formulas neutralised).
+- Devices without ENTITY-MIB are listed as not reporting. INV-02 stays
+  partial (no change history of components on the central path yet).
+- Tests: `tests/test_inv02_hardware_inventory.py` (6: reported-only
+  values, control characters, roots, poll → device panel → page → CSV,
+  CSV formula neutralisation, device without ENTITY-MIB).
+- The panel returns nothing for minimal stores without a database
+  connection (legacy self-test), as the NET-07 panel does.
+- Unit suite 6,224 passed (4 sandbox-only failures); PostgreSQL tier 108
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
+## PATCH-20261226-03 — FLW-09 NetFlow QoS, AS, direction and exporter applications
+
+- Why: the Traffic page could only rank by addresses and port-guessed
+  services. QoS marking, AS paths and the router's own application
+  classification (Cisco NBAR/AVC) were already in the exports but dropped.
+- Parser (`netflow.py`):
+  - v5: ToS byte -> DSCP, source/destination AS, input/output ifIndex.
+  - v9: SRC_TOS (5) -> DSCP, SRC_AS/DST_AS (16/17), INPUT/OUTPUT_SNMP
+    (10/14), DIRECTION (61: ingress/egress), APPLICATION_ID (95).
+  - Application names from the exporter's options data (APPLICATION_ID 95
+    + APPLICATION_NAME 96), per exporter and source ID (at most 4096);
+    unnamed IDs show as "app engine:selector". All-zero IDs, AS 0 and
+    ifIndex 0 mean "not known" and are dropped, never shown as values.
+- `analyze_traffic` ranks DSCP classes (RFC names), AS pairs and
+  exporter-classified applications, and counts how many records carried
+  each field. Search also matches exporter application names.
+- Traffic page: new "QoS / AS / Apps" view with three rankings, each
+  stating its source and coverage ("N of M records carried an
+  application ID"; "nothing is inferred" when absent). It says plainly
+  that the Services view only guesses from ports and is not application
+  detection. Raw records gain a "Reported by exporter" column.
+- PostgreSQL flow history: additive nullable columns dscp, src_as, dst_as,
+  app (old tables upgraded in place, old rows read back without them);
+  only exporter classification is stored; invalid values are rejected
+  before queueing.
+- IPFIX records do not map these fields yet; FLW-09 stays partial.
+- Tests: `tests/test_flw09_classification.py` (5) and a native PostgreSQL
+  round-trip test; the v5 shape guard test now includes `dscp`.
+- Unit suite 6,218 passed (4 sandbox-only failures); PostgreSQL tier 108
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
+## PATCH-20261226-02 — ADP-19 standard hardware health MIBs for any vendor
+
+- Why: vendor profiles may only read below the device's own enterprise OID,
+  so the standard hardware tables most devices implement (temperatures,
+  fans, power supplies, UPS battery) were never collected unless a vendor
+  profile happened to cover a private equivalent.
+- New `hardware_mib.py`. The vendor poll (same cadence and evidence-bound
+  save) now also walks fixed standard roots, bounded per root:
+  ENTITY-SENSOR-MIB entPhySensorTable, entPhysicalClass/Name,
+  ENTITY-STATE-MIB entStateTable, UPS-MIB battery, output and alarms.
+  `snmp_standard_hardware` (default on) turns the walks off.
+- Sensors (central and Site normalization, with channels and pruning like
+  the existing HOST-RESOURCES sensors):
+  - `hardware.temperature / fan_speed / voltage / current / power /
+    humidity / frequency / airflow / optical_power` per sensor, converted
+    with the row's own scale and precision; health is the device-reported
+    operational status (nonoperational = critical, unavailable = unknown).
+  - `hardware.power_supply` / `hardware.fan` from ENTITY-STATE: disabled =
+    critical, testing = warning; administratively locked units are not a
+    fault.
+  - UPS: battery status (low/depleted = critical), charge, minutes
+    remaining, seconds on battery, battery temperature, output source
+    (battery/bypass = warning, none = critical), per-line load, alarms
+    present (> 0 = warning).
+- No thresholds are guessed; operators can still set channel limits.
+  RAID and storage arrays still need vendor profiles; ADP-19 stays partial.
+- Tests: `tests/test_adp19_hardware_mib.py` (7: scaling and status,
+  PSU/fan state with admin lock, UPS-MIB, channel definitions for every
+  spec, absent tables, end-to-end poll with walks/sensors/channel and the
+  off switch, refresh and prune); vendor poll walk-count test updated.
+- Unit suite 6,213 passed (4 sandbox-only failures); PostgreSQL tier 107
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
+## PATCH-20261226-01 — ADP-06 protocol-level UDP checks
+
+- Why: a UDP port check sent one zero byte and counted any datagram as
+  "open"; with an unconnected socket Linux never reported ICMP port
+  unreachable, so "closed" was effectively never detected. A UDP service
+  could be down and still look fine, or look ambiguous forever.
+- New `udp_probes.py`. Well-known services get a real, harmless protocol
+  request and are open only on a valid reply to that request:
+  DNS 53 (root NS query, matching ID, any rcode), NTP 123 (server must echo
+  our transmit timestamp), SNMP 161 (SNMPv3 engine discovery, no community
+  or credentials; matching msgID), TFTP 69 (read request for a random
+  non-existent file; ERROR/DATA from the device's address), NetBIOS 137
+  (node status), SSDP 1900 (unicast M-SEARCH), SIP 5060 (OPTIONS, Call-ID
+  must be echoed). Mismatched replies are ignored while waiting for a valid
+  one; a reply that never validates is "open" with "not a valid DNS/...
+  response". No probe asks for amplification-prone data.
+- `portmon.check_udp`: connected socket (ICMP port unreachable = closed),
+  IPv6 via getaddrinfo, one resend inside the timeout, latency for
+  verified replies. Other UDP ports stay open on any reply from the device;
+  silence is still `open|filtered`, now with a protocol-specific note.
+- The device page shows each port's detail (e.g. "NTP reply verified
+  (stratum 2).") and explains the rule. Site collectors use the same check.
+- Tests: `tests/test_adp06_udp_probes.py` (10, local UDP responders per
+  protocol; SNMPv3 request and Report cross-checked with NetConfig's own
+  BER decoder; mismatched/garbage replies, TFTP reply from a new port,
+  silence with resend, ICMP closed, IPv6, worker detail).
+- Unit suite 6,206 passed (4 sandbox-only failures); PostgreSQL tier 107
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
+## PATCH-20261225-13 — ADP-08 HTTP content and JSON checks
+
+- Why: an HTTP status code only says the web server answered. Health
+  endpoints report the real state in the body ("status": "degraded",
+  queue depth, a failed dependency), and that was not checked.
+- New `http_content_adapter.py`, `http-check=NAME` per device (at most 8),
+  defined in an OS-admin profile `/etc/netconfig/http.d/NAME.json`
+  (`NETCONFIG_HTTP_CHECK_DIR` override; root-owned, not readable by others,
+  no symlinks; RPM creates the directory):
+  - path, scheme, port, verify_tls; optional auth as bearer token, basic
+    user/password, or one named header (Host and framing headers refused).
+  - expect_status (default any 2xx), contains / not_contains text, up to 8
+    JSON assertions (eq, ne, lt, le, gt, ge, exists, contains) on dot paths
+    with list indexes, and up to 2 numeric values extracted as channels.
+    `true` never equals `1`; text never compares as a number.
+- Safety: the request always goes to the device address (the profile holds
+  a path, not a host), GET only, redirects never followed, body capped at
+  1 MiB. The token is only in the request header; results, details, alerts
+  and logs never contain it or any response content.
+- Statuses: match (up), mismatch (down, with which check failed:
+  status / required text #n / forbidden text #n / JSON assertion #n / not
+  JSON), unreachable (down), unknown (profile unavailable, TLS certificate
+  not verified, body too large). Alerts and channel messages use those
+  sentences, not the encoded detail.
+- Wired like the other adapters (scheduler, worker, validation, channels
+  `application.http_content` with response time, status code and two
+  extracted values, alerts/recovery, manual runs, pauses, reports, editor
+  group, SQLite and PostgreSQL). Form/session login flows are not
+  implemented; ADP-08 stays partial.
+- Tests: `tests/test_adp08_http_content.py` (13, local HTTP/HTTPS server:
+  assertions and extraction, auth header, mismatch per check, redirect not
+  followed, TLS verified/unverified, body cap, profile rules, validation,
+  comparison semantics, channels/alert/manual run); http_content added to
+  the native PostgreSQL adapter contract test.
+- Unit suite 6,196 passed (4 sandbox-only failures); PostgreSQL tier 107
+  passed (2 need CI SSH/SNMP services). Five PARITY-04 SLA tests failed once
+  when the run crossed 16:00:00 UTC (their windows are clock-aligned) and
+  passed on rerun; unrelated to this change. Release metadata regenerated.
+
+## PATCH-20261225-12 — INV-05 IP conflicts from ARP history
+
+- Why: a duplicate IP (two hosts on one address) causes intermittent outages
+  that are hard to trace, and NetConfig said "Actual network conflict:
+  Unknown". The ARP data was there but only as the latest poll.
+- `db.set_arp` (central and Site paths) now records ARP history before
+  replacing the current table: `ip_mac_history` (MAC, interface, first/last
+  seen, poll count per device+IP) and `ip_mac_changes` (every MAC change for
+  an IP). Kept 7 days; same-timestamp rewrites count once. Both tables
+  follow device rename and delete; `ip_mac_changes` is a PostgreSQL serial
+  table.
+- New `ip_conflicts.py` classifies each IP whose MAC changed in the last
+  24 hours on one device:
+  - Conflict: returned to a MAC it already had at least twice, and at
+    least two MACs were each seen in two or more polls.
+  - Suspected: one return so far.
+  - Changed MAC: one-way change (new NIC, DHCP lease, moved host).
+  - First-hop redundancy: a VRRP/HSRP/GLBP virtual MAC is involved; never a
+    conflict.
+  The same IP on different routers is not compared (separate VRFs).
+- Alerts: inside the SNMP save transaction, a new conflict opens one MAJOR
+  `IP_CONFLICT` alert per device+IP naming the MACs; it resolves after 4
+  hours without a MAC change.
+- Web: `/ip-conflicts` (Inventory menu, linked from Endpoints) with result,
+  router/interface name, each MAC's polls and first/last seen, the MAC's
+  switch-port candidate from endpoint evidence, and the change timeline.
+  The IPAM address review shows the observed result (Unknown when the
+  address was never seen in ARP); it is not part of the saved review basis.
+- Tests: `tests/test_inv05_ip_conflicts.py` (10) and a native PostgreSQL
+  test (durable SNMP cycle, alert, rename, delete).
+- Unit suite 6,182 passed (4 sandbox-only failures); PostgreSQL tier 106
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
+## PATCH-20261225-11 — FLW-07 NetFlow receiver health
+
+- Why: when traffic totals looked low, nothing told the operator whether
+  exports never arrived, arrived but the OS dropped them, arrived but could
+  not be decoded, or were received but not saved. The Traffic page said
+  those counts were "Unknown here".
+- Parser (`netflow.py`) now keeps per-exporter accounting since the
+  collector started:
+  - Not received: v5 flow-sequence gaps (missing flows, per engine) and v9
+    packet-sequence gaps (missing export packets, per source ID). A late
+    packet corrects the gap it caused. Jumps over 2^20 are counter resets,
+    not loss.
+  - Exporter restart: sysUpTime going backwards (not the 49.7-day wrap)
+    restarts the sequence without claiming loss and clears that source's v9
+    templates, options and sampling, because template IDs are not stable
+    across a reboot.
+  - Not decoded: data sets with no current template (count and bytes);
+    templates not refreshed for 2 hours expire; malformed/truncated packets
+    and unsupported versions are counted.
+- Fixed: a v9 packet with three or more data sets stopped decoding after
+  the second (cumulative counter bug), silently losing records.
+- Collector: Linux `SO_RXQ_OVFL` reports datagrams the kernel discarded
+  because the socket buffer was full ("Unknown" where unsupported). Parse
+  exceptions count as malformed. `status()["receiver"]` carries totals and
+  per-exporter counters.
+- History writer: "not admitted" is now split into invalid records and save
+  queue full (total kept). During a database outage records wait in the
+  queue, so a long outage shows as queue full alongside the write error.
+- Traffic page: a "NetFlow receiver health" section (open when anything was
+  lost) with the counters for all exporters or the selected one, and a
+  list of exporters with loss. IPFIX keeps its own existing counters.
+- Tests: `tests/test_flw07_receiver_health.py` (13: v5/v9 gaps, late packet,
+  restart, uptime wrap, reset, template expiry, multi-data-set decode,
+  malformed, parse exceptions, real socket-buffer drops, live receive loop,
+  history split, page text); presentation test updated.
+- Unit suite 6,172 passed (4 sandbox-only failures); PostgreSQL tier 105
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
+## PATCH-20261225-10 — ADP-09 TLS chain diagnosis and verified revocation
+
+- Why: a certificate the CA has revoked (key leaked, mis-issued) still passed
+  the HTTPS check, because nothing asked the CA. And every trust failure read
+  the same "trusted path failed", so operators could not tell a server
+  missing its intermediate from a private CA the monitor doesn't trust.
+- New `tls_revocation.py`. On a handshake already verified against the
+  system trust store, central HTTPS checks ask the leaf's OCSP responder, then
+  its CRL. Addresses and issuer come from the verified chain only (plain
+  http, at most 2 each). `openssl` (already a package requirement) verifies
+  every answer with the verified issuer as the only anchor: OCSP signed by the
+  issuer or a delegated responder with OCSPSigning; CRL signed by the issuer.
+  Stale, unsigned, wrongly signed or unreadable answers are `unknown`, never
+  good and never revoked. CRL capped at 10 MB; the whole step has a 6 s
+  budget inside the worker deadline.
+- Revoked = certificate invalid (`TLS_CERT_REVOKED`), so the TLS channel goes
+  down and the existing alert opens. Good / unknown / not checked keep the
+  certificate valid and show a fixed-text note on the TLS row and in Test
+  connection (e.g. "Revocation: good (OCSP).").
+- Results cached per certificate under `$NETCONFIG_HOME/cache/tls-revocation`
+  (0600): good until the responder's next update, max 12 h; CRL good 6 h;
+  revoked 12 h; failures 15 min. Tampered entries with impossible expiry are
+  ignored. `NETCONFIG_TLS_REVOCATION=off` in /etc/default/netconfig stops
+  lookups for networks that cannot reach public CAs.
+- Trust failures now split using the chain the server sent:
+  `TLS_CHAIN_INCOMPLETE` (only the leaf sent, issuer unknown),
+  `TLS_UNTRUSTED_ROOT` (chain does not reach a trusted CA),
+  `TLS_SELF_SIGNED`. `TLS_TRUST_PATH_FAILED` remains when no chain is seen.
+- Site collector jobs do not do revocation lookups (central only). Mail,
+  LDAPS and TCP TLS checks are unchanged. ADP-09 stays partial.
+- Tests: `tests/test_adp09_tls_revocation.py` (22, real local PKI, TLS server,
+  OCSP responder and CRL endpoint: good/revoked, rogue signer, delegated
+  responder with and without OCSPSigning, stale answer, CRL fallback, forged
+  CRL, oversized CRL, cache and tampering, disabled, hung responder budget,
+  missing intermediate / untrusted root / self-signed, channel and alert);
+  D06 expectations updated for codes 18/19.
+- Unit suite 6,159 passed (4 sandbox-only failures); PostgreSQL tier 105
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
+## PATCH-20261225-09 — ADP-17 RADIUS health by Status-Server (RFC 5997)
+
+- New `radius_adapter.py`, referenced per device with `radius-check=NAME`
+  (at most 4). The shared secret lives in an OS-admin profile
+  `/etc/netconfig/radius.d/NAME.json` (`NETCONFIG_RADIUS_DIR` override):
+  secret, port, type auth|acct. Directory and file root-owned and not
+  group/other writable, file not readable by others, no symlinks. The probe
+  goes to the device address only. No user name or password is ever sent.
+- Sends Status-Server with NAS-Identifier and the Message-Authenticator RFC
+  5997 requires (3 tries, 1.5 s each). A reply counts only after its Response
+  Authenticator, and Message-Authenticator when present, match the secret;
+  spoofed or wrong-secret replies are ignored (then `unknown`,
+  REPLY_NOT_AUTHENTIC, never healthy). Access-Accept (auth) or
+  Accounting-Response (acct) = up; another authenticated code =
+  unexpected_reply (down); silence or ICMP unreachable = unreachable (down).
+- Requires Status-Server on the server (FreeRADIUS `status_server = yes`;
+  Windows NPS does not support it).
+- Wired like the other adapters (scheduler, worker, validation, Channel
+  bundle `application.radius_service`, alerts/recovery, manual runs, pauses,
+  reports, editor, SQLite and PostgreSQL). RPM creates root-owned
+  `/etc/netconfig/radius.d` (0755).
+- ADP-17 stays partial: LDAP/LDAPS and RADIUS done, DHCP still open.
+- Tests: `tests/test_adp17_radius_checks.py` (8, fake RADIUS server with
+  server-side cryptography: request format, auth/acct, spoofed reply ignored,
+  wrong secret never healthy, reject, silence, nothing listening, profile
+  rules, worker-process manual run and alerts); radius added to the native
+  PostgreSQL adapter contract test.
+- Unit suite 6,140 passed (4 sandbox-only failures); PostgreSQL tier 105
+  passed (2 need CI SSH/SNMP services). Release metadata regenerated.
+
+## PATCH-20261225-08 — ADP-22 read-only Kubernetes cluster health
+
+- New `k8s_adapter.py`, referenced per device with `k8s-check=NAME` (at
+  most 4). Access is configured by the OS administrator in a profile
+  `/etc/netconfig/kubernetes.d/NAME.json` (`NETCONFIG_K8S_DIR` override):
+  server (https only), bearer token, optional CA file and namespace. Directory
+  and file root-owned and not group/other writable; the file must not be
+  readable by others; symlinks refused; the server host must equal the device
+  address. Strict device validation reports why a profile cannot be used.
+- GET only, through a dedicated opener with no proxy and no redirects (a
+  redirect could carry the token elsewhere). Reads nodes, Deployments and
+  pods not Running/Succeeded (limit 500 each, 8 MB per response, 5 s each).
+  Only counts are kept, so a large cluster cannot create unbounded sensors:
+  nodes Ready/total, Deployments below desired replicas, problem pods, API
+  response time, truncation flag.
+- Verdict: nodes not all Ready or any unavailable Deployment = abnormal
+  (down); problem pods only = degraded (up, WARNING); 401/403 = unknown
+  (AUTH_FAILED); API unreachable = down. The saved verdict is re-checked
+  against its counts before saving.
+- Wired like the other adapters (scheduler, worker, validation, Channel
+  bundle `container.kubernetes_cluster`, alerts/recovery, manual runs,
+  pauses, reports, editor, SQLite and PostgreSQL). RPM creates root-owned
+  `/etc/netconfig/kubernetes.d` (0755).
+- Not done: per-workload drill-down, other container runtimes (Docker /
+  Podman), metrics-server resource usage.
+- Capability register: ADP-22 planned -> partial (19/134/5/2).
+- Tests: `tests/test_adp22_k8s_checks.py` (9, fake HTTPS API: verdicts,
+  GET-only with bearer, namespace scope, truncation, auth failure, redirect
+  and proxy refusal, profile rules, worker-process manual run and alerts);
+  k8s added to the native PostgreSQL adapter contract test. Unit suite 6,130
+  passed plus the metadata check after regeneration (4 sandbox-only
+  failures); PostgreSQL tier 104 passed (2 need CI SSH/SNMP services).
+  Release metadata regenerated.
+
+## PATCH-20261225-07 — ADP-24 controlled custom program sensors
+
+- New `script_adapter.py`, referenced per device with `script-check=NAME`
+  (at most 4). Registration is a file-system act by the OS administrator:
+  a program counts only when it is a regular file (not a symlink) directly
+  in the sensor directory (`/etc/netconfig/sensors.d`, overridable with
+  `NETCONFIG_SENSOR_DIR`), and both are root-owned and not group/other
+  writable. The web console can only reference a registered name; strict
+  device validation reports an unregistered or unsafe program.
+- Each run: no shell, minimal environment (PATH=/usr/bin:/bin, LANG=C),
+  device address as the only argument, cwd "/", stdin closed, own process
+  group; 10 s wall time (whole group killed), RLIMIT CPU 10 s, address space
+  256 MiB, 64 files, no file writes, no core; output capped at 64 KiB. Output
+  must be one JSON object {status: ok|warning|critical, value, message};
+  anything else is `invalid_output` (never healthy). No credentials passed.
+  Central only (never a Site assignment).
+- Wired like the other adapters (scheduler, worker process, validation,
+  Channel bundle `application.custom_program` with verdict, reported status
+  incl. WARNING, and value; alerts/recovery, manual runs, pauses, reports,
+  editor, SQLite and PostgreSQL).
+- RPM: creates root-owned `/etc/netconfig/sensors.d` (0755).
+- Capability register: ADP-24 planned -> partial (19/133/6/2).
+- Tests: `tests/test_adp24_script_sensors.py` (16, real shell programs:
+  verdicts, invalid outputs, time/output/write limits, minimal environment,
+  every registration rule, worker-process manual run and alerts); script
+  added to the native PostgreSQL adapter contract test. Unit suite 6,121
+  passed (4 sandbox-only failures); PostgreSQL tier 103 passed (2 need CI
+  SSH/SNMP services). Release metadata regenerated.
+
+## PATCH-20261225-06 — ADP-17 directory checks: LDAP / LDAPS (RADIUS and DHCP still open)
+
+- New `ldap_adapter.py`, opted in per device with `ldap-check=ldap:PORT` or
+  `ldap-check=ldaps:PORT` (each once, at most 4). Sends one anonymous
+  base-object search of the root DSE (RFC 4512) built with a small BER
+  encoder, reads SearchResultEntry/SearchResultDone, then Unbind. No bind,
+  no credentials, no writes. Records the LDAP result code, supported LDAP
+  versions, number of naming contexts, whether StartTLS
+  (1.3.6.1.4.1.1466.20037) is offered, and on LDAPS whether the certificate
+  is valid for the device host (untrusted = warning, checked on a second
+  unverified connection). Any valid LDAP answer, including a refused root
+  DSE, means the directory service is up; non-LDAP replies and no
+  connection are down. Bounded replies (64 KB), 5 s timeout, central only.
+- Wired like the other adapters (scheduler, worker, validation, Channel
+  bundle `application.ldap_service`, alerts/recovery, manual runs, pauses,
+  reports, editor, SQLite and PostgreSQL) using the shared adapter list.
+- Capability register: ADP-17 planned -> partial (19/132/7/2); RADIUS
+  (needs a shared secret) and DHCP (needs privileged ports) remain.
+- Tests: `tests/test_adp17_ldap_checks.py` (9, fake directory servers incl.
+  split replies, refused root DSE, LDAPS with untrusted and trusted test CAs,
+  worker-process manual run); ldap added to the native PostgreSQL adapter
+  contract test. Unit suite 6,104 passed (4 sandbox-only failures);
+  PostgreSQL tier 102 passed (2 need CI SSH/SNMP services). Release metadata
+  regenerated.
+
+## PATCH-20261225-05 — NET-07 measured hop-by-hop path with history
+
+- New `path_probe.py`: runs the platform `tracepath -n` (iputils, already a
+  package requirement; unprivileged UDP probes, no shell or raw socket) to the
+  device address, at most 30 hops, 60 s and 64 KB of output. Parses hops,
+  ECMP addresses (up to 4 per hop), best RTT and whether the target was
+  reached; a timeout keeps the hops seen so far.
+- Device page, Monitoring tab: "Measured path from this controller" with a
+  "Trace path now" button (operator and above, CSRF, audited). Runs in the
+  background (page refreshes while running); one trace per device per
+  minute; at most two at once on the server; a failure never leaves a row
+  running, and restart leftovers show as interrupted.
+- History table `path_traces` (SQLite and PostgreSQL; last 50 per device,
+  7 days; removed with the device, moved on rename). Hops are named when
+  they are a managed device address or an observed interface address; a
+  change against the previous trace is flagged per hop.
+- Labelled as a measurement from the controller only, separate from the saved
+  route simulation, which it never changes.
+- Not done: scheduled traces, traces from Site collectors, ICMP/TCP probe
+  modes, alerts on path change.
+- Capability register: NET-07 planned -> partial (19/131/8/2).
+- Tests: `tests/test_net07_path_probe.py` (7, incl. a real tracepath to
+  localhost when installed) and one native PostgreSQL test. The panel steps
+  aside on minimal page-rendering stand-ins (legacy self-test). Unit suite
+  6,095 passed (4 sandbox-only failures); PostgreSQL tier 101 passed (2 need
+  CI SSH/SNMP services). Release metadata regenerated.
+
+## PATCH-20261225-04 — ADP-18 mail service checks (SMTP / submission / IMAP / POP3)
+
+- Refactor first: the seven hard-coded copies of the adapter kind list in
+  `monitor.py`, `monitor_worker.py`, `monitor_persistence.py` and
+  `service_channels.py` now use one `adapter_kinds.ADAPTER_KINDS`
+  (behaviour-neutral; adapter tests unchanged).
+- New `mail_adapter.py`, opted in per device with `mail-check=PROTOCOL:PORT`
+  (smtp, submission, smtps, imap, imaps, pop3, pop3s; each once, at most 8).
+  Checks the protocol, not just the port: SMTP 220, IMAP `* OK`/`* PREAUTH`,
+  POP3 `+OK`; plain sessions query capabilities (EHLO / CAPABILITY / CAPA)
+  to record whether STARTTLS is offered; implicit-TLS ports verify the
+  certificate for the device host (an untrusted certificate is reported as
+  `tls_unverified`, a warning, after checking the protocol on a second
+  unverified connection). Statuses: ok, tls_unverified (up); rejected,
+  invalid_response, unreachable (down); unknown. No login, no credentials,
+  and no message is ever sent (no test-send feature exists); sessions end
+  with QUIT/LOGOUT. Bounded replies, 5 s timeout, central only.
+- Wired like the other adapters: scheduler jobs, worker process, strict
+  validation before save, Channel bundle `application.mail_service`
+  (availability, latency, STARTTLS offered, certificate valid), alerts and
+  recovery, manual "Run checks", Stop-check cadence, notification pauses,
+  availability reports, editor group, SQLite and PostgreSQL.
+- Capability register: ADP-18 planned -> partial (19/130/9/2).
+- Tests: `tests/test_adp18_mail_checks.py` (17, local fake servers incl.
+  TLS with untrusted and trusted test CAs, and a worker-process manual run);
+  mail added to the native PostgreSQL adapter contract test. Unit suite
+  6,088 passed (4 sandbox-only failures); PostgreSQL tier 100 passed (2 need
+  CI SSH/SNMP services). Release metadata regenerated.
+
+## PATCH-20261225-03 — NOC-08 compare interface traffic across devices
+
+- New Monitor → Compare page (`/compare`, any signed-in role, read-only GET):
+  up to six device interfaces (incoming or outgoing) on one time axis
+  (UTC+8) for 1h / 6h / 24h / 7d windows (60 s / 5 min / 10 min / 1 h
+  intervals).
+- `series_compare.compare` averages every series into the same interval
+  grid from the seven-day history database when configured, otherwise the
+  local interface samples. An interval with no sample is a gap (the line
+  breaks; isolated points are dots), never zero. Per series: min, average,
+  max, latest and coverage (share of intervals with data); the page names
+  the source and interval.
+- Inline SVG chart, no external scripts.
+- Not done: other metric types (ping latency, sensor channels), per-series
+  colours chosen by the user, export.
+- Capability register: NOC-08 planned -> partial (19/129/10/2).
+- Tests: `tests/test_noc08_compare.py` (9). Unit suite 6,070 passed
+  (4 sandbox-only failures). Release metadata regenerated.
+
+## PATCH-20261225-02 — NET-10 BGP/OSPF neighbour session monitoring
+
+- `snmp.poll_routing_neighbors`: walks the standard BGP4-MIB `bgpPeerTable`
+  (state, admin status, remote AS, established time, transitions) and
+  OSPF-MIB `ospfNbrTable` (router ID, state, events), IPv4 peers; unnumbered
+  OSPF neighbours keyed `ifindex:N`; agents without these MIBs return none.
+  Runs inside the existing network-table step for network devices; a failed
+  walk keeps the saved view and never fails the other tables.
+- New shared table `routing_neighbors` (SQLite and PostgreSQL), saved through
+  the existing durable SNMP cycle as an optional part of the network-table
+  payload (older staged payloads still validate), verified after writing,
+  fenced against older polls, cleaned on device delete and moved on rename.
+  A complete empty walk replaces the view.
+- `routing_neighbors.record_transitions` runs in the same save transaction:
+  a neighbour that was Established (BGP) or Full (OSPF) and leaves that
+  state, or disappears (OSPF drops lost adjacencies from its table), records
+  a MAJOR `ROUTING_NEIGHBOR` event that opens one alert; Established/Full
+  again records a recovery that resolves it. Admin-stopped BGP peers and
+  never-up neighbours (including the first poll) do not alert.
+- Device page (SNMP tab): "Routing neighbors" table (protocol, neighbor,
+  AS/router ID, state, up for, transitions, observed).
+- Not covered: IPv6 BGP peers (BGP4V2/vendor MIBs), route-count changes,
+  Site-collected devices, per-neighbour alert opt-out.
+- Capability register: NET-10 planned -> partial (19/128/11/2).
+- Tests: `tests/test_net10_routing_neighbors.py` (6, incl. two full polls)
+  and one native PostgreSQL test (poll, save, alert, resolve). Unit suite
+  6,061 passed (4 sandbox-only failures); PostgreSQL tier 99 passed (2 need
+  CI SSH/SNMP services). Release metadata regenerated.
+
+## PATCH-20261225-01 — Per-exporter NetFlow sampling rate for exporters that do not report it
+
+- Settings → NetFlow gains "Sampling rate for exporters that do not report
+  it": one `ADDRESS N` per line (`ADDRESS = N`, `ADDRESS 1:N` and `#`
+  comments accepted), validated (IP address, N 2–16,777,216, no duplicates,
+  at most 256) and saved as `netflow_sampling_overrides` {canonical IP: N}.
+  Admin only, through the existing settings save; a rejected save keeps the
+  typed text on screen.
+- The collector reads the table on every packet, so a saved rate applies to
+  new flows without a restart. It is used only when the exporter reports no
+  rate (a reported rate always wins); such flows are scaled by N, marked
+  `sampling_source` = `operator`, saved with that rate in history and labelled
+  estimates on the traffic page. Malformed saved values are ignored. Saved
+  history is not rewritten.
+- Tests: 4 more in `tests/test_flw06_sampling_time.py` (parsing, precedence,
+  v5 and v9, settings save/reject/admin-only). Unit suite 6,056 passed
+  (4 sandbox-only failures). Release metadata regenerated.
+
 ## PATCH-20261224-01 — FLW-06 NetFlow sampling and exporter time
 
 - Sampling: v5 header sampling interval, v9 sampler options (SAMPLING_INTERVAL

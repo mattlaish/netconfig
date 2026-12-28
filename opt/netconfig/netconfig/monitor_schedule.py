@@ -189,6 +189,30 @@ def jobs_for(dev, *, central=True):
         from .cloud_read_adapter import configured as cloud_configured
         for (_,target),expected in cloud_configured(dev).items():
             jobs.append({**common,"kind":"cloud_read","target":target,"expected":expected,"timeout":3.0})
+    if central and "system" in types:
+        from .mail_adapter import configured as mail_configured, TIMEOUT as MAIL_TIMEOUT
+        for (_,target),expected in mail_configured(dev).items():
+            jobs.append({**common,"kind":"mail","target":target,"expected":expected,"timeout":MAIL_TIMEOUT})
+    if central and "system" in types:
+        from .ldap_adapter import configured as ldap_configured, TIMEOUT as LDAP_TIMEOUT
+        for (_,target),expected in ldap_configured(dev).items():
+            jobs.append({**common,"kind":"ldap","target":target,"expected":expected,"timeout":LDAP_TIMEOUT})
+    if central and "system" in types:
+        from .script_adapter import configured as script_configured, TIMEOUT as SCRIPT_TIMEOUT
+        for (_,target),expected in script_configured(dev).items():
+            jobs.append({**common,"kind":"script","target":target,"expected":expected,"timeout":SCRIPT_TIMEOUT})
+    if central and "system" in types:
+        from .k8s_adapter import configured as k8s_configured, TIMEOUT as K8S_TIMEOUT
+        for (_,target),expected in k8s_configured(dev).items():
+            jobs.append({**common,"kind":"k8s","target":target,"expected":expected,"timeout":3*K8S_TIMEOUT})
+    if central and "system" in types:
+        from .radius_adapter import configured as radius_configured, TIMEOUT as RADIUS_TIMEOUT
+        for (_,target),expected in radius_configured(dev).items():
+            jobs.append({**common,"kind":"radius","target":target,"expected":expected,"timeout":RADIUS_TIMEOUT})
+    if central and "system" in types:
+        from .http_content_adapter import configured as http_content_configured, TIMEOUT as HTTP_CONTENT_TIMEOUT
+        for (_,target),expected in http_content_configured(dev).items():
+            jobs.append({**common,"kind":"http_content","target":target,"expected":expected,"timeout":HTTP_CONTENT_TIMEOUT})
     for job in jobs:
         job["key"] = hashlib.sha256(json.dumps(job, sort_keys=True).encode()).hexdigest()
     return jobs
@@ -495,7 +519,7 @@ class MonitorSchedule:
             return
         for row in rows:
             if row.get("target") != job["target"] or row.get("kind") not in (
-                    {"ping"} if job["kind"] == "ping" else {job["kind"]} if job["kind"] in {"port","dns","ntp","sql_health","vcenter","hyperv","azure_health","cloud_read"} else {"http", "tls"}):
+                    {"ping"} if job["kind"] == "ping" else {job["kind"]} if job["kind"] in {"port","dns","ntp","sql_health","vcenter","hyperv","azure_health","cloud_read","mail","ldap","script","k8s","radius","http_content"} else {"http", "tls"}):
                 raise ValueError("Network result does not match its assignment")
         if job["kind"] == "ping":
             if len(rows) != 1 or rows[0].get("status") not in {"up","down","unknown"}:

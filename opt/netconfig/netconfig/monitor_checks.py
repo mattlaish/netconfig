@@ -8,12 +8,18 @@ from . import appmon, portmon
 
 def advanced_checks(dev, *, strict=False):
     """Parse existing explicit central adapter markers using their own validators."""
-    from . import (dns_adapter, ntp_adapter, sql_health_adapter, vcenter_adapter,
+    from . import (dns_adapter, ntp_adapter, sql_health_adapter, vcenter_adapter, mail_adapter, ldap_adapter, script_adapter, k8s_adapter, radius_adapter, http_content_adapter,
                    hyperv_adapter, azure_health_adapter, cloud_read_adapter)
     result = {}
-    for adapter in (dns_adapter, ntp_adapter, sql_health_adapter, vcenter_adapter,
+    for adapter in (dns_adapter, ntp_adapter, sql_health_adapter, vcenter_adapter, mail_adapter, ldap_adapter, script_adapter, k8s_adapter, radius_adapter, http_content_adapter,
                     hyperv_adapter, azure_health_adapter, cloud_read_adapter):
         result.update(adapter.configured(dev, strict=strict))
+    if strict:
+        # Process checks are SNMP sensors, not saved check targets; validate the syntax only.
+        from .host_processes import configured as process_checks
+        from .windows_services import configured as service_checks
+        process_checks(dev, strict=True)
+        service_checks(dev, strict=True)
     return result
 
 
@@ -205,7 +211,7 @@ def sync_inventory_config(conn, before, after):
 
 # Configuration lineage only. Historical observations lack this UUID and must
 # never be attributed by matching a name, target string or timestamp.
-_IDENTITY_KINDS = frozenset(('port', 'http', 'dns', 'ntp', 'sql_health',
+_IDENTITY_KINDS = frozenset(('port', 'http', 'dns', 'ntp', 'sql_health', 'mail', 'ldap', 'script', 'k8s', 'radius', 'http_content',
                              'vcenter', 'hyperv', 'azure_health', 'cloud_read'))
 
 
@@ -316,6 +322,14 @@ EDITOR_GROUPS = (
     ('hyperv', 'Hyper-V', ('hyperv-read=',)),
     ('azure', 'Azure health', ('azure-health=',)),
     ('cloud', 'Cloud read', ('cloud-read=',)),
+    ('mail', 'Mail services', ('mail-check=',)),
+    ('ldap', 'Directory (LDAP)', ('ldap-check=',)),
+    ('script', 'Custom program sensors', ('script-check=',)),
+    ('k8s', 'Kubernetes cluster', ('k8s-check=',)),
+    ('radius', 'RADIUS', ('radius-check=',)),
+    ('http_content', 'HTTP content / JSON', ('http-check=',)),
+    ('process', 'Processes (SNMP)', ('process=',)),
+    ('winservice', 'Windows services (SNMP)', ('winservice=',)),
 )
 EDITOR_FIELDS = ('monitor_editor', 'monitor_editor_token', 'monitor_replace',
                  'monitor_edit_http', 'monitor_edit_http_row', 'monitor_edit_http_status', 'monitor_edit_ntp_limit') + tuple('monitor_edit_'+kind for kind, _, _ in EDITOR_GROUPS)
