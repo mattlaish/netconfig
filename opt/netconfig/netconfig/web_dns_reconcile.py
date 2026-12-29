@@ -2,6 +2,7 @@
 import csv
 import io
 from html import escape as _e
+from urllib.parse import quote as _q
 
 from . import dns_reconcile
 from .web_ui import _fmt_ts
@@ -18,7 +19,7 @@ def _safe(value):
 def _who(row):
     if not row["device"]:
         return '<span class="muted">observed</span>'
-    return f'<a href="/device?name={_e(row["device"])}">{_e(row["device"])}</a>'
+    return f'<a href="/device?name={_q(row["device"], safe="")}">{_e(row["device"])}</a>'
 
 
 def csv_text(run):

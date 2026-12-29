@@ -2,6 +2,7 @@
 import csv
 import io
 from html import escape as _e
+from urllib.parse import quote as _q
 
 from .hardware_mib import hardware_inventory
 from .web_ui import _fmt_ts
@@ -84,7 +85,7 @@ def page(handler, query, sess):
                                       ("Cache-Control", "no-store")])
     chassis = [r for r in rows if r["class"] in ("chassis", "stack")]
     body = "".join(
-        f'<tr><td><a href="/device?name={_e(r["device"])}">{_e(r["device"])}</a></td><td>{_e(r["class"])}</td>'
+        f'<tr><td><a href="/device?name={_q(r["device"], safe="")}">{_e(r["device"])}</a></td><td>{_e(r["class"])}</td>'
         f'<td>{_cell(r["model"])}</td><td>{_cell(r["serial"])}</td><td>{_cell(r["software_rev"])}</td>'
         f'<td class="muted">{_e(r["observed_utc"] or "—")}</td></tr>' for r in chassis)
     snmp = sum(1 for d in handler.manager.inv.all() if d.get("snmp_version"))

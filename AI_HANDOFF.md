@@ -1,3 +1,27 @@
+# 2026-12-28 — DSC-04 fixes, project-wide hygiene, and DSC-05..DSC-10 completion
+
+See `patch.md` `PATCH-20261228-01` for full file list and verification details.
+
+## Completed & verified (Python 3.11.2 sandbox)
+- **DSC-04**: transaction atomicity (tag + checks + writes in `write_transaction`), complete `undo()` (tag removal + `groups_added` rollback respecting `monitor_device_policies`), `rename()` / `delete()` sync in `inventory.py`, union-find connected components, bulk ENTITY-MIB query (no N+1), `type_mismatch` & `open_alerts` display, URL encoding, fixed intro copy, `action` allowlist.
+- **Project-wide hygiene**: `inventory.rename()` (+25 current-state tables) and `inventory.delete()` (+23 live-state/policy/hold tables, keeping forensic history) guarded by `_has_table()`; fixed remaining 5 unquoted `href` query links (0 left in `opt/netconfig/netconfig/`); added `action` allowlist (`save`/`test`) in `web_siem_forward.py`.
+- **DSC-05..DSC-10**:
+  - DSC-05: 10-min review expiry guard, `candidate_status()`, `eligible_hosts()`, `/discovery` badges/CSV prefill, template polling labels, `enables_polling` metadata.
+  - DSC-06: unchanged (`source_present`, create-only).
+  - DSC-07 / DSC-08: `device_type_for()`, `check_field_isolation()`, `describe_pack()` in `template_catalog.py`.
+  - DSC-09: `credential_preflight.py` (no secret storage/logging, 4 error categories, real loopback-tested HTTP/HTTPS + SSH banner + SNMP dispatch) + `/credential-preflight` Web form (`web_credential_preflight.py`, `web.py`).
+  - DSC-10: `diff_runs()`, `pending_queue()`, `due_scheduled_ranges()`, opt-in `run_due_rescans()`, and `/discovery` pending review queue panel.
+- **Tests run**: `py_compile` PASS across all changed/new files; live SQLite checks PASS for `device_merge` & `inventory`; `pytest tests/test_dsc05_discovery_review.py tests/test_dsc07_to_dsc10.py -v` **9 passed**.
+
+## Still missing / NOT_RUN
+- Run full pytest suite on **Python 3.12+** (this sandbox has 3.11.2, so `web.py`/`web_ui.py` HTTP tests cannot import here).
+- Direct unsaved SNMPv2c/v3 GET helper in `snmp.py` and interactive unsaved SSH password auth (both honestly return `unsupported` in `live_runner()`).
+- Unattended background scheduler loop calling `run_due_rescans()` (intentionally opt-in only).
+- `merged-into:` banner on `/device?name=...` page; auto-closing pre-existing open alerts on merged duplicates; PRG `303 Redirect` for `web_device_merge` / `web_compliance_exceptions` / `web_siem_forward` (currently `200` to keep existing tests green).
+- DSC-04 multi-address alias model; `SITE-05`, `SITE-08`, `SITE-14`, `NET-09` (`planned`); live AlmaLinux 10 / real devices / PostgreSQL HA / RPM rebuild; aligning stale dates in `RELEASE_MANIFEST.json` / `CLAUDE.md` / `README.md`.
+
+---
+
 # 2026-12-22 — Capability statuses refreshed; native PostgreSQL tier run
 
 See `patch.md` PATCH-20261222-01. Register now 19/125/14/2. The four native

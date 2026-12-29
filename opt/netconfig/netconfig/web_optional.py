@@ -296,6 +296,25 @@ class WebOptionalMixin:
                      '<label>Reason</label><input name=reason required maxlength=300>'
                      '<button name=action value=approve-range>Approve range</button></form>')
         body += '</div>'
+        pq = discovery.pending_queue(self.manager, now)
+        if pq['items'] or pq['pending_runs']:
+            qrows = ''.join(
+                '<tr><td><code>' + e(it['scope_key']) + '</code></td>'
+                + '<td>' + (', '.join(e(h) for h in it['new']) or '—') + '</td>'
+                + '<td>' + (', '.join(e(h) for h in it['disappeared']) or '—') + '</td>'
+                + '<td class=muted>' + e(it['latest_run_id'][:8]) + ' (' + e(it['latest_state']) + ')</td></tr>'
+                for it in pq['items']
+            )
+            body += (
+                '<div class=panel><h2>Pending discovery review queue</h2>'
+                f'<p class=muted>{pq["pending_runs"]} pending/reviewed run(s)'
+                + (f' ({pq["stale_runs"]} expired)' if pq['stale_runs'] else '')
+                + f' · {pq["new_count"]} newly appeared · {pq["disappeared_count"]} disappeared since prior scan. '
+                  'No reply is not proof of absence; nothing is enrolled or removed automatically.</p>'
+                + ('<table><tr><th>Scope</th><th>Newly appeared</th><th>Disappeared</th><th>Latest run</th></tr>' + qrows + '</table>'
+                   if qrows else '')
+                + '</div>'
+            )
         body += ('<div class=panel><h2>Manual IPv4 discovery</h2><p>Approve literal unicast scope and exclusions first. '
                  'Outside an approved range: at most 16 destinations. One packet per host, no automatic device enrollment. '
                  'No reply is not proof of absence.</p>'
@@ -314,9 +333,19 @@ class WebOptionalMixin:
                      f'<input type=hidden name=token value="{e(token)}"><button name=action value=scan>Run reviewed discovery</button></form></div>')
         for run in discovery.runs(self.manager):
             progress=f" — {len(run['results'])} of {len(run['plan']['hosts'])} addresses so far; reload to update" if run['state']=='RUNNING' else ''
-            body += '<div class=panel><h2>Discovery '+e(run['id'])+'</h2><p>'+e(run['state'])+progress+'</p><table><tr><th>Address</th><th>Observation</th><th>Saved identity hints</th></tr>'
+            elig_hosts=discovery.eligible_hosts(run,now)
+            status_labels={'eligible':('b-ok','eligible'),'already_managed':('b-dim','already managed'),
+                           'conflict':('b-bad','conflict'),'expired':('b-chg','expired'),
+                           'no_evidence':('b-dim','no evidence')}
+            body += ('<div class=panel><h2>Discovery '+e(run['id'])+'</h2><p>'+e(run['state'])+progress
+                     +f' · <span class=muted>{len(elig_hosts)} eligible for reviewed enrollment</span></p>'
+                     '<table><tr><th>Address</th><th>Observation</th><th>Enrollment status</th><th>Saved identity hints</th></tr>')
             for result in run['results']:
-                body += '<tr><td>'+e(result['host'])+'</td><td>'+e(result['state'])+'</td><td><pre>'+e(json.dumps(result['hints'],indent=2))+'</pre></td></tr>'
+                c_state=discovery.candidate_status(result,now)
+                badge_cls,badge_txt=status_labels.get(c_state,('b-dim',c_state))
+                body += ('<tr><td>'+e(result['host'])+'</td><td>'+e(result['state'])+'</td>'
+                         f'<td><span class="badge {badge_cls}">{e(badge_txt)}</span></td>'
+                         '<td><pre>'+e(json.dumps(result['hints'],indent=2))+'</pre></td></tr>')
             body += '</table>'
             if run['state']=='PENDING_REVIEW':
                 body += (f'<form method=post action="/discovery-action">{self._csrf_field()}'
@@ -325,12 +354,22 @@ class WebOptionalMixin:
                 body += (f'<form method=post action="/discovery-action">{self._csrf_field()}'
                          f'<input type=hidden name=run value="{e(run["id"])}"><label>Dismissal reason</label><input name=reason required maxlength=512><button name=action value=dismiss>Dismiss without enrollment</button></form>')
             if run['state']=='REVIEWED' and optional_features.enabled(self.manager,'device_templates'):
-                choices=''.join(f'<option value="{e(t["name"])}">{e(t["name"])}</option>' for t in DeviceTemplates(self.manager).all())
+                def _template_enabled_flag(tpl):
+                    try:
+                        return json.loads(tpl.get('data') or '{}').get('enabled') is True
+                    except (TypeError, ValueError):
+                        return False
+                choices=''.join(
+                    f'<option value="{e(t["name"])}">{e(t["name"])}'
+                    + (' (enabled — starts polling)' if _template_enabled_flag(t) else ' (disabled)')
+                    + '</option>' for t in DeviceTemplates(self.manager).all())
                 if choices:
+                    prefill='\n'.join(f'disc-{h.replace(".","-")},{h}' for h in elig_hosts)
                     body += (f'<form method=post action="/discovery-action">{self._csrf_field()}'
                              f'<input type=hidden name=run value="{e(run["id"])}"><label>Setup template</label><select name=name>{choices}</select>'
                              '<label>Reviewed candidates (name,host CSV; only positive unconflicted literal addresses)</label>'
-                             '<textarea name=devices required maxlength=4096></textarea>'+self._template_classification_field()+'<button name=action value=template>Preview candidate enrollment</button></form>')
+                             f'<textarea name=devices required maxlength=4096>{e(prefill)}</textarea>'
+                             +self._template_classification_field()+'<button name=action value=template>Preview candidate enrollment</button></form>')
             body += '</div>'
         return self._send(self._page('Manual discovery',body,sess,flash=flash),status)
 

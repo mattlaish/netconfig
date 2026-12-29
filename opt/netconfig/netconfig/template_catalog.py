@@ -57,3 +57,55 @@ def saved_selection(metadata):
     if canonical != metadata:
         raise ValueError('Noncanonical saved review pack.')
     return canonical
+
+
+DEVICE_TYPES = {
+    'router': 'network',
+    'switch': 'network',
+    'firewall': 'network',
+    'linux': 'system',
+    'windows': 'system',
+    'application': 'application',
+}
+
+# Explicit field-isolation rules (DSC-08: classification fields must not cross-contaminate).
+_DISALLOWED_FIELDS = {
+    'application': frozenset({'snmp_version', 'snmp_community', 'vpn', 'interface_alerts', 'hardware'}),
+    'linux': frozenset({'vpn', 'interface_alerts'}),
+    'windows': frozenset({'vpn', 'interface_alerts'}),
+    'router': frozenset({'http', 'tls'}),
+    'switch': frozenset({'vpn', 'http', 'tls'}),
+    'firewall': frozenset({'http', 'tls'}),
+}
+
+
+def device_type_for(preset):
+    """Return the canonical inventory device_type for a review-pack family."""
+    if type(preset) is not str or preset not in DEVICE_TYPES:
+        raise ValueError('Choose a known review pack family.')
+    return DEVICE_TYPES[preset]
+
+
+def check_field_isolation(preset, field_names):
+    """Reject cross-family fields (e.g. SNMP/VPN fields on an application template)."""
+    if type(preset) is not str or preset not in _DISALLOWED_FIELDS:
+        raise ValueError('Choose a known review pack family.')
+    forbidden = sorted(set(field_names or ()) & _DISALLOWED_FIELDS[preset])
+    if forbidden:
+        raise ValueError(
+            f"Fields not allowed for {preset} templates: {', '.join(forbidden)}."
+        )
+    return True
+
+
+def describe_pack(preset, selected):
+    """Return canonical pack metadata with human-readable labels for UI/preview."""
+    canonical = selection(preset, selected)
+    return {
+        **canonical,
+        'device_type': device_type_for(preset),
+        'items': [
+            {'id': key, 'label': CAPABILITIES[key][0], 'note': CAPABILITIES[key][1]}
+            for key in canonical['selected']
+        ],
+    }

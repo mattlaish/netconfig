@@ -1,3 +1,36 @@
+## PATCH-20261228-01 — DSC-04 fixes, project-wide hygiene, and DSC-05..DSC-10 completion
+
+- **DSC-04 fixes (`device_merge.py`, `web_device_merge.py`, `inventory.py`, `tests/test_dsc04_device_merge.py`)**:
+  - Moved `merged-into:<keep>` tag update, `shared_evidence()`, active-merge check, `prior_enabled` and `group_members` reads inside `write_transaction(conn)` (eliminates partial commits and TOCTOU races).
+  - Completed `undo()`: verifies duplicate still exists, clears `merged-into:` tag, restores `prior_enabled`, and removes `groups_added` from `keep` unless bound in `monitor_device_policies` (`groups_kept` audited).
+  - Updated `inventory.rename()` to rewrite `merged-into:<old>` tags to `merged-into:<new>`, and `inventory.delete()` to close active `device_merges` rows (`undone_by='device deleted'`).
+  - Changed `candidates()` grouping to union-find connected components; removed N+1 per-device `mib_values` queries via `_bulk_entity_serials()` and `only_devices`; added `type_mismatch` and `open_alerts` counts.
+  - Fixed backwards intro copy in `web_device_merge.py`, URL-encoded `_dev(name)` with `urllib.parse.quote(..., safe="")`, added strict `action` allowlist (`merge`/`undo`), and added weak-match / type-mismatch warnings with `confirm(...)`.
+- **Project-wide fixes (`inventory.py`, `web_advisories.py`, `web_dhcp_leases.py`, `web_dns_reconcile.py`, `web_firmware.py`, `web_hardware_inventory.py`, `web_siem_forward.py`)**:
+  - Added `_has_table()` (SQLite/PostgreSQL compatible) to `inventory.py`.
+  - Extended `inventory.rename()` to cascade 25 additional current-state/evidence tables and `inventory.delete()` to clear 23 live-state/policy/hold tables (retaining historical/audit records such as `runs`, `job_results`, `change_requests`, `alerts`, `operational_alerts`, `endpoint_sightings`, `endpoint_moves`).
+  - Replaced the remaining 5 unquoted `href` query parameters (`_e()` -> `quote(..., safe="")`); static rescan confirms `0` remaining in `opt/netconfig/netconfig/`.
+  - Added explicit `action` allowlist (`save`/`test`) in `web_siem_forward.py`.
+- **DSC-05..DSC-10 additions (`manual_discovery.py`, `device_templates.py`, `template_catalog.py`, `credential_preflight.py`, `web_credential_preflight.py`, `web_optional.py`, `web.py`, `tests/test_dsc05_discovery_review.py`, `tests/test_dsc07_to_dsc10.py`)**:
+  - **DSC-05**: `manual_discovery.review()` rejects runs older than 10 minutes (`REVIEW_WINDOW_SECONDS = 600`); added `candidate_status()` and `eligible_hosts()` (excluding already-managed, conflicting, no-evidence, expired, and shared-MAC hosts); `/discovery` shows eligibility badges, prefills eligible CSV, and marks templates `(disabled)` vs `(enabled — starts polling)`; `device_templates.preview()` exposes `enables_polling`.
+  - **DSC-06**: existing `create_only=True` snapshot enrollment retained unchanged (`source_present`).
+  - **DSC-07 / DSC-08**: added `device_type_for()`, `check_field_isolation()` and `describe_pack()` to `template_catalog.py` (rejects cross-family fields such as SNMP/VPN on `application` templates).
+  - **DSC-09**: added `credential_preflight.py` (never stores/logs secrets; classifies `ok`, `auth_error`, `permission_error`, `protocol_error`, `unsupported`; includes zero-dep HTTP/HTTPS, SSH TCP banner, and SNMP dispatch in `live_runner()`) and wired `/credential-preflight` (`web_credential_preflight.py`, `manage_devices` + CSRF + `Cache-Control: no-store`, audits outcome metadata only).
+  - **DSC-10**: added `diff_runs()`, `pending_queue()`, `due_scheduled_ranges()`, and strictly opt-in `run_due_rescans()` (off by default unless `discovery_rescan_enabled=True` and `discovery_rescan_intervals` maps `range_id` -> hours); added **Pending discovery review queue** panel to `/discovery`.
+- **Verification (executed in Python 3.11.2 sandbox)**:
+  - `py_compile` PASS across all modified and new files.
+  - Static rescan: 0 unquoted `href` query parameters remaining in `opt/netconfig/netconfig/`.
+  - Live SQLite checks PASS: `device_merge` (connected components, `type_mismatch`, atomic merge, rename tag sync, full undo, delete closeout) and `inventory.rename()` / `inventory.delete()` cascades.
+  - `pytest tests/test_dsc05_discovery_review.py tests/test_dsc07_to_dsc10.py -v`: **9 passed** (includes live loopback HTTP 200/401/403 preflight and opt-in `run_due_rescans()`).
+- **Still missing / unverified**:
+  - Full Python 3.12+ pytest suite (`web.py` / `web_ui.py` use Python 3.12 PEP 701 f-strings and cannot be imported under this sandbox's Python 3.11.2).
+  - Interactive unsaved SSH password auth and direct unsaved SNMPv2c/v3 GET helper in `snmp.py` (currently honestly report `unsupported` in `live_runner()`).
+  - No unattended background scheduler loop calling `run_due_rescans()` by default (explicit opt-in trigger only).
+  - `device_merge.merge()` does not auto-close pre-existing open alerts on the duplicate (open alert count is shown in candidate cards); `/device?name=...` page has no `merged-into:` banner yet.
+  - PRG `303 Redirect` on `web_device_merge.py`, `web_compliance_exceptions.py`, `web_siem_forward.py` kept at `200` to preserve existing test contracts.
+  - Multi-address alias model (DSC-04), the 4 `planned` items (`SITE-05`, `SITE-08`, `SITE-14`, `NET-09`), live AlmaLinux 10 / real network devices / native PostgreSQL HA qualification, and RPM rebuild remain open.
+  - High-level status docs (`RELEASE_MANIFEST.json`, `CLAUDE.md`, `README.md`) still carry older dates and have not been regenerated with a new release identity.
+
 ## PATCH-20261227-05 — DSC-04 duplicate devices: candidates, manual merge, undo
 
 - Why: the same switch or firewall added twice (SVI and loopback, in-band

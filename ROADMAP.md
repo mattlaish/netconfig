@@ -1111,7 +1111,7 @@ I=1、V=19（暫定）、P=121、N=19。I+V=20/160=12.5%（非正式接受或工
 - 原始驗收：同設備多個位址可人工合併，避免重複負載。
 - 來源查核入口：`opt/netconfig/netconfig/manual_discovery.py`；`opt/netconfig/netconfig/inventory.py`；`opt/netconfig/netconfig/network_intelligence.py`。
 - 測試與證據：`tests/test_parity03_channel_rollout_scheduled_maintenance.py`（測試定義存在，本候選 final selected 未執行此模組）；`tests/test_parity03_policy_presets.py`（測試定義存在，本候選 final selected 未執行此模組）。
-- 整合現況及剩餘：被動 MAC 衝突拒絕；序號、多址 alias 與人工合併待做。。
+- 整合現況及剩餘：已實作 `device_merge.py`／`web_device_merge.py`（序號／MAC／sysName+sysObjectID 連通元件偵測、人工合併與完整 Undo、更名/刪除連動、交易原子化）；多址 alias 與實機驗證待做。
 
 ### DSC-05 — 發現後審查再納管
 
@@ -1120,7 +1120,7 @@ I=1、V=19（暫定）、P=121、N=19。I+V=20/160=12.5%（非正式接受或工
 - 原始驗收：未確認設備不能自行長期輪詢。
 - 來源查核入口：`opt/netconfig/netconfig/manual_discovery.py`；`opt/netconfig/netconfig/web_optional.py`；`opt/netconfig/netconfig/device_templates.py`。
 - 測試與證據：`tests/test_parity03_inheritance_discovery.py`（測試定義存在，本候選 final selected 未執行此模組）。
-- 整合現況及剩餘：待審、dismiss、create-only 與 stale refusal；驗證入管和權限。。
+- 整合現況及剩餘（2026-12-28）：已補上審查 10 分鐘過期擋下、`candidate_status()` / `eligible_hosts()`、`/discovery` 資格 badge 與預填、`enables_polling` 標註；剩餘：Python 3.12+ 完整 HTTP 測試與實機驗證。
 
 ### DSC-06 — 設定快照範本批次新增
 
@@ -1138,7 +1138,7 @@ I=1、V=19（暫定）、P=121、N=19。I+V=20/160=12.5%（非正式接受或工
 - 原始驗收：CPU、Memory、介面、VPN、硬體與告警介面可選。
 - 來源查核入口：`opt/netconfig/netconfig/device_templates.py`；`opt/netconfig/netconfig/vendor_profiles.py`。
 - 測試與證據：`tests/test_parity03_policy_presets.py`（測試定義存在，本候選 final selected 未執行此模組）。
-- 整合現況及剩餘：三種 Network disabled starter preset；非完整監控包。。
+- 整合現況及剩餘（2026-12-28）：已補上 `device_type_for()`、`check_field_isolation()` 與 `describe_pack()`；剩餘：完整可執行監控包擴充與實機驗證。
 
 ### DSC-08 — Linux／Windows／Application 範本包
 
@@ -1147,7 +1147,7 @@ I=1、V=19（暫定）、P=121、N=19。I+V=20/160=12.5%（非正式接受或工
 - 原始驗收：按能力選資源、服務和網址，分類欄位不串用。
 - 來源查核入口：`opt/netconfig/netconfig/device_templates.py`；`opt/netconfig/netconfig/service_channels.py`。
 - 測試與證據：`tests/test_parity03_policy_presets.py`（測試定義存在，本候選 final selected 未執行此模組）。
-- 整合現況及剩餘：Linux/Windows/Application starter；完整資源服務組合待做。。
+- 整合現況及剩餘（2026-12-28）：已補上 `device_type_for()`、`check_field_isolation()`（禁止跨類型欄位串用）與 `describe_pack()`；剩餘：完整資源服務組合與實機驗證。
 
 ### DSC-09 — 憑證與權限預先測試
 
@@ -1156,16 +1156,16 @@ I=1、V=19（暫定）、P=121、N=19。I+V=20/160=12.5%（非正式接受或工
 - 原始驗收：測試未儲存值，區分認證、權限、協定與不支援。
 - 來源查核入口：`opt/netconfig/netconfig/device_templates.py`；`opt/netconfig/netconfig/vault.py`；`opt/netconfig/netconfig/web_optional.py`。
 - 測試與證據：`tests/test_parity03_policy_presets.py`（測試定義存在，本候選 final selected 未執行此模組）；`tests/test_optional_templates.py`（測試定義存在，本候選 final selected 未執行此模組）。
-- 整合現況及剩餘：Vault reference preflight；真實未保存設定權限/連線測試缺（6）。。
+- 整合現況及剩餘（2026-12-28）：已新增 `credential_preflight.py` 與 `/credential-preflight` Web 表單（不存密鑰、四類錯誤分類、HTTP/HTTPS 實測 PASS）；剩餘：互動式 SSH 密碼驗證與 `snmp.py` 未儲存憑證單點 GET helper（目前誠實回報 `unsupported`）。
 
 ### DSC-10 — 定期發現與待審清單
 
-**未確認專用實作**；原清冊 `planned`。
+**部分實作**；`PRODUCT_CAPABILITIES.json` 現況為 `partial`（原清冊 `planned`）。
 
 - 原始驗收：重掃不重複建立，新出現和消失設備有待辦。
 - 來源查核入口：`opt/netconfig/netconfig/manual_discovery.py`；`opt/netconfig/netconfig/monitor_schedule.py`。
 - 測試與證據：`tests/test_parity03_inheritance_discovery.py`（測試定義存在，本候選 final selected 未執行此模組）。
-- 整合現況及剩餘：只有手動 scan/runs/review；未確認定期重掃及新/消失設備待審。。
+- 整合現況及剩餘（2026-12-28）：已補上 `diff_runs()`、`pending_queue()`、`/discovery` 待審差異面板、`due_scheduled_ranges()` 與 opt-in `run_due_rescans()`（預設關閉）；剩餘：預設關閉的背景排程自動觸發迴圈與實機驗證。
 
 ## SLA — 可用率、歷史與 SLA
 
