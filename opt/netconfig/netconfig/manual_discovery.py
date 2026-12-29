@@ -299,9 +299,57 @@ def runs(manager):
         'SELECT * FROM manual_discovery_runs ORDER BY created DESC LIMIT 100').fetchall()]
 
 
+REVIEW_WINDOW_SECONDS = 600
+
+
+def candidate_status(result, now=None):
+    """Classify one saved discovery observation for DSC-05 review UI."""
+    now = time.time() if now is None else float(now)
+    hints = result.get('hints') or {}
+    state = result.get('state') or 'UNKNOWN'
+    observed_at = result.get('observed_at')
+    if state == 'ALREADY_MANAGED':
+        return 'already_managed'
+    if hints.get('conflict') or hints.get('hints_truncated'):
+        return 'conflict'
+    if not isinstance(observed_at, (int, float)) or not 0 <= now - observed_at <= REVIEW_WINDOW_SECONDS:
+        return 'expired'
+    if state != 'RESPONDED' and not hints.get('arp'):
+        return 'no_evidence'
+    return 'eligible'
+
+
+def eligible_hosts(run, now=None):
+    """Return list of candidate host strings eligible for reviewed enrollment."""
+    now = time.time() if now is None else float(now)
+    results = run.get('results') if isinstance(run, dict) else []
+    if not isinstance(results, list):
+        return []
+    mac_to_hosts = {}
+    for r in results:
+        if candidate_status(r, now) == 'eligible':
+            for w in (r.get('hints') or {}).get('arp') or []:
+                mac = w.get('mac')
+                if mac:
+                    mac_to_hosts.setdefault(mac, set()).add(r.get('host'))
+    shared_mac_hosts = {h for hs in mac_to_hosts.values() if len(hs) > 1 for h in hs}
+    out = []
+    for r in results:
+        host = r.get('host')
+        if host and candidate_status(r, now) == 'eligible' and host not in shared_mac_hosts:
+            out.append(host)
+    return out
+
+
 def review(manager, ident, actor):
     require(manager,'discovery_enrollment')
+    now=time.time()
     with write_transaction(manager.db.conn):
+        row=manager.db.conn.execute("SELECT state, completed FROM manual_discovery_runs WHERE id=?",(ident,)).fetchone()
+        if not row or row['state']!='PENDING_REVIEW':
+            raise ValueError('Discovery run is not pending review.')
+        if not row['completed'] or not 0<=now-row['completed']<=REVIEW_WINDOW_SECONDS:
+            raise ValueError('Discovery run is older than ten minutes; run a fresh discovery before reviewing.')
         cur=manager.db.conn.execute("UPDATE manual_discovery_runs SET state='REVIEWED' WHERE id=? AND state='PENDING_REVIEW'",(ident,))
         if not cur.rowcount:
             raise ValueError('Discovery run is not pending review.')
@@ -353,3 +401,179 @@ def validate_template_rows(manager, ident, rows):
     # Bind the retained reviewed run, not a claim of physical identity. Current
     # hints and freshness are still independently checked at every apply.
     return hashlib.sha256(json.dumps(dict(row),sort_keys=True,allow_nan=False).encode()).hexdigest()
+
+
+def _positive(result):
+    hints = result.get('hints') or {}
+    return result.get('state') == 'RESPONDED' or bool(hints.get('arp'))
+
+
+def _scope_key(run):
+    plan_obj = run.get('plan') or {}
+    rng = plan_obj.get('range')
+    if isinstance(rng, dict) and rng.get('id') is not None:
+        return f"range:{rng['id']}"
+    scopes = plan_obj.get('scopes') or []
+    return "scopes:" + ",".join(sorted(str(s) for s in scopes))
+
+
+def diff_runs(previous_run, current_run):
+    """Compare two discovery runs for DSC-10 new/disappeared pending review.
+
+    Only compares hosts included in the current run's plan so a narrower
+    scan never falsely reports out-of-scope devices as disappeared.
+    """
+    prev_results = (previous_run or {}).get('results') or []
+    curr_results = (current_run or {}).get('results') or []
+    curr_plan_hosts = {str(h) for h in ((current_run or {}).get('plan') or {}).get('hosts') or []}
+    if not curr_plan_hosts:
+        curr_plan_hosts = {str(r.get('host')) for r in curr_results if r.get('host')}
+
+    prev_pos = {
+        str(r['host']): r for r in prev_results
+        if r.get('host') and (_positive(r) or r.get('state') == 'ALREADY_MANAGED')
+    }
+    curr_pos = {}
+    curr_managed = set()
+    for r in curr_results:
+        host = str(r.get('host') or '')
+        if not host:
+            continue
+        if r.get('state') == 'ALREADY_MANAGED':
+            curr_managed.add(host)
+        elif _positive(r):
+            curr_pos[host] = r
+
+    new_hosts = sorted(h for h in curr_pos if h not in prev_pos and h not in curr_managed)
+    still_present = sorted(h for h in curr_pos if h in prev_pos and h not in curr_managed)
+    disappeared = sorted(
+        h for h in prev_pos
+        if h in curr_plan_hosts and h not in curr_pos and h not in curr_managed
+    )
+    return {
+        'new': new_hosts,
+        'disappeared': disappeared,
+        'still_present': still_present,
+        'already_managed': sorted(curr_managed),
+    }
+
+
+def pending_queue(manager, now=None):
+    """Summarize DSC-10 pending review items across the latest runs per scope."""
+    now = time.time() if now is None else float(now)
+    all_runs = runs(manager)
+    by_scope = {}
+    pending_runs = 0
+    stale_runs = 0
+    for r in all_runs:
+        state = r.get('state')
+        if state in ('PENDING_REVIEW', 'REVIEWED'):
+            pending_runs += 1
+            completed = r.get('completed')
+            if not isinstance(completed, (int, float)) or not 0 <= now - completed <= REVIEW_WINDOW_SECONDS:
+                stale_runs += 1
+        if state in ('PENDING_REVIEW', 'REVIEWED', 'DISMISSED'):
+            by_scope.setdefault(_scope_key(r), []).append(r)
+
+    items = []
+    for key, scope_runs in sorted(by_scope.items()):
+        latest = scope_runs[0]
+        previous = scope_runs[1] if len(scope_runs) > 1 else None
+        diff = diff_runs(previous, latest)
+        if diff['new'] or diff['disappeared']:
+            items.append({
+                'scope_key': key,
+                'latest_run_id': latest['id'],
+                'previous_run_id': previous['id'] if previous else None,
+                'latest_state': latest['state'],
+                'new': diff['new'],
+                'disappeared': diff['disappeared'],
+                'already_managed': diff['already_managed'],
+            })
+    return {
+        'pending_runs': pending_runs,
+        'stale_runs': stale_runs,
+        'items': items,
+        'new_count': sum(len(i['new']) for i in items),
+        'disappeared_count': sum(len(i['disappeared']) for i in items),
+    }
+
+
+def due_scheduled_ranges(manager, intervals_by_range, now=None):
+    """Return active approved ranges whose explicit rescan interval has elapsed.
+
+    ``intervals_by_range`` maps ``range_id`` -> interval hours (``<= 0`` means
+    manual-only). This helper never starts a scan on its own.
+    """
+    from .discovery_ranges import active
+    now = time.time() if now is None else float(now)
+    latest_by_range = {}
+    for r in runs(manager):
+        rng = (r.get('plan') or {}).get('range')
+        if isinstance(rng, dict) and rng.get('id') is not None:
+            rid = int(rng['id'])
+            ts = float(r.get('created') or 0)
+            if ts > latest_by_range.get(rid, 0):
+                latest_by_range[rid] = ts
+    due = []
+    for rng in active(manager, now=now):
+        rid = int(rng['id'])
+        hours = float((intervals_by_range or {}).get(rid) or 0)
+        if hours <= 0:
+            continue
+        last_ts = latest_by_range.get(rid, 0.0)
+        if now - last_ts >= hours * 3600.0:
+            due.append({
+                'range_id': rid,
+                'name': rng['name'],
+                'cidr': rng['cidr'],
+                'excludes': list(rng.get('excludes') or ()),
+                'max_hosts': int(rng.get('max_hosts') or MAX_HOSTS),
+                'interval_hours': hours,
+                'last_run_ts': last_ts or None,
+            })
+    due.sort(key=lambda item: (item['last_run_ts'] or 0.0, item['range_id']))
+    return due
+
+
+def run_due_rescans(manager, actor='scheduler', now=None):
+    """Run at most one due approved range when explicit opt-in rescanning is enabled.
+
+    Requires ``settings['discovery_rescan_enabled'] is True`` and an explicit
+    ``settings['discovery_rescan_intervals']`` dict mapping ``range_id`` -> hours
+    (``<= 0`` stays manual-only). Never widens scopes or enrolls devices.
+    """
+    settings = getattr(manager, 'settings', {}) or {}
+    if settings.get('discovery_rescan_enabled') is not True:
+        return {'started': None, 'reason': 'disabled'}
+    intervals = settings.get('discovery_rescan_intervals') or {}
+    if not isinstance(intervals, dict):
+        return {'started': None, 'reason': 'no_intervals'}
+    # Normalize string keys from JSON settings to int range IDs.
+    normalized = {}
+    for k, v in intervals.items():
+        try:
+            normalized[int(k)] = float(v)
+        except (TypeError, ValueError):
+            continue
+    due = due_scheduled_ranges(manager, normalized, now=now)
+    if not due:
+        return {'started': None, 'reason': 'none_due'}
+    last_err = None
+    for target in due:
+        try:
+            net = ipaddress.IPv4Network(target['cidr'], strict=True)
+            excl = [ipaddress.IPv4Network(x, strict=True) for x in (target.get('excludes') or ())]
+            cap = max(1, int(target.get('max_hosts') or MAX_HOSTS))
+            eligible = [str(ip) for ip in net.hosts() if _ordinary(ip) and not any(ip in n for n in excl)]
+            if len(eligible) > cap:
+                scopes = [f'{h}/32' for h in eligible[:min(cap, 16)]]
+            else:
+                scopes = [target['cidr']]
+            approved = plan_for(manager, scopes, list(target.get('excludes') or ())[:16])
+            ident = scan(manager, approved, actor, background=True)
+            return {'started': ident, 'range_id': target['range_id'], 'name': target['name'], 'hosts': len(approved['hosts'])}
+        except ValueError as exc:
+            last_err = {'started': None, 'reason': str(exc), 'range_id': target['range_id']}
+            continue
+    return last_err or {'started': None, 'reason': 'none_due'}

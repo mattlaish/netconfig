@@ -335,7 +335,8 @@ def nav_groups(role, manager):
         ("Compliance", [("/compliance", "Compliance & drift"), ("/config-search", "Config search"),
                         ("/firmware", "Firmware"), ("/advisories", "Advisories & EoS")]),
         ("Collection", [("/operations", "Operations"), ("/snmp", "SNMP"), ("/runs", "Run Log"),
-                        ("/diagnostics", "Diagnostics"), ("/traces", "Protocol Traces"), ("/collection-tasks", "Collection tasks")]),
+                        ("/diagnostics", "Diagnostics"), ("/traces", "Protocol Traces"), ("/collection-tasks", "Collection tasks")]
+                       + ([("/credential-preflight", "Credential check")] if _can(role, "manage_devices") else [])),
         ("Administration", admin),
     ]
     from . import optional_features

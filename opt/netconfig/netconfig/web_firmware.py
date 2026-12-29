@@ -1,5 +1,6 @@
 """CFG-08 (part 1) web page: firmware catalog and readiness checks. Never contacts a device."""
 from html import escape as _e
+from urllib.parse import quote as _q
 
 from . import advisories, firmware
 from .web_ui import _fmt_ts
@@ -61,7 +62,7 @@ def page(handler, query, sess, *, flash="", status=200):
                      + f'<div class="row"><div><label>Device</label><select name=device>{devs}</select></div>'
                        f'<div><label>Image</label><select name=image>{opts}</select></div></div><button>Check readiness</button></form></div>')
     history = "".join(
-        f'<tr><td>{_fmt_ts(p["created_ts"])}</td><td><a href="/device?name={_e(p["device"])}">{_e(p["device"])}</a></td>'
+        f'<tr><td>{_fmt_ts(p["created_ts"])}</td><td><a href="/device?name={_q(p["device"], safe="")}">{_e(p["device"])}</a></td>'
         f'<td>{_e(p["version"])}</td><td><span class="badge {"b-ok" if p["ready"] else "b-bad"}">'
         f'{"ready" if p["ready"] else "not ready"}</span></td><td>{_checks_html(p["checks"])}</td>'
         f'<td class="muted">{_e(p["created_by"])}</td></tr>' for p in firmware.plans(m))

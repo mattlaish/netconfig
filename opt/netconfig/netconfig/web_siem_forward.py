@@ -63,10 +63,13 @@ def action(handler, form, sess):
         return handler._send(handler._page("SIEM forwarding", '<div class="err">Admin only.</div>', sess), 403)
     m = handler.manager
     g = lambda k: (form.get(k) or [""])[0]
+    act = g("action")
     try:
-        if g("action") == "test":
+        if act == "test":
             sf.send_test(m, sess["username"])
             return page(handler, {}, sess, flash="Test message sent.")
+        if act != "save":
+            raise ValueError("Unknown action.")
         cfg = sf.validate({"enabled": g("enabled"), "host": g("host"), "port": g("port"), "transport": g("transport"),
                            "format": g("format"), "sources": form.get("sources") or [], "ca_file": g("ca_file")})
         settings = dict(m.settings)

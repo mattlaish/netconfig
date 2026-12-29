@@ -174,6 +174,12 @@ class Inventory:
         r = self._conn.execute("SELECT * FROM devices WHERE name=?", (name,)).fetchone()
         return self._row(r) if r else None
 
+    def _has_table(self, name):
+        sql = ("SELECT 1 FROM information_schema.tables WHERE table_schema=current_schema() AND table_name=?"
+               if getattr(self._conn, "dialect", "sqlite") == "postgres" else
+               "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?")
+        return bool(self._conn.execute(sql, (name,)).fetchone())
+
     @_identity_write
     def rename(self, old, new):
         """Rename a device and cascade to all current-state tables. Historical
@@ -192,6 +198,29 @@ class Inventory:
                              ("firmware_plans", "device"), ("compliance_exceptions", "device"),
                              ("device_merges", "keep"), ("device_merges", "duplicate")):
                 self._conn.execute(f"UPDATE {tbl} SET {col}=? WHERE {col}=?", (new, old))
+            # DSC-04: keep merged-into:<keep> tags aligned when the kept device is renamed.
+            old_tag, new_tag = f"merged-into:{old}", f"merged-into:{new}"
+            for trow in self._conn.execute("SELECT name, tags FROM devices WHERE tags LIKE ?", (f"%{old_tag}%",)).fetchall():
+                try:
+                    tlist = json.loads(trow["tags"] or "[]")
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(tlist, list) and old_tag in tlist:
+                    updated_tags = [new_tag if t == old_tag else t for t in tlist]
+                    self._conn.execute("UPDATE devices SET tags=? WHERE name=?", (json.dumps(updated_tags), trow["name"]))
+            # Cascade additional current-state / evidence tables when present.
+            for opt_tbl in ("topology_device_identity", "topology_interface_identity",
+                            "mib_values", "mib_poll_status", "arp_entries", "mac_table",
+                            "ip_neighbors", "vlan_fdb", "l2_neighbors",
+                            "l3_route_observations", "l3_interface_observations", "l3_collection_state",
+                            "interface_counter_state", "monitor_device_policies",
+                            "monitor_notification_pauses", "monitor_stop_holds",
+                            "monitor_scoped_stop_holds", "monitor_current_results",
+                            "protocol_profiles", "alert_rules",
+                            "device_model_bindings", "telemetry_subscriptions",
+                            "fleet_campaign_targets", "structured_change_transactions"):
+                if self._has_table(opt_tbl):
+                    self._conn.execute(f"UPDATE {opt_tbl} SET device=? WHERE device=?", (new, old))
             # INV-03 history keeps the MAC history but follows the device name.
             self._conn.execute("UPDATE endpoint_sightings SET device=? WHERE device=?", (new, old))
             self._conn.execute("UPDATE endpoint_moves SET from_device=? WHERE from_device=?", (new, old))
@@ -246,8 +275,26 @@ class Inventory:
         self._conn.execute("DELETE FROM ip_mac_history WHERE device=?", (name,))
         self._conn.execute("DELETE FROM ip_mac_changes WHERE device=?", (name,))
         # CFG-04: an exception for a deleted device must not pass to a new device of the same name.
+        now_ts = time.time()
         self._conn.execute("UPDATE compliance_exceptions SET revoked_ts=?, revoked_by='device deleted' "
-                           "WHERE device=? AND revoked_ts IS NULL", (time.time(), name))
+                           "WHERE device=? AND revoked_ts IS NULL", (now_ts, name))
+        # DSC-04: close active merges referencing a deleted device so a future device with the same name is unaffected.
+        self._conn.execute("UPDATE device_merges SET undone_ts=?, undone_by='device deleted' "
+                           "WHERE (duplicate=? OR keep=?) AND undone_ts IS NULL", (now_ts, name, name))
+        # Clear live/current state and device-bound policies/holds so a future device
+        # created with the same name cannot inherit stale operational state.
+        # Historical/audit records (runs, job_results, change_requests, alerts,
+        # operational_alerts, endpoint_sightings/moves) are intentionally retained.
+        for live_tbl in ("device_facts", "interface_stats", "interface_counter_state",
+                         "mib_values", "mib_poll_status", "topology_device_identity",
+                         "topology_interface_identity", "arp_entries", "mac_table",
+                         "ip_neighbors", "vlan_fdb", "l2_neighbors", "l3_collection_state",
+                         "monitor_device_policies", "monitor_stop_holds",
+                         "monitor_scoped_stop_holds", "monitor_notification_pauses",
+                         "monitor_current_results", "device_model_bindings",
+                         "alert_rules", "telemetry_subscriptions"):
+            if self._has_table(live_tbl):
+                self._conn.execute(f"DELETE FROM {live_tbl} WHERE device=?", (name,))
         self._conn.commit()
 
     def all(self, only_enabled=False):

@@ -40,9 +40,9 @@
   "release_promotion": "NOT_PERFORMED",
   "sbom": {
     "artifact": "SBOM.spdx.json",
-    "files_analyzed": 1025,
+    "files_analyzed": 1030,
     "format": "SPDX-2.3",
-    "package_verification_code": "25f78723720886dc56a8b3ac3e3dc6f8cf7982a4"
+    "package_verification_code": "47ec373887f24f27c4a196f46eb9eba15231fecb"
   },
   "schema_revision": "mc11-topology-change-planning-1",
   "source_update": {

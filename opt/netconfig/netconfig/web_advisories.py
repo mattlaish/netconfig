@@ -2,6 +2,7 @@
 import csv
 import io
 from html import escape as _e
+from urllib.parse import quote as _q
 
 from . import advisories
 from .web_ui import _fmt_ts
@@ -23,7 +24,7 @@ def _source_cell(f):
 
 
 def _dev(name):
-    return f'<a href="/device?name={_e(name)}">{_e(name)}</a>'
+    return f'<a href="/device?name={_q(name, safe="")}">{_e(name)}</a>'
 
 
 def csv_text(result):

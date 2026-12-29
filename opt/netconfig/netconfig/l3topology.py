@@ -151,14 +151,17 @@ def parse_interfaces(platform, text):
               or re.search(r"IP Route Table for VRF\s+\"([^\"]+)\"", line, re.I))
         if mv:
             current_vrf = mv.group(1).strip('"') or "default"
-        m = re.match(rf"^\s*([^\s]+)\s+({_IPV4})(?:/([0-9]{{1,2}}))?\b", line)
-        if m and m.group(2) != "0.0.0.0":
-            add(m.group(1), m.group(2), int(m.group(3) or 0), current_vrf)
-            continue
-        # Some platforms print address/mask after interface name.
+        # Some platforms print address and dotted mask after interface name;
+        # match this before the shorter "interface IP[/prefix]" form so it is reachable.
         m = re.match(rf"^\s*([^\s]+)\s+({_IPV4})\s+({_IPV4})\b", line)
         if m and m.group(2) != "0.0.0.0":
-            add(m.group(1), m.group(2), _mask_prefix(m.group(3)), current_vrf)
+            plen = _mask_prefix(m.group(3))
+            add(m.group(1), m.group(2), plen if 0 <= plen <= 32 else 0, current_vrf)
+            continue
+        m = re.match(rf"^\s*([^\s]+)\s+({_IPV4})(?:/([0-9]{{1,2}}))?\b", line)
+        if m and m.group(2) != "0.0.0.0":
+            plen = int(m.group(3) or 0)
+            add(m.group(1), m.group(2), plen if 0 <= plen <= 32 else 0, current_vrf)
     return rows
 
 
@@ -706,21 +709,57 @@ class L3TopologyService:
             inventory_hosts.setdefault(host, []).append(name)
 
         connected_prefixes = {}
+        connected_route_entries = {}
+        non_default_routes_by_dev_vrf = {}
+        for route in routes:
+            if not self._fresh(route, now):
+                continue
+            dev_key = (str(route.get("device") or ""), str(route.get("vrf") or "default"))
+            prefix = str(route.get("destination_prefix") or "")
+            if bool(route.get("terminal")) and str(route.get("protocol") or "").upper() == "CONNECTED":
+                if prefix:
+                    connected_prefixes.setdefault(dev_key, set()).add(prefix)
+                    connected_route_entries.setdefault(dev_key, []).append(
+                        (prefix, str(route.get("outgoing_interface") or ""))
+                    )
+            elif prefix and not bool(route.get("terminal")) and str(route.get("next_hop") or ""):
+                try:
+                    net = ipaddress.ip_network(prefix, strict=False)
+                except Exception:
+                    net = None
+                if net is not None and net.prefixlen > 0:
+                    non_default_routes_by_dev_vrf.setdefault(dev_key, []).append(
+                        (net, str(route.get("next_hop") or ""))
+                    )
+
+        # Backfill prefix_length/network_prefix for brief interface tables (e.g. Cisco IOS,
+        # Comware) that omit subnet masks, using same-device, same-VRF CONNECTED routes.
         for row, fresh in current_interfaces:
             prefix = str(row.get("network_prefix") or "")
-            if not fresh or not prefix:
-                continue
-            key = (str(row.get("device") or ""), str(row.get("vrf") or "default"))
-            connected_prefixes.setdefault(key, set()).add(prefix)
-        for route in routes:
-            if (not self._fresh(route, now) or not bool(route.get("terminal"))
-                    or str(route.get("protocol") or "").upper() != "CONNECTED"):
-                continue
-            prefix = str(route.get("destination_prefix") or "")
-            if not prefix:
-                continue
-            key = (str(route.get("device") or ""), str(route.get("vrf") or "default"))
-            connected_prefixes.setdefault(key, set()).add(prefix)
+            plen = int(row.get("prefix_length") or 0)
+            address = str(row.get("ip_address") or "")
+            if (not prefix or plen <= 0) and address:
+                dev_key = (str(row.get("device") or ""), str(row.get("vrf") or "default"))
+                iface_name = str(row.get("interface") or "").lower()
+                best = None
+                for cand_prefix, cand_iface in connected_route_entries.get(dev_key, []):
+                    if not _ip_in_prefix(address, cand_prefix):
+                        continue
+                    try:
+                        cand_net = ipaddress.ip_network(cand_prefix, strict=False)
+                    except Exception:
+                        continue
+                    iface_match = 1 if (cand_iface and iface_name and cand_iface.lower() == iface_name) else 0
+                    score = (iface_match, cand_net.prefixlen)
+                    if best is None or score > best[0]:
+                        best = (score, str(cand_net), cand_net.prefixlen)
+                if best is not None:
+                    row["network_prefix"] = best[1]
+                    row["prefix_length"] = best[2]
+                    prefix = best[1]
+            if fresh and prefix:
+                key = (str(row.get("device") or ""), str(row.get("vrf") or "default"))
+                connected_prefixes.setdefault(key, set()).add(prefix)
 
         edges_by_key = {}
         route_origin_counts = {}
@@ -741,6 +780,14 @@ class L3TopologyService:
                 return
             if current["freshness_state"] != edge["freshness_state"]:
                 current["freshness_state"] = "MIXED"
+            if (current.get("resolution_state") == "INTERFACE_SUBNET"
+                    and edge.get("resolution_state") == "RESOLVED"):
+                current["resolution_state"] = "RESOLVED"
+                if edge.get("outgoing_interface"):
+                    current["outgoing_interface"] = edge["outgoing_interface"]
+                current["evidence_state"] = edge.get("evidence_state", current.get("evidence_state"))
+                current["route_origin"] = edge.get("route_origin", current.get("route_origin"))
+                current["route_confidence"] = edge.get("route_confidence", current.get("route_confidence"))
             current["route_count"] = int(current.get("route_count") or 0) + 1
             pfx = route.get("destination_prefix", "")
             proto = route.get("protocol", "")
@@ -858,6 +905,7 @@ class L3TopologyService:
                 put_edge((edge["kind"], edge["from"], edge["to"], vrf), edge, route)
                 continue
             next_hop = str(route.get("next_hop") or "")
+            effective_next_hop = next_hop
             explicit = str(route.get("next_device") or "").strip()
             candidates = []
             resolution = "UNRESOLVED"
@@ -908,9 +956,63 @@ class L3TopologyService:
                         resolution_detail = (
                             "no unique fresh same-VRF interface or on-link Network-device Host/IP match"
                         )
+                    # Bounded recursive LPM lookup for non-directly-connected static routes
+                    # (e.g. spoke routing via remote hub IP over a /30 transit hop).
+                    if not candidates and next_hop:
+                        chain = [next_hop]
+                        visited = {next_hop}
+                        cur_nh = next_hop
+                        for _depth in range(3):
+                            best_route = None
+                            for cand_net, cand_nh in non_default_routes_by_dev_vrf.get((device, vrf), []):
+                                if _ip_in_prefix(cur_nh, str(cand_net)):
+                                    if best_route is None or cand_net.prefixlen > best_route[0]:
+                                        best_route = (cand_net.prefixlen, cand_nh)
+                            if best_route is None:
+                                break
+                            nxt_nh = best_route[1]
+                            if not nxt_nh or nxt_nh in visited:
+                                break
+                            visited.add(nxt_nh)
+                            chain.append(nxt_nh)
+                            rec_matches = ip_map.get((vrf, nxt_nh), [])
+                            rec_cands = sorted({
+                                str(x.get("device") or "") for x in rec_matches
+                                if str(x.get("device") or "") in devices and str(x.get("device")) != device
+                            })
+                            if len(rec_cands) == 1:
+                                candidates = rec_cands
+                                effective_next_hop = nxt_nh
+                                resolution = "RECURSIVE_NEXT_HOP"
+                                resolution_detail = f"recursive LPM via {' -> '.join(chain)}"
+                                resolution_confidence = "MEDIUM"
+                                break
+                            if len(rec_cands) > 1:
+                                candidates = rec_cands
+                                resolution = "AMBIGUOUS"
+                                resolution_detail = f"recursive LPM via {' -> '.join(chain)} matched multiple interfaces"
+                                break
+                            rec_on_link = sorted(
+                                prefix for prefix in connected_prefixes.get((device, vrf), set())
+                                if _ip_in_prefix(nxt_nh, prefix)
+                            )
+                            rec_host_cands = sorted(
+                                name for name in inventory_hosts.get(nxt_nh, []) if name != device
+                            )
+                            if rec_on_link and len(rec_host_cands) == 1:
+                                candidates = rec_host_cands
+                                effective_next_hop = nxt_nh
+                                resolution = "RECURSIVE_NEXT_HOP"
+                                resolution_detail = (
+                                    f"recursive LPM via {' -> '.join(chain)}; "
+                                    f"resolved gateway is on-link via {rec_on_link[0]}"
+                                )
+                                resolution_confidence = "MEDIUM"
+                                break
+                            cur_nh = nxt_nh
             if len(candidates) == 1:
                 target = candidates[0]
-                target_rows = [x for x in ip_map.get((vrf, next_hop), [])
+                target_rows = [x for x in ip_map.get((vrf, effective_next_hop), [])
                                if str(x.get("device") or "") == target]
                 target_interfaces = sorted({str(x.get("interface") or "")
                                             for x in target_rows if x.get("interface")})

@@ -2,6 +2,7 @@
 import csv
 import io
 from html import escape as _e
+from urllib.parse import quote as _q
 
 from . import dhcp_leases
 from .web_ui import _fmt_ts
@@ -63,7 +64,7 @@ def page(handler, query, sess, *, flash="", status=200):
     if srcs:
         found = "".join(
             f'<tr><td><span class="badge {_BADGE[f["kind"]]}">{_e(dhcp_leases.LABELS[f["kind"]])}</span></td>'
-            f'<td><a href="/endpoints?q={_e(f["ip"])}">{_e(f["ip"])}</a></td><td><code>{_e(f["mac"]) or "—"}</code></td>'
+            f'<td><a href="/endpoints?q={_q(f["ip"], safe="")}">{_e(f["ip"])}</a></td><td><code>{_e(f["mac"]) or "—"}</code></td>'
             f'<td>{_e(f["hostname"]) or "—"}</td><td class="muted">{_e(f["source"])}</td><td>{_e(f["detail"])}</td></tr>'
             for f in findings[:1000])
         body += ('<div class="panel"><h2>Findings</h2><p class="muted">Compared with ARP history (last 24 hours for '

@@ -194,6 +194,7 @@ class DeviceTemplates:
         data = starter_data(preset)
         if capabilities is not None:
             data['review_pack'] = template_catalog.selection(preset, capabilities)
+            template_catalog.check_field_isolation(preset, data['review_pack']['selected'])
             validated_review_pack(data)
         revision=secrets.token_hex(16)
         with write_transaction(self.conn):
@@ -320,13 +321,18 @@ class DeviceTemplates:
         writer = csv.writer(buf)
         writer.writerow(["name","host","port","platform","type","tags","ssh_secret","enable_secret",
                          "snmp_version","snmp_secret","netflow","config_command","enabled"])
+        # DSC-05: discovery enrollment must never silently enable polling unless explicitly True.
+        effective_enabled = (data.get("enabled") is True) if discovery_run_id is not None else (data.get("enabled") is not False)
+        if review_pack is not None:
+            active_fields = [k for k in ("snmp_version", "snmp_ref") if data.get(k)] + list(review_pack.get("selected") or ())
+            template_catalog.check_field_isolation(review_pack["preset"], active_fields)
         for pair in pairs:
             writer.writerow([pair.get("name",""),pair.get("host",""),data.get("port") or 22,
                              data.get("platform") or "generic",data.get("device_type") or "network",
                              " ".join(data.get("tags") or []),data.get("secret_ref") or "",
                              data.get("enable_ref") or "",data.get("snmp_version") or "",
                              data.get("snmp_ref") or "", "yes" if data.get("netflow") else "no",
-                             data.get("config_collect_command") or "", "no" if data.get("enabled") is False else "yes"])
+                             data.get("config_collect_command") or "", "yes" if effective_enabled else "no"])
         rows, error = parse_device_csv(buf.getvalue(), self.manager)
         if error:
             raise ValueError(error)
@@ -381,6 +387,7 @@ class DeviceTemplates:
             from .manual_discovery import validate_template_rows
             result['discovery_binding'] = validate_template_rows(self.manager,discovery_run_id,rows)
             result['discovery_run_id'] = discovery_run_id
+            result['enables_polling'] = bool(data.get('enabled') is True)
         return result
 
     def apply(self, preview, actor):

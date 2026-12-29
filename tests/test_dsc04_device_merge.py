@@ -45,6 +45,19 @@ def test_candidates_by_serial_mac_and_name(fleet):
     assert [g["strength"] for g in dm.candidates(fleet.m)][-1] == "weak"
 
 
+def test_candidates_connected_components_and_type_mismatch(fleet):
+    m = fleet.m
+    _device(m, "core-c", "10.0.0.99", device_type="system", snmp_version="v2c")
+    identity(m, "core-b", mac="AA:BB:CC:DD:EE:FF")
+    identity(m, "core-c", mac="AA:BB:CC:DD:EE:FF")
+    groups = {tuple(g["devices"]): g for g in dm.candidates(m)}
+    assert ("core-a", "core-b", "core-c") in groups
+    g = groups[("core-a", "core-b", "core-c")]
+    assert g["strength"] == "strong"
+    assert g["type_mismatch"] is True
+    assert {e["kind"] for e in g["evidence"]} == {"serial", "mac"}
+
+
 def test_merge_disables_moves_groups_skips_polling_and_undo(fleet, monkeypatch):
     m = fleet.m
     with pytest.raises(ValueError, match="no shared"):
@@ -66,19 +79,38 @@ def test_merge_disables_moves_groups_skips_polling_and_undo(fleet, monkeypatch):
     assert h["id"] == merge_id and h["groups_added"] == ["dc"] and h["evidence"][0]["value"] == "FOC1234X0AB"
     m.inv.rename("core-a", "core-1")
     assert dm.history(m)[0]["keep"] == "core-1"
-    assert dm.undo(m, "appr", merge_id) == "core-b" and m.inv.get("core-b")["enabled"] == 1
+    assert "merged-into:core-1" in m.inv.get("core-b")["tags"]
+    assert "merged-into:core-a" not in m.inv.get("core-b")["tags"]
+    assert dm.undo(m, "appr", merge_id) == "core-b"
+    restored = m.inv.get("core-b")
+    assert restored["enabled"] == 1
+    assert not any(t.startswith("merged-into:") for t in restored["tags"])
+    assert m.db.conn.execute("SELECT 1 FROM group_members WHERE group_name='dc' AND device_name='core-1'").fetchone() is None
     with pytest.raises(ValueError, match="not active"):
         dm.undo(m, "appr", merge_id)
     actions = [r["action"] for r in m.db.conn.execute("SELECT action FROM audit WHERE action LIKE 'device_merge%' ORDER BY id")]
     assert actions == ["device_merge", "device_merge_undo"]
 
 
+def test_delete_closes_active_merge(fleet):
+    m = fleet.m
+    merge_id = dm.merge(m, "appr", "edge-a", "edge-b", "duplicate OOB")
+    m.inv.delete("edge-b")
+    with pytest.raises(ValueError, match="not active"):
+        dm.undo(m, "appr", merge_id)
+    row = dm.history(m)[0]
+    assert row["id"] == merge_id and row["undone_ts"] is not None and row["undone_by"] == "device deleted"
+
+
 def test_page_and_permissions(fleet):
     oper, appr = fleet.session("operator"), fleet.session("approver")
     code, _, body = fleet.request("GET", "/device-duplicates", token=oper)
     assert code == 200 and "strong match" in body and "weak match" in body and "FOC1234X0AB" in body and "<button>Merge" not in body
+    assert "copied to the kept device" in body
     form = {"csrf": "ux-csrf", "action": "merge", "keep": "edge-a", "duplicate": "edge-b", "reason": "OOB address"}
     assert fleet.request("POST", "/device-duplicates", form, token=oper)[0] == 403
+    code, _, body = fleet.request("POST", "/device-duplicates", dict(form, action="bogus"), token=appr)
+    assert code == 400 and "Unknown action" in body
     code, _, body = fleet.request("POST", "/device-duplicates", form, token=appr)
     assert code == 200 and "edge-b merged into edge-a and disabled" in body and "Undo" in body
     code, _, body = fleet.request("POST", "/device-duplicates", dict(form, keep="edge-a", duplicate="solo"), token=appr)
