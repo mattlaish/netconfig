@@ -152,6 +152,13 @@ class Sender:
             self.sock.sendall(str(len(data)).encode() + b" " + data)
 
     def __exit__(self, *exc):
+        # TLS: send close_notify first, so the collector sees a clean end of stream
+        # (OpenSSL 3 receivers treat an abrupt TCP close as a truncation error).
+        if isinstance(self.sock, ssl.SSLSocket):
+            try:
+                self.sock.unwrap()
+            except (OSError, ValueError):
+                pass
         try:
             self.sock.close()
         except (OSError, AttributeError):

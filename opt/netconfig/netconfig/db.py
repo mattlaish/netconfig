@@ -1319,6 +1319,19 @@ CREATE TABLE IF NOT EXISTS device_merges (
     prior_enabled INTEGER NOT NULL DEFAULT 1, merged_by TEXT NOT NULL DEFAULT '', merged_ts REAL NOT NULL,
     undone_ts REAL, undone_by TEXT
 );
+-- SITE-08 local site alert queue (de-duplicated transitions awaiting central sync).
+CREATE TABLE IF NOT EXISTS site_local_alert_outbox (
+    event_id TEXT PRIMARY KEY, site_id TEXT NOT NULL, alert_key TEXT NOT NULL, state TEXT NOT NULL,
+    summary TEXT NOT NULL DEFAULT '', created_ts REAL NOT NULL, synced_ts REAL
+);
+-- NET-09 wireless AP / radio / client observations entered with their source.
+CREATE TABLE IF NOT EXISTS wireless_observations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, source_kind TEXT NOT NULL, controller TEXT NOT NULL,
+    source_ref TEXT NOT NULL, ap_name TEXT NOT NULL, band TEXT NOT NULL DEFAULT '', channel INTEGER,
+    tx_power_dbm INTEGER, client_mac TEXT NOT NULL DEFAULT '', ssid TEXT NOT NULL DEFAULT '',
+    rssi_dbm INTEGER, observed_ts REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_wireless_observations_ts ON wireless_observations(observed_ts);
 CREATE TABLE IF NOT EXISTS l3_interface_observations (
     id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL DEFAULT 'default',
     device TEXT NOT NULL, vrf TEXT NOT NULL DEFAULT 'default', interface TEXT NOT NULL,

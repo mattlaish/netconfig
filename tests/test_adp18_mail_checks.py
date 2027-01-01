@@ -103,10 +103,15 @@ def test_nothing_listening_is_unreachable_not_unknown():
 def certs(tmp_path_factory):
     d = tmp_path_factory.mktemp("mailtls")
     run = lambda *a: subprocess.run(a, cwd=d, check=True, capture_output=True)
+    # RFC 5280 CA and server extensions, as real CAs issue them; Python 3.13 verifies
+    # with VERIFY_X509_STRICT and rejects certificates without key identifiers / usage.
     run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "ca.key", "-out", "ca.pem",
-        "-days", "2", "-subj", "/CN=Test CA")
+        "-days", "2", "-subj", "/CN=Test CA", "-addext", "basicConstraints=critical,CA:TRUE",
+        "-addext", "keyUsage=critical,keyCertSign,cRLSign")
     run("openssl", "req", "-newkey", "rsa:2048", "-nodes", "-keyout", "srv.key", "-out", "srv.csr", "-subj", "/CN=127.0.0.1")
-    (d / "ext").write_text("subjectAltName=IP:127.0.0.1\n")
+    (d / "ext").write_text("subjectAltName=IP:127.0.0.1\nbasicConstraints=CA:FALSE\n"
+                           "keyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n"
+                           "subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n")
     run("openssl", "x509", "-req", "-in", "srv.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial",
         "-out", "srv.pem", "-days", "2", "-extfile", "ext")
     return d

@@ -1,3 +1,55 @@
+## PATCH-20261230-01 — v7 planned items (manual forms) with PostgreSQL fixes; Python 3.13 / OpenSSL 3.5 portability
+
+- Source: user-supplied archive `netconfig-main-patched-20261230-v7` applied on
+  top of 76d7f61 after review, with the fixes below.
+- v7 adds Site operations (`/site-operations`, `web_site_ops.py`) and Wireless
+  (`/wireless`, `web_wireless.py`) and moves SITE-05, SITE-08, SITE-14 and
+  NET-09 from planned to partial. What they are today, plainly:
+  - SITE-05 `site_readonly_ssh.py`: checks a typed command against a fixed
+    per-platform read-only list; no SSH runner is attached, so valid commands
+    return "unsupported". No remote collection.
+  - SITE-08 `site_local_health.py`: de-duplicated alert queue and a local
+    status snapshot; on the central console the snapshot is fixed ("local",
+    central reachable) and alerts are entered by hand.
+  - SITE-14 `site_agent_lifecycle.py`: agent version window check and an
+    on-screen retirement plan; nothing is stored or connected to the Site
+    agent retirement code.
+  - NET-09 `wireless_inventory.py`: manual AP/radio/client observations with
+    their source, and roaming detection; no controller polling.
+  - Also: case-insensitive network `device_type` in L3 collection status,
+    merged-into notice on the device page, alert/monitor tab order.
+- Fixes to v7:
+  - PostgreSQL: both features created their tables at runtime (the wireless
+    DDL used SQLite `AUTOINCREMENT`, a PostgreSQL syntax error on first visit)
+    and read rows with `dict(zip(keys, row))`, which returns column names for
+    PostgreSQL dict rows. Tables `site_local_alert_outbox` and
+    `wireless_observations` are now in the shared schema (`db.py`; wireless is
+    a PostgreSQL serial table); runtime creation remains only for a standalone
+    `sqlite3` connection (Site-local store, unit tests); rows are read by
+    column name. Verified on native PostgreSQL.
+  - Site alert queue/acknowledge actions are audited; non-numeric wireless
+    channel/RSSI is a form error, not a server error.
+  - `web.py` back under its 240,000-byte limit (merged-into notice moved to
+    `web_device_merge.merged_banner`); one-line `def` bodies in
+    `tests/test_l3topology_fixes.py` split; `PRODUCT_CAPABILITIES.md`
+    regenerated.
+- Portability fixes found on Python 3.13 / OpenSSL 3.5:
+  - `siem_forward.Sender` sends TLS close_notify before closing, so strict
+    OpenSSL 3 collectors see a clean end of stream.
+  - `r8_fence_observation`: memfd seal constants fall back to the fixed Linux
+    ABI values when the Python build does not export them (`F_ADD_SEALS`,
+    `F_GET_SEALS`, `F_SEAL_*`).
+  - `r8_precommit` / `r8_gateway_retirement`: an unreadable PID 1 network
+    namespace now counts as "cannot verify" and refuses with ValueError,
+    instead of escaping as PermissionError (`same_namespace_as_pid1()`).
+  - Tests: TLS fixtures issue RFC 5280 certificates (key identifiers, key
+    usage), which Python 3.13's strict verification requires; SIEM test
+    collector keeps data received before an abrupt close; fence and precommit
+    tests no longer depend on the host's fcntl build or PID 1 namespace.
+- Tests: new `tests/test_planned_roadmap_db.py` (2: outbox and pages on the
+  console database); native PostgreSQL
+  `test_native_site_outbox_and_wireless_observations`.
+
 ## PATCH-20261228-01 — DSC-04 fixes, project-wide hygiene, and DSC-05..DSC-10 completion
 
 - **DSC-04 fixes (`device_merge.py`, `web_device_merge.py`, `inventory.py`, `tests/test_dsc04_device_merge.py`)**:

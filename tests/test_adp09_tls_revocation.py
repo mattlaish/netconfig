@@ -39,7 +39,14 @@ def _cert(subject, key, issuer, ikey, ca, exts=()):
     b = (x509.CertificateBuilder().subject_name(_name(subject)).issuer_name(_name(issuer))
          .public_key(key.public_key()).serial_number(x509.random_serial_number())
          .not_valid_before(NOW - dt.timedelta(days=1)).not_valid_after(NOW + dt.timedelta(days=90))
-         .add_extension(x509.BasicConstraints(ca=ca, path_length=None), True))
+         .add_extension(x509.BasicConstraints(ca=ca, path_length=None), True)
+         # RFC 5280 identifiers and key usage, as real CAs issue them; Python 3.13
+         # verifies with VERIFY_X509_STRICT and rejects certificates without them.
+         .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), False)
+         .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ikey.public_key()), False)
+         .add_extension(x509.KeyUsage(digital_signature=True, content_commitment=False, key_encipherment=False,
+                                      data_encipherment=False, key_agreement=False, key_cert_sign=ca,
+                                      crl_sign=ca, encipher_only=False, decipher_only=False), True))
     for ext in exts:
         b = b.add_extension(ext, False)
     return b.sign(ikey, hashes.SHA256())

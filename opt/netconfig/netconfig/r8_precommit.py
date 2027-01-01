@@ -165,6 +165,17 @@ def gateway_base(fd):
     return base
 
 
+def same_namespace_as_pid1():
+    """True only when this process provably shares PID 1's network namespace.
+
+    An unreadable PID 1 namespace (containers, hardened /proc) cannot prove it,
+    so it counts as a different namespace: the gateway refuses, never guesses."""
+    try:
+        return os.path.samefile('/proc/self/ns/net','/proc/1/ns/net')
+    except OSError:
+        return False
+
+
 def boot_restore(path):
     """Boot-local deny replay only. Same-boot uncertainty never retries mutation.
 
@@ -175,8 +186,8 @@ def boot_restore(path):
     with root_directory(Path(path).parent), p.locked_state(path) as fd:
         base = gateway_base(fd); boot = boot_id(); name = boot_name(boot)
         pin, interfaces = base['manifest_sha256'],base['scope']
-        if not os.path.samefile('/proc/self/ns/net','/proc/1/ns/net'):
-            raise ValueError('Gateway namespace differs from PID1')
+        if not same_namespace_as_pid1():
+            raise ValueError('Gateway namespace differs from PID1 or cannot be verified')
         if p.exists(fd,name):
             if p.read_file(fd,name,sync=True)!=p.canonical(base):
                 raise ValueError('Conflicting boot intent')

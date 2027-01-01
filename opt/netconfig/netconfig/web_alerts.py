@@ -29,9 +29,10 @@ class WebAlertsMixin:
             f'<a class="tab {"active" if view=="active" else ""}" href="/alerts?view=active">Active Alerts</a>'
             '<a class="tab" href="/events">Events</a>'
             f'{incident_tab}'
-            + ('<a class="tab" href="/notification-policy">Notification policy</a>' if can_manage else '')
+            '<a class="tab" href="/traffic">Traffic Analytics</a>'
             + f'<a class="tab {"active" if view=="maintenance" else ""}" href="/alerts?view=maintenance">Maintenance</a>'
-            f'<a class="tab {"active" if view=="reports" else ""}" href="/alerts?view=reports">Reports</a>'
+            + ('<a class="tab" href="/notification-policy">Notification policy</a>' if can_manage else '')
+            + f'<a class="tab {"active" if view=="reports" else ""}" href="/alerts?view=reports">Reports</a>'
             f'<a class="tab {"active" if view=="legacy" else ""}" href="/alerts?view=legacy">Legacy history</a>'
             '</div>')
         from .monitor_diagnostics import public_alerts

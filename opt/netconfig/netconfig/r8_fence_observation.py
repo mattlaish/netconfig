@@ -19,6 +19,15 @@ import time
 from . import r8_custody as custody, r8_publish as pub, r8_ocf as ocf, r8_transfer as transfer
 from .trusted_https import strict_json
 
+# Linux memfd seal ABI (<linux/fcntl.h>). Some Python builds do not export these
+# names even though the kernel supports them; the values are fixed kernel ABI.
+F_ADD_SEALS = getattr(fcntl, "F_ADD_SEALS", 1024 + 9)
+F_GET_SEALS = getattr(fcntl, "F_GET_SEALS", 1024 + 10)
+F_SEAL_SEAL = getattr(fcntl, "F_SEAL_SEAL", 0x0001)
+F_SEAL_SHRINK = getattr(fcntl, "F_SEAL_SHRINK", 0x0002)
+F_SEAL_GROW = getattr(fcntl, "F_SEAL_GROW", 0x0004)
+F_SEAL_WRITE = getattr(fcntl, "F_SEAL_WRITE", 0x0008)
+
 KIND = 'netconfig.r8.bmc-off-observation/v1'
 PLAN = 'bmc-observation-plan.json'
 CONNECTION = 'bmc-custody-config.json'
@@ -113,7 +122,7 @@ def sample_power(p,password):
         if os.write(fd,password)!=len(password):
             raise OSError('Credential write incomplete')
         os.lseek(fd,0,os.SEEK_SET)
-        fcntl.fcntl(fd,fcntl.F_ADD_SEALS,fcntl.F_SEAL_WRITE|fcntl.F_SEAL_SHRINK|fcntl.F_SEAL_GROW|fcntl.F_SEAL_SEAL)
+        fcntl.fcntl(fd,F_ADD_SEALS,F_SEAL_WRITE|F_SEAL_SHRINK|F_SEAL_GROW|F_SEAL_SEAL)
         result=subprocess.run([IPMITOOL,'-I','lanplus','-C','17','-L','USER','-H',p['bmc_ipv4'],
                                '-p','623','-U',p['bmc_user'],'-f',f'/proc/self/fd/{fd}',
                                '-N','2','-R','1','chassis','power','status'],

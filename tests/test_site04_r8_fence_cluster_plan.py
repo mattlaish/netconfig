@@ -205,7 +205,7 @@ def test_fixed_ipmitool_argv_real_sealed_descriptor(monkeypatch):
         assert kw['env']=={'PATH':'/usr/bin:/usr/sbin','LANG':'C','LC_ALL':'C'} and kw['timeout']==10 and kw['check']
         assert SECRET.decode().strip() not in ' '.join(args)
         assert os.read(fd,100)==SECRET
-        assert fcntl.fcntl(fd,fcntl.F_GET_SEALS)&fcntl.F_SEAL_WRITE
+        assert fcntl.fcntl(fd,fence.F_GET_SEALS)&fence.F_SEAL_WRITE
         with pytest.raises(OSError):
             os.write(fd,b'change')
         return subprocess.CompletedProcess(args,0,b'Chassis Power is off\n',b'')
@@ -308,7 +308,7 @@ assert args[:13]==['-I','lanplus','-C','17','-L','USER','-H','192.0.2.19','-p','
 assert args[14:]==['-N','2','-R','1','chassis','power','status']
 fd=int(args[13].split('/')[-1])
 assert args[13]=='/proc/self/fd/'+str(fd)
-assert fcntl.fcntl(fd,fcntl.F_GET_SEALS)&fcntl.F_SEAL_WRITE
+assert fcntl.fcntl(fd,getattr(fcntl,'F_GET_SEALS',1034))&getattr(fcntl,'F_SEAL_WRITE',8)
 with open(args[13],'rb') as stream:
     assert stream.read()==b'syntheticSecret17\\n'
 assert 'IPMI_PASSWORD' not in os.environ

@@ -1387,6 +1387,27 @@ def test_native_device_merge_and_undo(isolated_schema,tmp_path,monkeypatch):
     finally:m.close()
 
 
+def test_native_site_outbox_and_wireless_observations(isolated_schema,tmp_path,monkeypatch):
+    """SITE-08 / NET-09 on PostgreSQL: tables from the shared schema, dict rows read by column."""
+    from netconfig import site_local_health as slh, web_wireless as ww
+    m=_pg_manager(isolated_schema,tmp_path,monkeypatch,'site-wifi-fixture')
+    try:
+        box=slh.LocalAlertOutbox(m.db.conn)
+        eid,inserted=box.record('foc','wan-down','OPEN','link down',epoch=1)
+        assert inserted and box.record('foc','wan-down','OPEN','link down',epoch=1)[1] is False
+        row,=box.pending_for_sync()
+        assert row['event_id']==eid and row['site_id']=='foc' and row['summary']=='link down'
+        assert box.acknowledge_synced([eid])==1 and box.pending_for_sync()==[]
+        assert ww._list_observations(m.db.conn)==[]
+        m.db.conn.execute("INSERT INTO wireless_observations (source_kind, controller, source_ref, ap_name, band, channel, "
+                          "tx_power_dbm, client_mac, ssid, rssi_dbm, observed_ts) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                          ('MANUAL','wlc1','survey','ap-lobby','5GHz',36,None,'00:11:22:33:44:55','corp',-61,time.time()))
+        m.db.conn.commit()
+        obs,=ww._list_observations(m.db.conn)
+        assert obs['ap_name']=='ap-lobby' and obs['channel']==36 and obs['client_mac']=='00:11:22:33:44:55'
+    finally:m.close()
+
+
 def test_native_path_traces_save_history_and_cooldown(isolated_schema,tmp_path,monkeypatch):
     """NET-07 on PostgreSQL: a measured path is saved, annotated, compared and rate limited."""
     from test_web_ux import _device

@@ -93,16 +93,16 @@ def _dashboard_traffic_panel(data):
 
 class WebMC9Mixin:
     def _correlation_workspace_tabs(self, current):
-        items = [
-            ("dashboard", "/dashboard", "Dashboard"),
-            ("events", "/events", "Events"),
-            ("traffic", "/traffic", "Traffic Analytics"),
-        ]
+        items = []
         if workspaces.visible(self.manager, "alerts"):
-            items[1:1] = [("alerts", "/alerts?view=active", "Active Alerts"),
-                          ("maintenance", "/alerts?view=maintenance", "Maintenance")]
+            items += [("overview", "/alerts", "Overview"),
+                      ("alerts", "/alerts?view=active", "Active Alerts")]
+        items.append(("events", "/events", "Events"))
         if workspaces.visible(self.manager, "incidents"):
-            items.insert(-1, ("incidents", "/incidents", "Incidents"))
+            items.append(("incidents", "/incidents", "Incidents"))
+        items.append(("traffic", "/traffic", "Traffic Analytics"))
+        if workspaces.visible(self.manager, "alerts"):
+            items.append(("maintenance", "/alerts?view=maintenance", "Maintenance"))
         return '<div class="tabs">' + ''.join(
             f'<a class="tab {"active" if current == key else ""}" href="{href}">{label}</a>'
             for key, href, label in items) + '</div>'

@@ -178,3 +178,36 @@ def test_graph_resolves_recursive_static_next_hop_without_default_route_fallback
     assert "10.10.10.0/24" not in unresolved_prefixes
     # Unknown next-hop must remain unresolved rather than recursing through 0.0.0.0/0
     assert "203.0.113.0/24" in unresolved_prefixes
+
+
+def test_collection_status_handles_capitalized_network_device_type():
+    import sqlite3
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        """CREATE TABLE l3_collection_state (
+            device TEXT PRIMARY KEY, collection_id TEXT NOT NULL DEFAULT '', platform TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'UNKNOWN', route_count INTEGER NOT NULL DEFAULT 0,
+            interface_count INTEGER NOT NULL DEFAULT 0, observed_ts REAL NOT NULL DEFAULT 0,
+            received_ts REAL NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT ''
+        )"""
+    )
+    class _Inv:
+        def all(self):
+            return [{"name": "foc-cap", "host": "192.168.40.206", "platform": "cisco_ios", "device_type": "Network"}]
+    class _DB:
+        def __init__(self, c):
+            self.conn = c
+    class _Profiles:
+        def list(self):
+            return []
+    class _Mgr:
+        def __init__(self, c):
+            self.db = _DB(c)
+            self.inv = _Inv()
+            self.protocol_profiles = _Profiles()
+    svc = L3TopologyService(_Mgr(conn))
+    rows = svc.collection_status()
+    assert len(rows) == 1
+    assert rows[0]["device"] == "foc-cap"
+    assert rows[0]["supports_cli_collection"] is True
