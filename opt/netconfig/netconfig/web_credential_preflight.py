@@ -76,6 +76,10 @@ def action(handler, form, sess):
         "community": g("community"),
         "token": g("token"),
         "port": g("port"),
+        # Not secrets: the controller's own host-key store and policy, so an SSH
+        # login test verifies host keys exactly as normal collection does.
+        "known_hosts": handler.manager.paths.known_hosts,
+        "host_key_policy": handler.manager.settings.get("host_key_policy", "accept-new"),
     }
     from . import discovery_ranges
     active_ranges = discovery_ranges.active(handler.manager)

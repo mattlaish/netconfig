@@ -1,3 +1,30 @@
+## PATCH-20270101-02 — DSC-09 SSH login check; SITE-05 allowed commands run on managed devices
+
+- DSC-09 Credential check, SSH: with a password, the check now makes a real
+  SSH login with the unsaved values (`credential_preflight._run_ssh` through
+  `transport.SSHTransport`). It uses the controller's own known_hosts file and
+  host-key policy, so host keys are verified exactly as collection verifies
+  them; the password reaches the SSH client through its prompt, never argv or
+  the environment, and is not stored or echoed. Results: ok, auth_error
+  (password rejected), protocol_error (network, changed host key). Without a
+  password the banner check remains.
+- SITE-05 read-only commands: when Target on the Site page is a managed
+  device (and the user may collect), the command runs over the normal SSH
+  collection path with the device's saved credentials
+  (`site_readonly_ssh.run_on_device` → `manager.run`). The platform comes from
+  the inventory; the command must match that platform's fixed list and then
+  passes the controller's common read-only rule again; output is scrubbed of
+  secrets (`scrub.scrub`) and capped at 64 KiB; locked vault and unknown
+  devices are refused. Other targets are only checked, as before. The Juniper
+  entry is now `show configuration` (pipes are refused everywhere, matching
+  the common read-only rule). Runs are audited as before.
+- Still not a Site-agent feature: commands run from the central controller,
+  not from a remote Site collector.
+- Tests: integration `test_credential_check_ssh_login_against_scripted_device`
+  and `test_site_readonly_command_runs_on_managed_device` (CI scripted SSH
+  device); `test_site_ops_runs_allowed_command_on_managed_device` (scrubbed
+  output on the Site page).
+
 ## PATCH-20270101-01 — v9 applied with fixes: Windows performance, scheduled rescans, Site alert export
 
 - Source: user-supplied archive `netconfig-main-patched-20270101-v9` applied on

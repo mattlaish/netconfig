@@ -282,27 +282,53 @@ def _run_http(host: str, proto: str, creds: dict) -> dict:
 
 
 def _run_ssh(host: str, proto: str, creds: dict) -> dict:
-    """Non-storing SSH TCP reachability & banner probe (never passes passwords on argv)."""
+    """SSH check with unsaved values: a real login when a password is given.
+
+    The login uses the controller's own known_hosts file and host-key policy
+    (passed by the caller as ``known_hosts`` / ``host_key_policy``), so the
+    device's host key is verified exactly as normal collection verifies it.
+    The password goes to the SSH client through its prompt, never on argv or
+    in the environment, and is not stored. Without a password only the SSH
+    banner is checked.
+    """
     import socket
+    from .transport import AuthError, SSHTransport, TransportError
 
     try:
         port = _parse_port(creds.get("port"), 22)
         timeout = _parse_timeout(creds.get("timeout"), 5.0)
     except ValueError as exc:
         return {"ok": False, "category": "unsupported", "detail": str(exc)}
+    password = str(creds.get("password") or "")
+    if not password:
+        try:
+            with socket.create_connection((host, port), timeout=timeout) as sock:
+                sock.settimeout(timeout)
+                banner = sock.recv(128).decode("ascii", errors="replace").strip()
+        except Exception as exc:
+            return {"ok": False, "category": classify_error(exc, proto), "detail": _scrub(str(exc), creds)}
+        if not banner.startswith("SSH-"):
+            return {"ok": False, "category": "protocol_error", "detail": f"Unexpected banner on port {port}."}
+        return {"ok": False, "category": "unsupported",
+                "detail": f"SSH reachable ({banner[:48]}); enter a password to test the login."}
+    known_hosts = creds.get("known_hosts") or None
+    tp = SSHTransport(host, str(creds.get("username") or ""), port=port, password=password,
+                      connect_timeout=int(timeout), command_timeout=int(timeout),
+                      known_hosts=known_hosts, host_key_policy=str(creds.get("host_key_policy") or "accept-new"))
     try:
-        with socket.create_connection((host, port), timeout=timeout) as sock:
-            sock.settimeout(timeout)
-            banner = sock.recv(128).decode("ascii", errors="replace").strip()
-            if not banner.startswith("SSH-"):
-                return {"ok": False, "category": "protocol_error", "detail": f"Unexpected banner on port {port}."}
-            return {
-                "ok": False,
-                "category": "unsupported",
-                "detail": f"SSH reachable ({banner[:48]}); unsaved password auth verification requires an interactive SSH backend.",
-            }
+        tp.connect()
+        return {"ok": True, "category": "ok", "detail": f"SSH login succeeded on port {port}."}
+    except AuthError as exc:
+        return {"ok": False, "category": "auth_error", "detail": _scrub(str(exc), creds)}
+    except TransportError as exc:
+        return {"ok": False, "category": classify_error(exc, proto), "detail": _scrub(str(exc), creds)}
     except Exception as exc:
         return {"ok": False, "category": classify_error(exc, proto), "detail": _scrub(str(exc), creds)}
+    finally:
+        try:
+            tp.close()
+        except Exception:
+            pass
 
 
 def _run_snmp(host: str, proto: str, creds: dict) -> dict:

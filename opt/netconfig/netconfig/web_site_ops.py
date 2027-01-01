@@ -62,15 +62,20 @@ def page(
             f'<code>{_e(ssh_result.get("platform", ""))}</code> · <code>{_e(ssh_result.get("command", ""))}</code>'
             + (f' — {_e(ssh_result.get("error", ""))}' if ssh_result.get("error") else "")
             + '</p>'
+            + (f'<pre style="max-height:420px;overflow:auto">{_e(ssh_result["output"])}</pre>'
+               '<p class="muted">Secrets in the output are masked.</p>' if ssh_result.get("output") else "")
         )
     site05 = (
         '<div class="panel"><h3>Read-only remote SSH command check</h3>'
-        '<p class="muted">Accepts only fixed read-only show/display/get commands per platform. Arbitrary shell input is rejected. No live SSH runner is attached yet, so valid commands return <code>unsupported</code>.</p>'
+        '<p class="muted">Accepts only fixed read-only show/display/get commands per platform; anything else is refused. '
+        'When Target is a managed device, the command runs over the normal SSH collection path with its saved '
+        'credentials (platform from the inventory) and the output is shown with secrets masked. Otherwise the '
+        'command is only checked.</p>'
         f'<form method=post action="/site-operations">{csrf}'
         '<input type=hidden name=action value=ssh_check>'
         '<div class="row">'
         f'<div style="flex:0"><label>Platform</label><select name=platform>{plat_opts}</select></div>'
-        '<div><label>Target (optional)</label><input name=target maxlength=128 placeholder="foc-cisco"></div>'
+        '<div><label>Target (managed device name, optional)</label><input name=target maxlength=128 placeholder="foc-cisco"></div>'
         '<div><label>Command</label><input name=command required maxlength=128 placeholder="show ip route"></div>'
         '</div>'
         '<button>Check command</button></form>'
@@ -207,7 +212,17 @@ def action(handler, form, sess):
     act = g("action")
 
     if act == "ssh_check":
-        res = srs.collect_readonly(g("platform"), g("command"), target=g("target"))
+        target = g("target")
+        inv = getattr(handler.manager, "inv", None)
+        if target and inv is not None and inv.get(target) is not None and _can(sess["role"], "collect"):
+            # Managed device: run the allowed command over the normal SSH collection path.
+            try:
+                res = srs.run_on_device(handler.manager, target, g("command"))
+            except Exception as exc:
+                res = {"status": "error", "platform": "", "target": target, "command": g("command"),
+                       "output": "", "error": f"{type(exc).__name__}: {str(exc)[:200]}"}
+        else:
+            res = srs.collect_readonly(g("platform"), g("command"), target=target)
         handler.manager.db.audit(
             sess["username"],
             "site_readonly_ssh_check",

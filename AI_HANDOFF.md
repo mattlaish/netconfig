@@ -104,7 +104,8 @@ PATCH-20261227-04: OPS-08 SIEM forwarding of audit and alerts (RFC 5424/CEF over
 PATCH-20261227-05: DSC-04 duplicate device candidates and manual merge/undo; SNMP poller skips disabled devices.
 PATCH-20261228-01: DSC-04 fixes, DSC-05..DSC-10, L3 repairs (user-supplied v4, reviewed).
 PATCH-20261230-01: SITE-05/08/14 and NET-09 manual forms (user-supplied v7) with PostgreSQL fixes; Python 3.13/OpenSSL 3.5 test and portability fixes.
-PATCH-20270101-01: v9 applied with fixes: real Windows CPU/memory/disk checks, scheduled discovery rescans running, Site alert batch export; Web retirement apply refused. HA failover between real machines, devices, AlmaLinux and RPM not
+PATCH-20270101-01: v9 applied with fixes: real Windows CPU/memory/disk checks, scheduled discovery rescans running, Site alert batch export; Web retirement apply refused.
+PATCH-20270101-02: DSC-09 real SSH login check with unsaved values; SITE-05 allowed read-only commands run on managed devices (scrubbed output). HA failover between real machines, devices, AlmaLinux and RPM not
 run.
 
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)
