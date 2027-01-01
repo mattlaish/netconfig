@@ -58,8 +58,12 @@ def nft(*args, data=None):
 def local_interfaces(interfaces):
     # Narrow profile: actual gateway root network namespace, interface names
     # cannot be recycled or changed by another administrator during operation.
-    if not os.path.samefile('/proc/self/ns/net','/proc/1/ns/net'):
-        raise ValueError('Gateway network namespace differs from PID1')
+    try:
+        same = os.path.samefile('/proc/self/ns/net','/proc/1/ns/net')
+    except OSError:
+        same = False     # unreadable PID 1 namespace cannot be proven: refuse
+    if not same:
+        raise ValueError('Gateway network namespace differs from PID1 or cannot be verified')
     indexes = [socket.if_nametoindex(i) for i in interfaces]
     if not all(indexes) or len(set(indexes)) != len(indexes):
         raise ValueError('Gateway interface identity mismatch')

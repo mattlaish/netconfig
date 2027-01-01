@@ -467,6 +467,8 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/dhcp-leases": lambda s: self._dhcp_leases_page(q, s),
             "/device-duplicates": lambda s: self._duplicates_page(q, s),
             "/credential-preflight": lambda s: self._credential_preflight_page(q, s),
+            "/wireless": lambda s: self._wireless_page(q, s),
+            "/site-operations": lambda s: self._site_operations_page(q, s),
             "/hardware-inventory": lambda s: self._hardware_inventory_page(q, s),
             "/firmware": lambda s: self._firmware_page(q, s),
             "/advisories": lambda s: self._advisories_page(q, s),
@@ -622,6 +624,8 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
             "/dhcp-lease-import": lambda: self._do_dhcp_lease_import(form, sess),
             "/device-duplicates": lambda: self._do_duplicates(form, sess),
             "/credential-preflight": lambda: self._do_credential_preflight(form, sess),
+            "/wireless": lambda: self._do_wireless(form, sess),
+            "/site-operations": lambda: self._do_site_operations(form, sess),
             "/dhcp-lease-delete": lambda: self._do_dhcp_lease_delete(form, sess),
             "/advisory-import": lambda: self._do_advisory_import(form, sess),
             "/advisory-delete": lambda: self._do_advisory_delete(form, sess),
@@ -1111,6 +1115,8 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
         if workspaces.enabled(m.settings,'alerts'):
             url='/notification-pause?'+urllib.parse.urlencode({'scope':'device','target':name})
             inner=f'<p><a href="{html.escape(url,quote=True)}">Notification-only pause</a></p>'+inner
+        from .web_device_merge import merged_banner
+        inner = merged_banner(dev) + inner
         self._send(self._page(f"Device \u00b7 {name}", inner, sess), reveal_status,
                    headers=reveal_headers)
 
@@ -3288,6 +3294,22 @@ The client secret is stored in the vault.</p>
 
     def _do_credential_preflight(self, form, sess):
         from .web_credential_preflight import action
+        return action(self, form, sess)
+
+    def _wireless_page(self, q, sess):
+        from .web_wireless import page
+        return page(self, q, sess)
+
+    def _do_wireless(self, form, sess):
+        from .web_wireless import action
+        return action(self, form, sess)
+
+    def _site_operations_page(self, q, sess):
+        from .web_site_ops import page
+        return page(self, q, sess)
+
+    def _do_site_operations(self, form, sess):
+        from .web_site_ops import action
         return action(self, form, sess)
 
     def _do_duplicates(self, form, sess):

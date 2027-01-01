@@ -331,12 +331,12 @@ def nav_groups(role, manager):
         ("Overview", [("/dashboard", "Dashboard"), ("/search", "Search")]),
         ("Monitor", monitor),
         ("Inventory", [("/", "Devices"), ("/groups", "Groups"), ("/endpoints", "Endpoints"), ("/ip-conflicts", "IP conflicts"), ("/dns-check", "DNS check"), ("/dhcp-leases", "DHCP leases"), ("/hardware-inventory", "Hardware"), ("/device-duplicates", "Duplicates"), ("/cmdb-export", "CMDB export"),
-                       ("/topology", "Topology"), ("/topology?view=l3", "Routing topology"), ("/dependencies", "Dependencies")]),
+                       ("/topology", "Topology"), ("/topology?view=l3", "Routing topology"), ("/dependencies", "Dependencies"), ("/wireless", "Wireless")]),
         ("Compliance", [("/compliance", "Compliance & drift"), ("/config-search", "Config search"),
                         ("/firmware", "Firmware"), ("/advisories", "Advisories & EoS")]),
         ("Collection", [("/operations", "Operations"), ("/snmp", "SNMP"), ("/runs", "Run Log"),
                         ("/diagnostics", "Diagnostics"), ("/traces", "Protocol Traces"), ("/collection-tasks", "Collection tasks")]
-                       + ([("/credential-preflight", "Credential check")] if _can(role, "manage_devices") else [])),
+                       + ([("/credential-preflight", "Credential check"), ("/site-operations", "Site operations")] if _can(role, "manage_devices") else [])),
         ("Administration", admin),
     ]
     from . import optional_features

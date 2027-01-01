@@ -55,6 +55,7 @@ def endpoint(lab):
 def gateway(lab, monkeypatch):
     monkeypatch.setattr(l,'machine_id',lambda:'3'*32)
     monkeypatch.setattr(g,'local_interfaces',lambda _: [10,11])
+    monkeypatch.setattr(pre,'same_namespace_as_pid1',lambda: True)   # host namespace is not part of the lab
     current=[]; mutations=[]
     def nft(*args,data=None):
         if args==('list','ruleset'):
@@ -212,7 +213,7 @@ def test_boot_refuses_conflicting_state(lab,monkeypatch,change):
     elif change=='flowtable':
         current.append({'flowtable':{'name':'unexpected'}})
     elif change=='namespace':
-        monkeypatch.setattr(os.path,'samefile',lambda *_: False)
+        monkeypatch.setattr(pre,'same_namespace_as_pid1',lambda: False)
     elif change=='wrong-machine':
         monkeypatch.setattr(l,'machine_id',lambda:'4'*32)
     with pytest.raises(ValueError):

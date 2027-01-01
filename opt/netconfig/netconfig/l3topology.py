@@ -494,13 +494,13 @@ class L3TopologyService:
         devices = [self.manager.inv.get(device)] if device else self.manager.inv.all()
         rows = []
         for dev in devices:
-            if not dev or (not device and "network" not in str(dev.get("device_type") or "network").replace(",", " ").split()):
+            if not dev or (not device and "network" not in str(dev.get("device_type") or "network").lower().replace(",", " ").split()):
                 continue
             try:
                 supported = bool(getattr(get_driver(dev.get("platform") or "generic"), "l3_route_command", None))
             except Exception:
                 supported = False
-            supported = supported and "network" in str(dev.get("device_type") or "network").replace(",", " ").split()
+            supported = supported and "network" in str(dev.get("device_type") or "network").lower().replace(",", " ").split()
             row = dict(saved.get(dev["name"]) or {"device": dev["name"], "status": "NOT_COLLECTED" if supported else "UNSUPPORTED",
                        "collection_id": "", "route_count": 0, "interface_count": 0, "observed_ts": 0, "error": ""})
             row["platform"] = dev.get("platform") or "generic"

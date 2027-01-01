@@ -129,3 +129,14 @@ def action(handler, form, sess):
     except ValueError as exc:
         return page(handler, {}, sess, flash=str(exc), status=400)
     return page(handler, {}, sess, flash=flash)
+
+
+def merged_banner(dev):
+    """Notice on the device page of a merged duplicate (DSC-04)."""
+    merged_into = next((str(t)[len("merged-into:"):].strip() for t in (dev.get("tags") or [])
+                        if isinstance(t, str) and t.startswith("merged-into:")), "")
+    if not merged_into:
+        return ""
+    return (f'<div class="warn" style="margin-bottom:12px">This device was merged into '
+            f'<a href="/device?name={_q(merged_into, safe="")}"><b>{_e(merged_into)}</b></a> '
+            f'and is retained for history only. <a href="/device-duplicates">Review or undo merges</a>.</div>')

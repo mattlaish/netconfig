@@ -35,7 +35,10 @@ class TcpCollector:
                     conn = self.tls_ctx.wrap_socket(conn, server_side=True)
                 data = b""
                 while True:
-                    chunk = conn.recv(65536)
+                    try:
+                        chunk = conn.recv(65536)
+                    except (OSError, ssl.SSLError):
+                        break               # keep what arrived before an abrupt close
                     if not chunk:
                         break
                     data += chunk
