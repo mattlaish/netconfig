@@ -1,3 +1,37 @@
+## PATCH-20270101-01 — v9 applied with fixes: Windows performance, scheduled rescans, Site alert export
+
+- Source: user-supplied archive `netconfig-main-patched-20270101-v9` applied on
+  top of 59691e3 after review, with the fixes below.
+- ADP-14 Windows performance (`winperf=KEY[:WARN[:CRIT]]`). v9 matched SNMP
+  rows by a `name` such as `cpu_pct`, which no MIB row carries, and never
+  walked a table, so every check stayed Unknown; it also accepted
+  `disk_queue` / `net_kbps`, which the Windows SNMP agent does not report.
+  Now: keys `cpu_pct` (average hrProcessorLoad), `mem_pct` (physical memory
+  used, hrStorageRam) and `disk_pct` (fullest fixed disk, hrStorageFixedDisk),
+  thresholds as percentages 0–100 with warning <= critical; other keys are
+  refused on save. For devices with `winperf` only, the poll walks
+  hrProcessorLoad and hrStorage columns 2–6 (`PERF_ROOTS`). The port parser
+  skips `winperf=` tokens; the checks editor lists them.
+- DSC-10 scheduled rescans now run: `background_pollers.start` (started with
+  the Web console, replacing the direct SIEM thread start) runs the SIEM
+  forwarder and, every five minutes, `run_scheduled_rescan_tick` on the
+  scheduler leader. Admins set it on the Discovery page ("Scheduled rescans":
+  on/off and hours per approved range, 0 = manual; audited). New settings
+  `discovery_rescan_enabled`, `discovery_rescan_intervals`. At most one due
+  range per pass, within the range's limits; results go to the review queue.
+- SITE-08: capped unsent-alert batch export and pending/synced summary on the
+  Site page (audited), from v9.
+- SITE-14: v9 let an approver type any state directory and plan digest on the
+  Site page and then called `r8_collector_retirement.retire()` from the Web
+  console — a one-way, root-only, custody-bound action (R8 frozen). The Web
+  page now refuses that and previews the plan only, naming the root command.
+  `site_agent_lifecycle.apply_retirement()` stays as a library guard (refuses
+  drain/export with pending results) and is not exposed on the Web.
+- Tests: `tests/test_offline_gaps_v8.py` updated to the real counter semantics
+  and the refusal; new end-to-end `test_winperf_walks_host_resources_only_when_configured`
+  and `tests/test_dsc10_scheduled_rescan.py` (schedule form, tick starts a
+  real range scan, not due again, off stops it; background loop ticks).
+
 ## PATCH-20261230-01 — v7 planned items (manual forms) with PostgreSQL fixes; Python 3.13 / OpenSSL 3.5 portability
 
 - Source: user-supplied archive `netconfig-main-patched-20261230-v7` applied on

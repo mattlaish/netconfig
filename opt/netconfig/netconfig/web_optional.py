@@ -295,6 +295,19 @@ class WebOptionalMixin:
                      '<label>Never probe (IPv4 addresses or prefixes inside the range, one per line)</label><textarea name=excludes maxlength=1024></textarea>'
                      '<label>Reason</label><input name=reason required maxlength=300>'
                      '<button name=action value=approve-range>Approve range</button></form>')
+            active_ranges=discovery_ranges.active(self.manager)
+            if active_ranges:
+                sched=self.manager.settings.get('discovery_rescan_intervals') or {}
+                on=self.manager.settings.get('discovery_rescan_enabled') is True
+                rows_h=''.join(
+                    f'<div><label>{e(r["name"])} <code>{e(r["cidr"])}</code> — rescan every (hours, 0 = manual)</label>'
+                    f'<input name="rescan_{r["id"]}" type=number min=0 max=720 value="{e(str(sched.get(str(r["id"]), sched.get(r["id"], 0)) or 0))}"></div>'
+                    for r in active_ranges)
+                body += (f'<h3>Scheduled rescans</h3><form method=post action="/discovery-action">{self._csrf_field()}'
+                         '<p class=muted>When on, the controller starts at most one due range scan every five minutes, within '
+                         "the range's own limits. New and disappeared addresses appear in the review queue; nothing is enrolled.</p>"
+                         f'<label><input type=checkbox name=rescan_enabled value=1{" checked" if on else ""}> Run scheduled rescans</label>'
+                         + rows_h + '<button name=action value=rescan-settings>Save schedule</button></form>')
         body += '</div>'
         pq = discovery.pending_queue(self.manager, now)
         if pq['items'] or pq['pending_runs']:
@@ -393,6 +406,26 @@ class WebOptionalMixin:
                 background=bool(pending['plan'].get('range'))
                 ident=discovery.scan(self.manager,pending['plan'],sess['username'],background=background)
                 return self._discovery_page(sess,flash=('Discovery started in the background: ' if background else 'Discovery recorded: ')+ident)
+            if action=='rescan-settings':
+                from . import discovery_ranges
+                from .web import _can
+                from .config import save_settings
+                if not _can(sess['role'],'settings'):
+                    return self._send(self._page('Manual discovery','<div class="err">Admin only.</div>',sess),403)
+                intervals={}
+                for r in discovery_ranges.active(self.manager):
+                    raw=value(form,f'rescan_{r["id"]}').strip() or '0'
+                    if not raw.isdigit() or int(raw)>720:
+                        raise ValueError('Rescan hours must be a whole number from 0 to 720.')
+                    if int(raw):
+                        intervals[str(r['id'])]=int(raw)
+                enabled=bool(form.get('rescan_enabled'))
+                settings=dict(self.manager.settings)
+                settings.update(discovery_rescan_enabled=enabled,discovery_rescan_intervals=intervals)
+                save_settings(self.manager.paths,settings)
+                self.manager.settings.update(discovery_rescan_enabled=enabled,discovery_rescan_intervals=intervals)
+                self.manager.db.audit(sess['username'],'discovery_rescan_schedule','',json.dumps({'enabled':enabled,'intervals':intervals}))
+                return self._discovery_page(sess,flash='Rescan schedule saved'+(' and on.' if enabled else ' (off).'))
             if action in ('approve-range','revoke-range'):
                 from . import discovery_ranges
                 from .web import _can

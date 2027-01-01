@@ -72,3 +72,115 @@ def service_measurements(rows, checks, *, include_evidence=False):
             spec["evidence_oids"] = (f"{NAME_ROOT}.{by_name[key]}",) if key in by_name else (NAME_ROOT,)
         out.append(spec)
     return out
+
+
+PERF_PREFIX = "winperf="
+# The Windows SNMP agent reports performance through HOST-RESOURCES-MIB only:
+# processor load per CPU and the storage table (physical memory, fixed disks).
+# Disk queue length and network throughput are not exposed over SNMP, so they
+# are refused instead of silently reported as Unknown forever.
+_CPU = "1.3.6.1.2.1.25.3.3.1.2"          # hrProcessorLoad
+_STORAGE = "1.3.6.1.2.1.25.2.3.1"        # hrStorageEntry: 2 type, 3 descr, 4 unit, 5 size, 6 used
+_RAM, _FIXED_DISK = "1.3.6.1.2.1.25.2.1.2", "1.3.6.1.2.1.25.2.1.4"
+PERF_ROOTS = ((_CPU, 256, "HOST-RESOURCES-MIB hrProcessorLoad"),) + tuple(
+    (f"{_STORAGE}.{col}", 256, f"HOST-RESOURCES-MIB hrStorage column {col}") for col in (2, 3, 4, 5, 6))
+_PERF_KEYS = {
+    "cpu_pct": "average processor load",
+    "mem_pct": "physical memory used",
+    "disk_pct": "fullest fixed disk used",
+}
+
+
+def configured_perf(dev, *, strict=False):
+    """Parse ``winperf=KEY[:WARN[:CRIT]]`` (KEY: cpu_pct, mem_pct or disk_pct)."""
+    out = {}
+    for token in re.split(r"[,\s]+", str((dev or {}).get("monitor_ports") or "")):
+        if not token.lower().startswith(PERF_PREFIX):
+            continue
+        parts = unquote(token[len(PERF_PREFIX):]).strip().split(":")
+        key = parts[0].strip().lower()
+        if key not in _PERF_KEYS or len(parts) > 3:
+            if strict:
+                raise ValueError("Use winperf=cpu_pct|mem_pct|disk_pct[:WARN[:CRIT]] (percent); the Windows "
+                                 "SNMP agent does not report other counters.")
+            continue
+        if key in out:
+            if strict:
+                raise ValueError(f"Duplicate winperf check: {key}")
+            continue
+        try:
+            warn = float(parts[1]) if len(parts) >= 2 and parts[1].strip() else None
+            crit = float(parts[2]) if len(parts) == 3 and parts[2].strip() else None
+        except ValueError:
+            if strict:
+                raise ValueError(f"Invalid numeric threshold for winperf={key}") from None
+            continue
+        bad = any(v is not None and not 0 <= v <= 100 for v in (warn, crit)) or (
+            warn is not None and crit is not None and warn > crit)
+        if bad:
+            if strict:
+                raise ValueError(f"winperf={key} thresholds are percentages 0-100 with warning <= critical")
+            continue
+        out[key] = {"key": key, "warn": warn, "crit": crit, "unit": "%"}
+    return out
+
+
+def _num(value):
+    try:
+        number = float(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return number if number == number else None
+
+
+def perf_values_from_rows(rows):
+    """cpu_pct, mem_pct and disk_pct from HOST-RESOURCES-MIB rows, with the oldest sample time."""
+    values = {str(r.get("oid") or "").lstrip("."): r for r in rows or ()}
+    out, stamps = {}, []
+    loads = [(_num(r.get("value")), r) for oid, r in values.items() if oid.startswith(_CPU + ".")]
+    loads = [(v, r) for v, r in loads if v is not None and 0 <= v <= 100]
+    if loads:
+        out["cpu_pct"] = sum(v for v, _ in loads) / len(loads)
+        stamps += [r.get("ts") for _, r in loads]
+    disks = []
+    for oid in values:
+        if not oid.startswith(_STORAGE + ".2."):
+            continue
+        index = oid[len(_STORAGE + ".2."):]
+        cols = {c: values.get(f"{_STORAGE}.{c}.{index}") for c in (2, 4, 5, 6)}
+        if not all(cols.values()):
+            continue
+        kind = str(cols[2].get("value") or "").lstrip(".")
+        unit, size, used = (_num(cols[c].get("value")) for c in (4, 5, 6))
+        if kind not in (_RAM, _FIXED_DISK) or not unit or not size or used is None or not 0 <= used <= size:
+            continue
+        pct = used / size * 100
+        stamps += [cols[c].get("ts") for c in cols]
+        if kind == _RAM:
+            out["mem_pct"] = max(out.get("mem_pct", 0.0), pct)
+        else:
+            disks.append(pct)
+    if disks:
+        out["disk_pct"] = max(disks)
+    known = [s for s in stamps if isinstance(s, (int, float))]
+    return out, (min(known) if known else None)
+
+
+def perf_measurements(counters, checks, *, observed_at=None):
+    """One host.windows_perf sensor per configured counter, with its thresholds."""
+    out = []
+    for key, cfg in (checks or {}).items():
+        raw = (counters or {}).get(key)
+        num = _num(raw) if raw is not None else None
+        if num is None:
+            val, status = "", "UNKNOWN"
+            message = f"{_PERF_KEYS[key]}: not reported by the device (HOST-RESOURCES-MIB)"
+        else:
+            val = round(num, 2)
+            status = ("CRITICAL" if cfg["crit"] is not None and num >= cfg["crit"] else
+                      "WARNING" if cfg["warn"] is not None and num >= cfg["warn"] else "OK")
+            message = f"{_PERF_KEYS[key]}: {val} %"
+        out.append(dict(sensor_type="host.windows_perf", resource=key, value="" if val == "" else str(val), unit="%",
+                        status=status, message=message, source=HOST_SOURCE, observed_at=observed_at,
+                        channel_spec={"numeric": {"minimum": 0, "maximum": 100}, "status": "OK"}))
+    return out

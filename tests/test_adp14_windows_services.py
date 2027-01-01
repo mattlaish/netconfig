@@ -56,3 +56,30 @@ def test_poll_walks_service_table_only_when_configured(console, monkeypatch):  #
     assert (sensor["resource"], sensor["value"], sensor["status"]) == ("Spooler", "active", "OK")
     save(m, table(("Other", 1)), at=time.time(), name="win1")       # stopped: gone from the started list
     assert m.sensors.list(device="win1", sensor_type="host.windows_service")[0]["status"] == "CRITICAL"
+
+
+def test_winperf_walks_host_resources_only_when_configured(console, monkeypatch):  # noqa: F811
+    """Windows CPU / memory / disk come from HOST-RESOURCES-MIB, walked only for winperf devices."""
+    m = console.m
+    cpu, st = "1.3.6.1.2.1.25.3.3.1.2", "1.3.6.1.2.1.25.2.3.1"
+    data = {cpu + ".1": "97", cpu + ".2": "91",
+            st + ".2.1": "1.3.6.1.2.1.25.2.1.2", st + ".3.1": "Physical Memory", st + ".4.1": "65536",
+            st + ".5.1": "1000", st + ".6.1": "500",
+            st + ".2.2": "1.3.6.1.2.1.25.2.1.4", st + ".3.2": "C:\\", st + ".4.2": "4096",
+            st + ".5.2": "100", st + ".6.2": "87"}
+    walked = []
+    monkeypatch.setattr(mm._snmp, "walk_subtree", lambda host, root, **kw: walked.append(root) or
+                        [(o, v) for o, v in data.items() if o.startswith(root + ".")])
+    _device(m, "win2", "192.0.2.81", device_type="system", snmp_version="v2c", monitor_ports="winservice=Spooler")
+    m.inv.set_facts("win2", reachable=True, sysobjectid="1.3.6.1.4.1.311.1.1.3.1.2")
+    m._poll_vendor_mibs("win2", m.inv.get("win2"), m.inv.get_facts("win2"), "v2c", "public", None, 161, force=True)
+    assert cpu not in walked
+    _device(m, "win3", "192.0.2.82", device_type="system", snmp_version="v2c",
+            monitor_ports="winperf=cpu_pct:80:95 winperf=mem_pct:90 winperf=disk_pct:80:90")
+    m.inv.set_facts("win3", reachable=True, sysobjectid="1.3.6.1.4.1.311.1.1.3.1.2")
+    walked.clear()
+    m._poll_vendor_mibs("win3", m.inv.get("win3"), m.inv.get_facts("win3"), "v2c", "public", None, 161, force=True)
+    assert cpu in walked and st + ".6" in walked
+    m._refresh_sensors_and_bridge_events("win3")
+    got = {s["resource"]: (s["value"], s["status"]) for s in m.sensors.list(device="win3", sensor_type="host.windows_perf")}
+    assert got == {"cpu_pct": ("94.0", "WARNING"), "mem_pct": ("50.0", "OK"), "disk_pct": ("87.0", "WARNING")}

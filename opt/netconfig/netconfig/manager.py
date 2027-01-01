@@ -1192,6 +1192,9 @@ class Manager:
         from .windows_services import configured as service_checks, ROOTS as SERVICE_ROOTS
         if service_checks(dev):
             standard=tuple(standard)+SERVICE_ROOTS      # ADP-14: Windows services, only when configured
+        from .windows_services import configured_perf, PERF_ROOTS
+        if configured_perf(dev):
+            standard=tuple(standard)+PERF_ROOTS         # ADP-14: Windows CPU/memory/disk, only when configured
         if not roots and not standard:
             save_vendor([],0)
             return {"objects": 0, "roots": 0, "skipped": "no matching vendor profile or MIB objects"}

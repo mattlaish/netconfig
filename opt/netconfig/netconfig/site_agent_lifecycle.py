@@ -91,3 +91,30 @@ def plan_retirement(agent_id: str, pending_results: list[dict], *, disposition: 
         "requires_audit": disp == "discard_with_audit" or len(pending) > 0,
         "pending_ids": [str(r.get("id") or "") for r in pending if isinstance(r, dict)],
     }
+
+
+def apply_retirement(
+    state: str,
+    confirm_plan_sha256: str,
+    agent_id: str,
+    pending_results: list[dict],
+    *,
+    disposition: str,
+    retire_fn=None,
+) -> dict:
+    """Validate retirement disposition and delegate to ``r8_collector_retirement.retire``.
+
+    Blocks ``drain`` or ``export`` while unsent results are still pending so data
+    is never abandoned; only ``discard_with_audit`` may proceed with pending items.
+    """
+    plan = plan_retirement(agent_id, pending_results, disposition=disposition)
+    if plan["pending_count"] > 0 and plan["disposition"] in {"drain", "export"}:
+        raise ValueError(
+            f"Cannot retire {agent_id} with {plan['pending_count']} pending result(s) "
+            f"under disposition={plan['disposition']!r}; finish {plan['disposition']} or use 'discard_with_audit'."
+        )
+    if retire_fn is None:
+        from . import r8_collector_retirement
+        retire_fn = r8_collector_retirement.retire
+    outcome = retire_fn(state, confirm_plan_sha256)
+    return {"plan": plan, "outcome": outcome, "applied": True}

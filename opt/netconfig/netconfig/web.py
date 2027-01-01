@@ -3599,9 +3599,9 @@ def serve(manager, bind="127.0.0.1", port=8778):
     mon_iv = int(manager.settings.get("monitor_poll_interval", 0) or 0)
     # The controller stays idle when all checks are off; new Ping profiles can
     # become active from Settings without restarting the Web console.
-    from . import monitor as _monitor, siem_forward as _siem
+    from . import monitor as _monitor, background_pollers
     threading.Thread(target=_monitor.poller, args=(manager, max(1,mon_iv), stop), daemon=True).start()
-    threading.Thread(target=_siem.poller, args=(manager, stop), daemon=True).start()
+    background_pollers.start(manager, stop)      # SIEM forwarding, scheduled discovery rescans
     if mon_iv > 0:
         print(f"  Monitor poller: every {mon_iv}s (port/http/tls history + alerts)")
     life_iv = int(manager.settings.get("operational_lifecycle_interval", 0) or 0)
