@@ -7,7 +7,7 @@
     ]
   },
   "dataLicense": "CC0-1.0",
-  "documentNamespace": "https://netconfig.local/spdx/2.0.0-67.16/7ee5ece244aa78c2c0f5c427975518fde096fa93",
+  "documentNamespace": "https://netconfig.local/spdx/2.0.0-67.16/c9ae9c4ffedd6e864cf07c235b223e2f1dc345a9",
   "files": [
     {
       "SPDXID": "SPDXRef-File-618cd5b83d62060ba3d027e3",
@@ -407,6 +407,22 @@
       ],
       "copyrightText": "NOASSERTION",
       "fileName": "./INTERFACE_CHANNELS.md",
+      "licenseConcluded": "NOASSERTION"
+    },
+    {
+      "SPDXID": "SPDXRef-File-e2513b9834742a0111647305",
+      "checksums": [
+        {
+          "algorithm": "SHA1",
+          "checksumValue": "c012f3d63cd3dea1cb0113baf1efe27bcf490594"
+        },
+        {
+          "algorithm": "SHA256",
+          "checksumValue": "c4fa936d2604baf97ed6c720c7ad8e68d953d8d2d6398d31e7bbdc56d642485d"
+        }
+      ],
+      "copyrightText": "NOASSERTION",
+      "fileName": "./INV06_DNS_DHCP_RECORD_CHANGES_DESIGN.md",
       "licenseConcluded": "NOASSERTION"
     },
     {
@@ -16700,7 +16716,7 @@
       "licenseDeclared": "LicenseRef-Proprietary",
       "name": "netconfig",
       "packageVerificationCode": {
-        "packageVerificationCodeValue": "7ee5ece244aa78c2c0f5c427975518fde096fa93"
+        "packageVerificationCodeValue": "c9ae9c4ffedd6e864cf07c235b223e2f1dc345a9"
       },
       "versionInfo": "2.0.0-67.16"
     }
@@ -16833,6 +16849,11 @@
     },
     {
       "relatedSpdxElement": "SPDXRef-File-8e98a68be356d31cd65ec0be",
+      "relationshipType": "CONTAINS",
+      "spdxElementId": "SPDXRef-Package-NetConfig"
+    },
+    {
+      "relatedSpdxElement": "SPDXRef-File-e2513b9834742a0111647305",
       "relationshipType": "CONTAINS",
       "spdxElementId": "SPDXRef-Package-NetConfig"
     },
