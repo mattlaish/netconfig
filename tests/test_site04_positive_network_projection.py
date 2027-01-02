@@ -16,6 +16,7 @@ from netconfig.web_evidence import endpoints_csv
 from test_site_snmp import job
 from test_site_snmp_controller import setup, assignment, send, samples, result
 from test_site04_row_coverage import FDB_PORT, FDB_STATUS, VLAN, BP, LEGACY_PORT
+from test_web_ux import console, _device
 
 CATEGORIES = ('ip_neighbors','vlan_fdb','lldp','cdp')
 IPBASE = '.1.3.6.1.2.1.4.35.1.'
@@ -385,7 +386,6 @@ def test_protocol_isolation_and_mode_switch(setup,monkeypatch):
     assert len(m.db.get_neighbors('sw'))==4
 
 
-from test_web_ux import console, _device
 
 
 def test_http_history_and_endpoint_coverage(console,monkeypatch):

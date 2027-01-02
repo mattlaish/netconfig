@@ -157,12 +157,14 @@ def test_restart_replay(tmp_path):
         _device(m,'app','192.0.2.1',device_type='application',monitor_urls='https://example.com/')
         save(m,batch)
         before=state(m)
-    finally:m.close()
+    finally:
+        m.close()
     m=Manager(home)
     try:
         assert save(m,copy.deepcopy(batch))==[]
         assert state(m)==before
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_legacy_migration_preserves_raw_rows(tmp_path):
@@ -176,7 +178,8 @@ def test_legacy_migration_preserves_raw_rows(tmp_path):
             row=dict(db.conn.execute('SELECT * FROM monitor_results').fetchone())
             assert (row['id'],row['value'],row['sample_id'],row['sample_digest'])==(1,0,None,None)
             assert any(r['name']=='idx_mr_sample_id' and r['unique'] for r in db.conn.execute('PRAGMA index_list(monitor_results)').fetchall())
-        finally:db.close()
+        finally:
+            db.close()
     for statements in (_schema_statements,postgres_schema_statements):
         assert not any('idx_mr_sample_id' in s for s in statements(indexes=False))
         assert any('CREATE UNIQUE INDEX' in s and 'idx_mr_sample_id' in s for s in statements(indexes=True))
@@ -316,7 +319,8 @@ def test_scheduler_storage_failure_not_fabricated_as_network_unknown(manager,mon
         assert len(calls)==1 and s.status['failed']==1 and s.status['completed']==0
         assert 'persisted' in s.status['errors']['app']['message']
         assert not state(manager)['monitor_results']
-    finally:s.close()
+    finally:
+        s.close()
 
 
 def test_unrelated_target_not_reconciled_as_new_sample(manager):

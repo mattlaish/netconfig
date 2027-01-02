@@ -48,7 +48,7 @@ def run(tool, *args):
     # Fixed executable locations, no shell, no inherited CIB_file, LVM_SYSTEM_DIR,
     # SYSTEMD_BUS_ADDRESS or other environment overrides. Trusted root installs tools.
     result = subprocess.run([TOOLS[tool],*args],env={'PATH':'/usr/sbin:/usr/bin','LANG':'C','LC_ALL':'C'},
-                            stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=10,check=True)
+                            stdin=subprocess.DEVNULL,capture_output=True,timeout=10,check=True)
     if len(result.stdout)>LIMIT or len(result.stderr)>LIMIT:
         raise ValueError('Local command output outside budget')
     return result.stdout
@@ -273,7 +273,7 @@ def quarantine(state, confirm):
                 unit_state(values,unit)
             except ValueError:
                 if values['LoadState'] not in ('loaded','masked') or values['ActiveState'] not in ('active','inactive','failed'):
-                    raise ValueError('Unexpected unit state; do not mask uncertain target')
+                    raise ValueError('Unexpected unit state; do not mask uncertain target') from None
                 run('systemctl','--system','--no-pager','mask','--now',unit)
                 read_unit(unit)
         local=inspect_host(p)

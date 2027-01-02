@@ -85,7 +85,8 @@ def test_mapping_return_refuses_unqualified_gap(setup,monkeypatch,fault):
     send(s,cfg,samples(j,mapping_positive(monkeypatch,j,'vlan_fdb',changed=fault=='changed',boots=4 if fault=='epoch' else 3),t+4,seq))
     if fault=='digest':
         assert ledger.view(m,'branch')['state']=='invalid_receipt'
-    else:assert not events(m,MAPPING_RETURN)
+    else:
+        assert not events(m,MAPPING_RETURN)
 
 
 def entity_gap(setup,monkeypatch):

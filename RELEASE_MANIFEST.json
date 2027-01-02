@@ -1,9 +1,9 @@
 {
-  "authority_boundary": "Feature lineage remains frozen. R67.16 packages compact device cards and Combined topology/FortiGate route corrections, preserving R67.15 seven-day detail, thirty UTC+8-calendar-day daily summaries, bounded compaction and offline rebuild tooling. It preserves prior topology, security, Devices/Traffic and operator workflow repairs. No live deployment or release promotion is claimed.",
-  "base_track": "Corrective packaging on R67.15; frozen MC-11 feature lineage",
-  "current_package": "2.0.0-67.16",
-  "current_release": "67.16",
-  "current_slice": "R67.16 Compact Devices and Combined Topology Corrective RPM",
+  "authority_boundary": "Feature lineage remains frozen. R67.17 gives one release identity to all source changed after the 67.16 RPM (PARITY and capability slices recorded in PRODUCT_CAPABILITIES and patch.md, plus qualification-harness and Q-1 source-gate repairs); packaged as an unsigned offline RPM from the stdlib builder, candidate frozen in R67_17_SOURCE_MANIFEST.json, not live-qualified. R67.16 packaged compact device cards and Combined topology/FortiGate route corrections, preserving R67.15 seven-day detail, thirty UTC+8-calendar-day daily summaries, bounded compaction and offline rebuild tooling. It preserves prior topology, security, Devices/Traffic and operator workflow repairs. No live deployment or release promotion is claimed.",
+  "base_track": "Corrective release identity on R67.16 for all later source; frozen MC-11 feature lineage",
+  "current_package": "2.0.0-67.17",
+  "current_release": "67.17",
+  "current_slice": "R67.17 Consolidated Corrective Source Release",
   "deferred": [
     "all 12 required LIVE_RC gates",
     "external/upstream Git-index 100755 fresh-clone verification",
@@ -31,18 +31,29 @@
     "source_tree": "2026-12-01 related source regressions and legacy selftest PASS; offline artifact verification remains distinct from live AlmaLinux and PostgreSQL qualification",
     "vendor_profile_focused": "Historical September checkpoint: 8/8 PASS; November evidence repairs covered by focused source regression"
   },
+  "r67_17": {
+    "candidate_manifest": "R67_17_SOURCE_MANIFEST.json (tools/freeze_candidate.py); live gates refused on drift",
+    "date": "2027-01-02",
+    "live_qualification": "NOT_RUN: all 12 LIVE_RC gates and live AlmaLinux DNF/systemd/SELinux install",
+    "qualification_runner": "qualification/r67_17_runner.py",
+    "reason": "Shipped source changed after the 67.16 RPM; package release advances",
+    "rpm_builder": "unsigned stdlib offline builder (tools/rpm-builder); repeat builds byte-identical and verifier PASS; artifact SHA-256 recorded outside source in dist/ to avoid a source/artifact hash cycle",
+    "rpm_built": true,
+    "source_gates": "Q-1 source gates PASS; Q2 bounded regression 6,353 passed / 0 failed; PostgreSQL integration tier 123 passed"
+  },
   "release_candidate_policy": {
     "all_required_live_rc_gates_required": true,
     "candidate_evidence_bound_to_exact_fingerprint": true,
     "changes_invalidate_prior_rc_evidence": true,
+    "r67_17_cannot_promote_released": true,
     "r67_2_cannot_promote_released": true
   },
   "release_promotion": "NOT_PERFORMED",
   "sbom": {
     "artifact": "SBOM.spdx.json",
-    "files_analyzed": 1039,
+    "files_analyzed": 1048,
     "format": "SPDX-2.3",
-    "package_verification_code": "585e87b24a8a2a24620272b92add2d6fcc7ef782"
+    "package_verification_code": "75f0da77e7dd0688ac1913bee688a5f22407857d"
   },
   "schema_revision": "mc11-topology-change-planning-1",
   "source_update": {

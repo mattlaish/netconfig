@@ -125,7 +125,7 @@ def parse_output(text, returncode, requested):
         replies.append(float(match.group(2)))
     if not ambiguous and 2 <= len(replies) <= received:
         values["jitter_samples"] = len(replies) - 1
-        values["jitter"] = sum(abs(b - a) for a, b in zip(replies, replies[1:])) / (len(replies) - 1)
+        values["jitter"] = sum(abs(b - a) for a, b in zip(replies, replies[1:], strict=False)) / (len(replies) - 1)
     if any(
         v is not None and not isinstance(v, bool) and (not math.isfinite(v) or v < 0) for v in values.values()
     ):

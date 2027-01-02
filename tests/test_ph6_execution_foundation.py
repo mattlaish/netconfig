@@ -1,4 +1,4 @@
-from opt.netconfig.netconfig.ph6_execution import DistributedExecutionTask, TaskStatus
+from netconfig.ph6_execution import DistributedExecutionTask, TaskStatus
 
 
 def test_task_claim():

@@ -399,7 +399,7 @@ class SensorEngine:
             item=dict(row)
             # Do not replace legacy scalar fields used by explicit rules,
             # historical charts and per-metric alert identities.
-            def selected_primary(current):
+            def selected_primary(current, item=item):
                 if current and current.get("item") and current["item"]["sensor_type"] == item["sensor_type"]:
                     from .sensor_channels import primary_result
                     item["primary_result"] = primary_result(current["item"], current=current.get("bundle_availability", current["state"]) in {"up", "down"})
@@ -772,8 +772,19 @@ class SensorEngine:
         from .host_processes import configured as process_checks, process_measurements
         device_row = self.conn.execute("SELECT monitor_ports FROM devices WHERE name=?", (device,)).fetchone()
         normalized.extend(process_measurements(rows, process_checks(dict(device_row) if device_row else {})))
-        from .windows_services import configured as service_checks, service_measurements
-        normalized.extend(service_measurements(rows, service_checks(dict(device_row) if device_row else {})))
+        from .windows_services import (
+            configured as service_checks,
+            configured_perf as perf_checks,
+            perf_measurements,
+            perf_values_from_rows,
+            service_measurements,
+        )
+        _dev_cfg = dict(device_row) if device_row else {}
+        normalized.extend(service_measurements(rows, service_checks(_dev_cfg)))
+        _pchecks = perf_checks(_dev_cfg)
+        if _pchecks:
+            _pvals, _pobs = perf_values_from_rows(rows)
+            normalized.extend(perf_measurements(_pvals, _pchecks, observed_at=_pobs))
         from .site04_vendor_identity import POLL_PARTIAL, unique_specs
         poll=self.conn.execute("SELECT error FROM mib_poll_status WHERE device=?",(device,)).fetchone()
         if poll and poll['error']==POLL_PARTIAL:

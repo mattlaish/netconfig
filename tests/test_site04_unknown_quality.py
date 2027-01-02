@@ -5,6 +5,7 @@ import pytest
 from netconfig import site_snmp as site, site_snmp_quality as q, snmp, site_snmp_controller as controller
 from test_site_snmp import job
 from test_site_snmp_controller import setup, assignment, send, samples, result, count
+from test_site_collectors import console, setup as console_setup
 
 
 def v3job(target='vlan_fdb'):
@@ -187,7 +188,6 @@ def test_known_vendor_unknown_reason_preserves_current(setup):
     assert m.db.list_operational_alerts(state='OPEN',device='sw')==alerts
 
 
-from test_site_collectors import console, setup as console_setup
 
 
 def test_http_unknown_reason_and_view_count(console):

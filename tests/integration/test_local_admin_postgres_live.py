@@ -3,7 +3,7 @@
 Real PostgreSQL only (integration tier); every test runs in its own schema.
 """
 import concurrent.futures
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 import os
 import time
 
@@ -21,7 +21,7 @@ HEADER = 'vendor,model,release,source,reported_date,review_until,support_end'
 
 
 def _refs(days=10):
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(UTC).date()
     return HEADER + '\n' + ','.join(['Example', 'Model A', '1.0', 'Bulletin A', today.isoformat(),
                                      (today + timedelta(days=30)).isoformat(),
                                      (today + timedelta(days=days)).isoformat()])

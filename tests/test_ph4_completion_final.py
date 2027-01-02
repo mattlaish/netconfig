@@ -1,4 +1,4 @@
-from opt.netconfig.netconfig.ph4_recovery import NetconfCommitState, RecoveryEvidence
+from netconfig.ph4_recovery import NetconfCommitState, RecoveryEvidence
 
 def test_confirm_states_exist():
     assert NetconfCommitState.CONFIRM_PENDING

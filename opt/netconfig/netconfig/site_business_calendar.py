@@ -5,7 +5,7 @@ A make-up date opens a normal shift even on a nonworking weekday. Overnight
 shifts are anchored to their start date. Ambiguous or nonexistent local shift
 boundaries refuse rather than silently select a DST interpretation.
 """
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import re
 

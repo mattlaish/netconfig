@@ -70,9 +70,11 @@ class WebDutyPlanningMixin:
             else:
                 body=_csv(([viewed,s['timezone'],k,s['teams'][x['team']]['label'],x['day_a'],s['people'][x['person_a']]['label'],x['day_b'],s['people'][x['person_b']]['label'],x['state'],(x['confirm_a'] or {}).get('actor',''),(x['confirm_a'] or {}).get('at',''),(x['confirm_b'] or {}).get('actor',''),(x['confirm_b'] or {}).get('at',''),x['resolved_by'],x['resolved']] for k,x in s['exchanges'].items() if x['day_a'].startswith(month) or x['day_b'].startswith(month)),['Revision','Time zone','Exchange ID','Team','Date A','Person A','Date B','Person B','Administrative state','A recorded by','A recorded at UTC','B recorded by','B recorded at UTC','Resolved by','Resolved at UTC'])
             return self._send(body,ctype='text/csv; charset=utf-8',headers=[('Cache-Control','no-store'),('Content-Disposition','attachment; filename="local-duty-'+fmt+'.csv"')])
-        form=lambda a,c,b,f=None:self._duty_form(a,rev,month,c,b,f) if editing else ''
+        def form(a,c,b,f=None):
+            return self._duty_form(a,rev,month,c,b,f) if editing else ''
         base={'month':month,'revision':viewed}
-        link=lambda fmt:'/duty-planning?'+urlencode({**base,'format':fmt})
+        def link(fmt):
+            return '/duty-planning?'+urlencode({**base,'format':fmt})
         person_options=_options(s['people']); team_options=_options(s['teams'])
         team_select=f'<label>Team<select name="team" required>{team_options}</select></label>'
         day_input='<label>Date<input type="date" name="day" required></label>'
@@ -124,7 +126,8 @@ class WebDutyPlanningMixin:
                 for decision in ('Approved','Rejected','Cancelled'):
                     if decision!='Approved' or (x['confirm_a'] and x['confirm_b']):
                         body+=form('exchange-resolve','',decision+' (draft only)',{'exchange':ident,'decision':decision})
-            else: body+=f'<p>Resolved by {e(x["resolved_by"])} at {e(x["resolved"])}.</p>'
+            else:
+                body+=f'<p>Resolved by {e(x["resolved_by"])} at {e(x["resolved"])}.</p>'
             body+='</div>'
         body+='</div><div class="panel"><h2>Revision history</h2><p>Restore as a new revision of assignments, holidays and time zone only; identities and exchange history are not rolled back.</p><table><tr><th>Revision</th><th>UTC</th><th>Actor</th><th>Action</th><th>Restore</th></tr>'
         for h in data['history']:

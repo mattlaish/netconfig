@@ -103,7 +103,7 @@ def _entity_sensors(values, include_evidence):
             converted = raw * (10 ** (3 * (int(scale) - 9))) / (10 ** int(precision))
             value = f"{converted:.6g}"
         out.append(_spec(name, index, value, unit, status if valid or status == "CRITICAL" else "UNKNOWN",
-                         f"{label} (ENTITY-SENSOR; operational {dict(zip('123', ('ok', 'unavailable', 'nonoperational'))).get(oper, 'unknown')})",
+                         f"{label} (ENTITY-SENSOR; operational {dict(zip('123', ('ok', 'unavailable', 'nonoperational'), strict=False)).get(oper, 'unknown')})",
                          ts, oids, include_evidence, {"unit": unit, "value_from": "value", "status_from": "oper"}))
     return out
 

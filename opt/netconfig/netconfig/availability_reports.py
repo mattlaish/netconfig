@@ -246,7 +246,7 @@ def calculate(rows, start, end, pauses=()):
     groups = _groups(rows)
     intervals = []
     cursor = start
-    for (a, x), (b, y) in zip(groups, groups[1:]):
+    for (a, x), (b, y) in zip(groups, groups[1:], strict=False):
         left, right = max(start, a), min(end, b)
         if left >= right:
             continue
@@ -314,7 +314,7 @@ def historical_pauses(conn, all_rows, start, end, *, device_created=None, dialec
         raise ValueError('Report exceeds the maintenance budget; choose a shorter period.')
     groups=_groups(all_rows)
     spans={}
-    for (a,x),(b,y) in zip(groups,groups[1:]):
+    for (a,x),(b,y) in zip(groups,groups[1:], strict=False):
         if not _linked(a,x,b,y):
             continue
         for key in ('',x['device_binding']):
@@ -366,7 +366,7 @@ def reliability(rows,start,end,pauses=()):
     # Sweep overlapping pause windows once, rather than comparing every
     # observation against every possible maintenance interval.
     ordered=sorted(pauses); pos=0
-    for (a,x),(b,y) in zip(groups,groups[1:]):
+    for (a,x),(b,y) in zip(groups,groups[1:], strict=False):
         while pos<len(ordered) and ordered[pos][1]<=a:
             pos+=1
         paused=pos<len(ordered) and ordered[pos][0]<b

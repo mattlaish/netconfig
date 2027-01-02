@@ -24,7 +24,7 @@ from test_monitor_resilience import m  # noqa: E402,F401
 from test_web_ux import _device  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not shutil.which("openssl"), reason="openssl command required")
-NOW = dt.datetime.now(dt.timezone.utc)
+NOW = dt.datetime.now(dt.UTC)
 
 
 def _key():
@@ -295,8 +295,8 @@ def test_tampered_cache_is_ignored(pki):
     tls_check(port)
     base = pki.tmp / "home" / "cache" / "tls-revocation"
     path = next(base.iterdir())
-    path.write_text('{"status":"good","code":"REVOCATION_GOOD_OCSP","method":"ocsp","expires":%d}'
-                    % (time.time() + 400 * 86400))
+    expires = int(time.time() + 400 * 86400)
+    path.write_text(f'{{"status":"good","code":"REVOCATION_GOOD_OCSP","method":"ocsp","expires":{expires}}}')
     pki.revoked = True
     assert tls_check(port)["reason_code"] == "TLS_CERT_REVOKED"
 

@@ -320,7 +320,8 @@ def _maintenance_preview(manager, group, name, minutes, reason, start_ts=None, s
 
 
 def preview_maintenance(manager, group, name, minutes, reason, start_ts=None, *, schedule=None):
-    import time, uuid
+    import time
+    import uuid
     with write_transaction(manager.db.conn):
         now=time.time()
         approved=_maintenance_preview(manager,group,name,minutes,reason,start_ts,schedule)
@@ -360,7 +361,8 @@ def _validate_start(start_ts, now):
 
 
 def apply_maintenance(manager, approved, actor):
-    import time, re
+    import time
+    import re
     conn=manager.db.conn
     with write_transaction(conn):
         now=time.time()

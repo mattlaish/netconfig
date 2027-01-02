@@ -1,5 +1,5 @@
 """Only synthetic product support planning data; no device or external access."""
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone, UTC
 
 import pytest
 
@@ -105,7 +105,7 @@ def test_input_limits():
 
 
 def web_form():
-    today=datetime.now(timezone.utc).date()
+    today=datetime.now(UTC).date()
     refs=REF_HEADER+ref(reported=today.isoformat(),until=(today+timedelta(days=10)).isoformat(),end=(today+timedelta(days=1)).isoformat())
     return {'csrf':'ux-csrf','products':PRODUCTS,'references':refs}
 

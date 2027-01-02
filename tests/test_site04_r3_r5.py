@@ -31,7 +31,7 @@ def large_wire(monkeypatch,mode='ok'):
     def get(host,oids,**kw):
         assert kw['v3'].context_name==SCOPE['context_name'].encode()
         if route.COUNT in oids:
-            brackets.append(1);return list(zip(oids,[129 if mode!='changed_count' or len(brackets)==1 else 130,100+len(brackets)]))
+            brackets.append(1);return list(zip(oids,[129 if mode!='changed_count' or len(brackets)==1 else 130,100+len(brackets)], strict=False))
         gets.append(oids)
         return [(oid,{7:1,8:4,9:2,17:2 if mode=='changed_status' else 1}[int(oid.lstrip('.').split('.')[len(route.BASE.split('.'))])]) for oid in oids]
     def nxt(host,params,oids,engine,*args):
@@ -81,7 +81,8 @@ def test_large_assignment_refusal(case):
         j['credential']={'username':'u'}
     elif case=='wrongtarget':
         j['target']='route_neighbors'
-    else:j['route_large_sample']=False
+    else:
+        j['route_large_sample']=False
     with pytest.raises(ValueError):
         site.validate_job(j)
 
@@ -102,7 +103,8 @@ def test_large_receipt_refusal(case):
         r['detail']=q.encode_resources('partial_coverage',{'route_rows':'partial_columns'},[['route_rows',V4[:-1]+'2','partial_columns']],False)
     elif case=='rows':
         r['evidence']['rows']*=33
-    else:r['evidence']['rows'][0]['metrics']=[1,None,None,None,None]
+    else:
+        r['evidence']['rows'][0]['metrics']=[1,None,None,None,None]
     with pytest.raises(ValueError):
         site.validate_result(j,[r])
 
@@ -174,8 +176,8 @@ def legacy_wire(monkeypatch,typ=3,mode='ok',up=100):
     def get(host,oids,**kw):
         if n.identity.ENGINE_ID in oids:
             ident.append(1);boot=2 if mode=='boot' and len(ident)>1 else 1;tick=up+len(ident)
-            kw['v3']._engines[(host,161)]=(engine,boot,tick);return list(zip(oids,[engine,boot,tick]))
-        reads.append(oids);return list(zip(oids,[mac,'192.0.2.9' if mode=='wrong_ip' else LEGACY['ip'],3 if mode=='changed' and len(reads)>1 else typ]))
+            kw['v3']._engines[(host,161)]=(engine,boot,tick);return list(zip(oids,[engine,boot,tick], strict=False))
+        reads.append(oids);return list(zip(oids,[mac,'192.0.2.9' if mode=='wrong_ip' else LEGACY['ip'],3 if mode=='changed' and len(reads)>1 else typ], strict=False))
     monkeypatch.setattr(snmp,'_walk_table_impl',walk);monkeypatch.setattr(snmp,'get_oids',get)
     return reads
 
@@ -188,7 +190,8 @@ def test_legacy_typed_collector(monkeypatch,typ,state):
         assert r['status']=='unknown'
         if typ==2:
             assert r[n.FIELD]['legacy_invalid']==[dict(index=LEG_IDX,mac=LEGACY['mac'],type=2)] and len(reads)==2
-        else:assert n.FIELD not in r
+        else:
+            assert n.FIELD not in r
 
 @pytest.mark.parametrize('mode',['changed','wrong_ip','boot'])
 def test_legacy_unstable_refusal(monkeypatch,mode):

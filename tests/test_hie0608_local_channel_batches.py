@@ -155,7 +155,8 @@ def test_missing_or_corrupt_history_refused(console,change):
     elif change=='duplicate-audit':
         row=conn.execute('SELECT actor,detail FROM audit WHERE action=? AND target=?',(batches._ACTION,batch)).fetchone()
         m.db.audit(row['actor'],batches._ACTION,batch,row['detail'])
-    else: conn.execute('DELETE FROM local_channel_policy_batches WHERE id=?',(batch,))
+    else:
+        conn.execute('DELETE FROM local_channel_policy_batches WHERE id=?',(batch,))
     conn.commit()
     with pytest.raises(ValueError):
         batches.preview_restore(m,'tester',batch)
@@ -195,7 +196,8 @@ def test_current_admin_required(console,change):
         m.users.set_role('tester','viewer')
     elif change=='disabled':
         m.users.set_disabled('tester',True)
-    else: m.users.delete('tester')
+    else:
+        m.users.delete('tester')
     with pytest.raises(ValueError,match='Administrator'):
         batches.restore(m,'tester',review)
     with pytest.raises(ValueError,match='Administrator'):
@@ -220,7 +222,8 @@ def test_restore_second_writer_excluded_until_commit(console,monkeypatch):
         assert batches.restore(m,'tester',review)==2 and len(seen)==4
         assert other.execute('SELECT revision FROM channel_sensors WHERE id=?',(first,)).fetchone()[0]!=applied
         other.execute('BEGIN IMMEDIATE'); other.rollback()
-    finally: other.close()
+    finally:
+        other.close()
 
 
 def test_backup_and_damage_guard(console,tmp_path):

@@ -36,7 +36,8 @@ def test_lifecycle_unconfirmed_revision_rollback(console, monkeypatch, fault):
     other = Database(db.path)
     try:
         assert Lifecycle(other).snapshot('tester')['history'] == before
-    finally: other.close()
+    finally:
+        other.close()
     assert svc.change('tester','1','catalog',products=PRODUCTS,references=refs(20)) == 2
 
 
@@ -60,7 +61,8 @@ def registry(tmp_path):
     db=Database(tmp_path/'registry.sqlite'); Users(db.conn).create('admin','fixture',role='admin')
     try:
         yield db,ipam.LocalIPAM(db)
-    finally: db.close()
+    finally:
+        db.close()
 
 
 @pytest.mark.parametrize('operation', ['subnet','archive','restore_subnet','record','cancel','restore_record','renew'])

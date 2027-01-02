@@ -1,3 +1,170 @@
+## PATCH-20270102-03 — R67.17 candidate freeze and offline 67.17 RPM
+
+- Why: the three items left open by PATCH-20270102-02 (no RPM, no freeze,
+  historical runners' identity gates). Two are done; one is intentionally not.
+- Freeze: new `tools/freeze_candidate.py` writes/checks
+  `R67_17_SOURCE_MANIFEST.json` (same schema as R67.2: path, mode, size,
+  SHA-256 for every SBOM source file). `release_metadata.source_files()` takes
+  a root and matches exclusions on repository-relative parts.
+- Runner: `candidate_fingerprint()` now verifies the tree against the frozen
+  manifest. On drift it reports `R67_17_SOURCE_MANIFEST_DRIFT` with the first
+  differences, and every LIVE_RC gate is refused ("candidate not frozen" /
+  "source drifted from the frozen candidate manifest") before any hook runs,
+  so live evidence can only bind to one unchanged candidate. Any later source
+  change needs a new freeze and a complete rerun.
+- RPM: `netconfig-2.0.0-67.17.el10.noarch.rpm` built from the frozen tree
+  with the existing unsigned stdlib builder (`tools/rpm-builder`); two builds
+  compared byte-for-byte and the independent verifier run. Artifact SHA-256
+  and verifier output are kept outside source in
+  `dist/netconfig-2.0.0-67.17.el10.artifact.json` / `dist/SHA256SUMS` (gitignored),
+  as for earlier releases, to avoid a source/artifact hash cycle. Builder
+  README notes that `--dist` is the RPM dist tag, not an output directory.
+- Not changed on purpose: the Q2/R60–R67.2 runners still check their own
+  historical releases. Re-pointing them at 67.17 would make their evidence
+  claim a release they never qualified; R67.17 is the current-release runner.
+- Not possible here: the 12 LIVE_RC gates (AlmaLinux 10 DNF/systemd/SELinux,
+  upgrade, backup/restore, PostgreSQL production, multi-node HA, real devices,
+  scale, independent security/operator/support, MC-11 end-to-end) need a real
+  environment and hooks. Status stays IMPLEMENTED_TESTING_DEFERRED, NO-GO.
+- Tests: freeze drift detection (changed/added/removed/absent) and live-gate
+  refusal for unfrozen and drifted candidates; hygiene and CI list the tool.
+
+## PATCH-20270102-02 — Release identity 2.0.0-67.17 and R67.17 qualification runner
+
+- Why: shipped source changed after the 67.16 RPM (77 commits: recorded
+  capability/PARITY slices, v7/v9, DSC-09/SITE-05, harness and Q-1 repairs), so
+  by the project rule the package release advances. R68 is reserved for the
+  production release decision, so the corrective RC line continues at 67.17.
+- Identity: `packaging/netconfig.spec` `Release: 67.17` with changelog entry;
+  `tools/release_metadata.py` release, slice, authority boundary and an `r67_17`
+  record (RPM not built, LIVE_RC NOT_RUN); installer usage line; regenerated
+  `RELEASE_MANIFEST.json`, `RELEASE_MANIFEST_SHA256.txt`, `SBOM.spdx.json`.
+- Runner: `qualification/r67_17_runner.py` and `packaging/r67_17-qualify.sh`
+  (mode 100755), same fixed 12-gate LIVE_RC matrix and evidence rules as R67.2,
+  bound to 67.17; upgrade hook `r67_16-r67_17-upgrade`. Its identity gate
+  (R67.17-BASE-001) passes. The Q2/R60–R67.2 runners still check their own
+  historical releases by design; they were not changed.
+- Local run of the R67.17 runner (`--include-local`): 7/7 local gates PASS
+  (identity, focused, full bounded regression, MC-11, metadata, offline RPM
+  builder tests, hygiene); 12 LIVE_RC BLOCKED_ENVIRONMENT (not requested, no
+  live environment).
+- Tests: new `tests/test_r67_17_release_identity.py` (identity sync, runner
+  matrix, local baseline PASS without release claim, live gate not a PASS,
+  harness summary parsing, regression budgets, child-process source path,
+  executable/CI contract). Repo hygiene lists the new executables; CI compiles
+  and mode-checks them.
+- Documents: the single "Canonical project state" line is replaced in the 54
+  documents that carried it (tests require it in 18); ROADMAP has an R67.17
+  entry. 67.16 remains the last packaged RPM.
+- Not done: no RPM build (no rpmbuild here; CI builds it), no candidate freeze /
+  `R67_17_SOURCE_MANIFEST.json`, no live gate; status stays
+  IMPLEMENTED_TESTING_DEFERRED, production NO-GO.
+
+## PATCH-20270102-01 — Qualification harness and Q-1 source gate repairs
+
+- Why: running every source-level gate (Q-1, Q2 and the R60–R67.2 runners
+  in local mode) showed three harness/gate problems that made them fail
+  regardless of code quality.
+- Full-regression gate (`qualification/run_bounded_regression.py` and all
+  eleven runners):
+  - groups were limited to 60–150 s; a group of the ~6,400-test suite takes
+    5–7 min, so every group timed out. Default group limit is now 900 s and
+    each runner's full-regression gate budget is 3,600 s (suite ≈ 35 min);
+  - the summary parser expected "passed" before "failed", but pytest prints
+    "3 failed, 1159 passed"; counts are now read per keyword, collection
+    errors counted as failures;
+  - tests that start child Python processes need the source path in the
+    environment; pytest's `pythonpath` only covers the pytest process. New
+    `tests/conftest.py` exports `opt/netconfig` on PYTHONPATH for the session,
+    so plain `pytest` (CI's Pytest step, the harness, Q-1) behaves like a
+    shell with PYTHONPATH set.
+  - four test modules imported `opt.netconfig.netconfig...`, which only
+    resolves when the repository root is on the path (`python -m pytest`);
+    plain `pytest`, as in Q-1 and CI, failed to collect them. They now import
+    `netconfig...`.
+- Q-1 ruff gate (`ruff check opt/netconfig/netconfig tests`, project rules
+  E/F/W/B/UP): 2,363 findings → 0. Safe and behaviour-preserving automatic
+  fixes (unused imports, `datetime.UTC`, `TimeoutError`, `zip(strict=False)`,
+  `capture_output=True`, f-strings); single-line compound statements split at
+  ruff's colon positions; lambdas assigned to names turned into `def`s; late
+  module-level imports moved to the top; loop closures bind their loop values;
+  unused variables, `raise ... from`, a star import and `assert False`
+  resolved. Documented per-file exceptions: tests may import pytest fixtures
+  from other test modules (F401/F811), and the frozen R8 modules keep their
+  `p, l, c, o` plan/layout/cluster/owner notation (E741). The automatic
+  unused-import fix had removed the intentional `WRITE_FENCE` / `pg_fence`
+  re-exports from `site_snmp_controller`; they are restored and marked.
+- Q-1 mypy gate: mypy reported 2,102 errors, all but 10 in modules imported by
+  the 16 gated modules. `follow_imports = "silent"` keeps imported modules
+  analysed for types without reporting their legacy errors; the 10 real errors
+  in the gated modules are fixed (annotations, a `min()` key, a `None` that
+  could reach `raise`, a reused variable name). No behaviour change.
+- Not changed: each runner's release-identity gate still expects its own
+  release number (Q2 59 … R67.2 67.2) while the spec is 67.16 — selecting the
+  release identity is an owner decision. Live gates remain NOT_RUN /
+  BLOCKED_ENVIRONMENT.
+
+## PATCH-20270101-02 — DSC-09 SSH login check; SITE-05 allowed commands run on managed devices
+
+- DSC-09 Credential check, SSH: with a password, the check now makes a real
+  SSH login with the unsaved values (`credential_preflight._run_ssh` through
+  `transport.SSHTransport`). It uses the controller's own known_hosts file and
+  host-key policy, so host keys are verified exactly as collection verifies
+  them; the password reaches the SSH client through its prompt, never argv or
+  the environment, and is not stored or echoed. Results: ok, auth_error
+  (password rejected), protocol_error (network, changed host key). Without a
+  password the banner check remains.
+- SITE-05 read-only commands: when Target on the Site page is a managed
+  device (and the user may collect), the command runs over the normal SSH
+  collection path with the device's saved credentials
+  (`site_readonly_ssh.run_on_device` → `manager.run`). The platform comes from
+  the inventory; the command must match that platform's fixed list and then
+  passes the controller's common read-only rule again; output is scrubbed of
+  secrets (`scrub.scrub`) and capped at 64 KiB; locked vault and unknown
+  devices are refused. Other targets are only checked, as before. The Juniper
+  entry is now `show configuration` (pipes are refused everywhere, matching
+  the common read-only rule). Runs are audited as before.
+- Still not a Site-agent feature: commands run from the central controller,
+  not from a remote Site collector.
+- Tests: integration `test_credential_check_ssh_login_against_scripted_device`
+  and `test_site_readonly_command_runs_on_managed_device` (CI scripted SSH
+  device); `test_site_ops_runs_allowed_command_on_managed_device` (scrubbed
+  output on the Site page).
+
+## PATCH-20270101-01 — v9 applied with fixes: Windows performance, scheduled rescans, Site alert export
+
+- Source: user-supplied archive `netconfig-main-patched-20270101-v9` applied on
+  top of 59691e3 after review, with the fixes below.
+- ADP-14 Windows performance (`winperf=KEY[:WARN[:CRIT]]`). v9 matched SNMP
+  rows by a `name` such as `cpu_pct`, which no MIB row carries, and never
+  walked a table, so every check stayed Unknown; it also accepted
+  `disk_queue` / `net_kbps`, which the Windows SNMP agent does not report.
+  Now: keys `cpu_pct` (average hrProcessorLoad), `mem_pct` (physical memory
+  used, hrStorageRam) and `disk_pct` (fullest fixed disk, hrStorageFixedDisk),
+  thresholds as percentages 0–100 with warning <= critical; other keys are
+  refused on save. For devices with `winperf` only, the poll walks
+  hrProcessorLoad and hrStorage columns 2–6 (`PERF_ROOTS`). The port parser
+  skips `winperf=` tokens; the checks editor lists them.
+- DSC-10 scheduled rescans now run: `background_pollers.start` (started with
+  the Web console, replacing the direct SIEM thread start) runs the SIEM
+  forwarder and, every five minutes, `run_scheduled_rescan_tick` on the
+  scheduler leader. Admins set it on the Discovery page ("Scheduled rescans":
+  on/off and hours per approved range, 0 = manual; audited). New settings
+  `discovery_rescan_enabled`, `discovery_rescan_intervals`. At most one due
+  range per pass, within the range's limits; results go to the review queue.
+- SITE-08: capped unsent-alert batch export and pending/synced summary on the
+  Site page (audited), from v9.
+- SITE-14: v9 let an approver type any state directory and plan digest on the
+  Site page and then called `r8_collector_retirement.retire()` from the Web
+  console — a one-way, root-only, custody-bound action (R8 frozen). The Web
+  page now refuses that and previews the plan only, naming the root command.
+  `site_agent_lifecycle.apply_retirement()` stays as a library guard (refuses
+  drain/export with pending results) and is not exposed on the Web.
+- Tests: `tests/test_offline_gaps_v8.py` updated to the real counter semantics
+  and the refusal; new end-to-end `test_winperf_walks_host_resources_only_when_configured`
+  and `tests/test_dsc10_scheduled_rescan.py` (schedule form, tick starts a
+  real range scan, not due again, off stops it; background loop ticks).
+
 ## PATCH-20261230-01 — v7 planned items (manual forms) with PostgreSQL fixes; Python 3.13 / OpenSSL 3.5 portability
 
 - Source: user-supplied archive `netconfig-main-patched-20261230-v7` applied on
@@ -3532,7 +3699,7 @@ Generated manifests, SBOM and artifact hashes remain pending regeneration for th
 Additional completed local checks: legacy selftest **ALL PASS** (including Application-only isolation and System-only regression), six changed runtime modules compile, and the existing canonical-state, compound-statement and PH-1 structure checks **3/3 PASS**. Selftest uses the same fail-closed Windows PTY import harness; this is not live SSH evidence.
 
 <!-- documentation-sync: 2026-11-05 -->
-> **Canonical project state — 2026-12-02:** **CURRENT IMPLEMENTATION BASELINE** = **Release 67.16 / Compact Devices and Combined Topology Corrective RPM** (`2.0.0-67.16`, `IMPLEMENTED_TESTING_DEFERRED`). Release 67.16 packages compact device cards, connected networks in Combined device details, always-visible resolved Combined next-hop lines and FortiGate VRF/static-route parser repairs. It preserves Release 67.15 seven-day detail / thirty UTC+8-calendar-day daily monitoring history and prior security, Traffic and workflow repairs. **MC-11 Topology-Aware Change Planning** remains the final feature slice; **NI-7 L3/VRF Path & Route Dependency Intelligence** and schema `mc11-topology-change-planning-1` remain. **Do not create MC-12.** Offline artifact checks do not replace live AlmaLinux/device qualification or promote production status. Git stays user-managed.
+> **Canonical project state — 2027-01-02:** **CURRENT IMPLEMENTATION BASELINE** = **Release 67.17 / Consolidated Corrective Source Release** (`2.0.0-67.17`, `IMPLEMENTED_TESTING_DEFERRED`). Release 67.17 gives one release identity to all source changed after the 67.16 RPM (recorded capability and PARITY slices plus qualification-harness and Q-1 source-gate repairs) adds the R67.17 qualification runner and frozen candidate manifest `R67_17_SOURCE_MANIFEST.json`, and is packaged as an unsigned offline RPM from the stdlib builder (reproducible, verifier PASS); live AlmaLinux/DNF install and all 12 LIVE_RC gates remain NOT_RUN. Release 67.16 was the previous packaged RPM (compact device cards, Combined topology and FortiGate route repairs). **MC-11 Topology-Aware Change Planning** remains the final feature slice; **NI-7 L3/VRF Path & Route Dependency Intelligence** and schema `mc11-topology-change-planning-1` remain. **Do not create MC-12.** Offline artifact checks do not replace live AlmaLinux/device qualification or promote production status. Git stays user-managed.
 
 > **Document applicability:** this document is maintained against [ROADMAP.md](ROADMAP.md) and [AI_HANDOFF.md](AI_HANDOFF.md). Older release-numbered sections, test counts, fingerprints and Current/Next pointers below are historical unless explicitly restated in this 2026-10-13 update.
 

@@ -29,6 +29,7 @@ import sys
 import time as _time
 from contextlib import contextmanager
 from contextvars import ContextVar
+from . import aes
 
 _DEBUG = int(os.environ.get("NETCONFIG_SNMP_DEBUG", "0") or 0)
 _TRACE_CALLBACK = ContextVar("netconfig_snmp_trace_callback", default=None)
@@ -82,7 +83,6 @@ def _hx(b, n=80):
     h = binascii.hexlify(b[:n]).decode()
     return h + ("..." if len(b) > n else "")
 
-from . import aes
 
 # ---- BER/ASN.1 ----------------------------------------------------------
 # universal tags
@@ -324,7 +324,7 @@ def _udp_exchange(host, port, payload, timeout, retries=1):
                     "duration_ms": elapsed, "tx_bytes": len(payload), "rx_bytes": len(data),
                     "host": host, "port": port, "attempt": attempt + 1})
             return data
-        except socket.timeout as e:
+        except TimeoutError as e:
             last = e
             elapsed = (_time.time() - t0) * 1000
             _trace({"event_type": "udp_exchange", "operation": "SNMP request", "status": "timeout",
@@ -392,7 +392,7 @@ def _strict_pdu(pdu, rid, oids, *, getnext=False):
     pairs = _extract_varbinds(fields)
     if len(pairs) != len(oids):
         raise SNMPError("Incomplete SNMP response")
-    for expected, (returned, value) in zip(oids, pairs):
+    for expected, (returned, value) in zip(oids, pairs, strict=False):
         if not isinstance(returned, str) or (not getnext and _oid_order(returned) != _oid_order(expected)):
             raise SNMPError("SNMP response OID does not match the request")
         if getnext and value is not None and _oid_order(returned) <= _oid_order(expected):
@@ -581,7 +581,7 @@ def _mac_from_octets(val):
             return val
     else:
         return str(val)
-    return ":".join("%02x" % x for x in b) if b else ""
+    return ":".join(f"{x:02x}" for x in b) if b else ""
 
 
 def _mac_from_oid_tail(tail):
@@ -967,7 +967,7 @@ def poll_vlan_fdb(host, *, port=161, version="v2c", community="public",
             if invalid_vlans:
                 quality.record("vlan_fdb_mapping", "invalid_or_incomplete", replace=True)
             if invalid_ports or invalid_vlans:
-                for idx, row in zip(fdb, out):
+                for idx, row in zip(fdb, out, strict=False):
                     if not _valid_bridge_join(row['bridge_port'],row['ifindex']) or not fdb_to_vlans.get(row['fdb_id']):
                         quality.record_resource('q_bridge_fdb',idx,'missing_join')
                 raise quality.EvidenceError("missing_identity")
@@ -1040,7 +1040,7 @@ def poll_mac_table(host, *, port=161, version="v2c", community="public",
     if _STRICT_WALKS.get() and not positive and any(not _valid_bridge_join(row["port"], row["ifindex"]) for row in out):
         from . import site_snmp_quality as quality
         quality.record("bridge_ports", "invalid_or_incomplete", replace=True)
-        for idx, row in zip(fdb, out):
+        for idx, row in zip(fdb, out, strict=False):
             if not _valid_bridge_join(row['port'],row['ifindex']):
                 quality.record_resource('bridge_fdb',idx,'missing_join')
         raise quality.EvidenceError("missing_identity")

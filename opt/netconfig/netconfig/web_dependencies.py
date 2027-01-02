@@ -8,6 +8,7 @@ import urllib.parse
 
 from .dependencies import EVIDENCE_STATES, ENTITY_TYPES, RELATIONSHIPS
 from .users import can as _can
+from datetime import UTC
 
 
 def _q(value):
@@ -68,8 +69,8 @@ def sensor_dependency_phase_details(rule):
             return 'Unknown'
         try:
             if math.isfinite(value):
-                from datetime import datetime, timezone
-                return datetime.fromtimestamp(value, timezone.utc).isoformat()
+                from datetime import datetime
+                return datetime.fromtimestamp(value, UTC).isoformat()
         except (ValueError, OverflowError, OSError):
             pass
         return 'Unknown'
@@ -205,7 +206,8 @@ class WebDependenciesMixin:
 
     def _sensor_dependency_panel(self, q, sess):
         service = self.manager.sensor_dependencies
-        esc = lambda value: html.escape(str(value), quote=True)
+        def esc(value):
+            return html.escape(str(value), quote=True)
         rows = []
         can_edit = _can(sess["role"], "manage_dependencies")
         def name(ident):
@@ -269,12 +271,12 @@ class WebDependenciesMixin:
                        f'<input name=recovery_seconds type=number min=0 max=3600 required value="{rule["recovery_seconds"] if rule else 60}">'
                        '<button>Save Sensor dependency</button></form>')
         import json
-        from datetime import datetime, timezone
+        from datetime import datetime
         out.append('<h3>Observed dependency phase transitions (latest 100)</h3><p>Evaluation timestamps, not proof of continuous suppression or SLA exclusions. Older policy edits and removals remain in the audit log.</p><table><tr><th>Evaluated (UTC)</th><th>Sensor UUID</th><th>Transition</th><th>Rule revision</th></tr>')
         for event in self.manager.db.conn.execute("SELECT target,detail FROM audit WHERE action='sensor_dependency_phase' ORDER BY id DESC LIMIT 100").fetchall():
             try:
                 value=json.loads(event['detail'])
-                stamp=datetime.fromtimestamp(value['evaluated_at'],timezone.utc).isoformat()
+                stamp=datetime.fromtimestamp(value['evaluated_at'],UTC).isoformat()
                 out.append(f'<tr><td>{esc(stamp)}</td><td>{esc(event["target"])}</td><td>{esc(value["from"])} → {esc(value["to"])}</td><td>{esc(value["revision"])}</td></tr>')
             except (ValueError,TypeError,KeyError,OverflowError,OSError):
                 out.append('<tr><td colspan=4>Unreadable historical transition</td></tr>')
@@ -294,7 +296,8 @@ class WebDependenciesMixin:
     def _do_sensor_dependency(self, form, sess, remove=False):
         if not _can(sess['role'], 'manage_dependencies'):
             return self._send('forbidden', 403, 'text/plain')
-        val = lambda key: (form.get(key) or [''])[0]
+        def val(key):
+            return (form.get(key) or [''])[0]
         try:
             if remove:
                 self.manager.sensor_dependencies.delete(val('child_id'), val('revision'), sess['username'])

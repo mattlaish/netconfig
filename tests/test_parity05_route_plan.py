@@ -1,5 +1,7 @@
 """Local multi-endpoint authority and atomic staging; no external delivery."""
-import json, os, sqlite3
+import json
+import os
+import sqlite3
 import pytest
 from netconfig import notification_https as nh, notification_policy as np, notification_reconciliation as nr, mailer
 from test_parity05_https_email import case, rows, URLS

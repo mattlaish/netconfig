@@ -11,6 +11,7 @@ from .history_policy import HISTORY_SECONDS, history_space_available as filesyst
 from .sensor_channels import numeric
 from .storage_transactions import projection_transaction, write_transaction, table_present
 from .adapter_kinds import ADAPTER_KINDS
+from contextlib import contextmanager, ExitStack
 
 # Existing configured maxima: 64 ports + 32 HTTP targets with optional TLS.
 MAX_ROWS = 128
@@ -544,7 +545,7 @@ def _save_projection_gaps(manager, counts, stamp):
                     conn.execute(GAP_OVERFLOW_UPSERT,(stamp,stamp,scalar,channel))
                     actual=conn.execute("SELECT * FROM monitor_projection_gap_overflow WHERE id=1").fetchone()
                     if not actual or dict(actual)!=overflow_expected:
-                        raise ValueError("Central projection overflow evidence changed.")
+                        raise ValueError("Central projection overflow evidence changed.") from None
                 else:
                     conn.execute("INSERT INTO monitor_projection_history_gaps(scope,device,start_ts,end_ts,scalar_skipped,channel_skipped) VALUES(?,?,?,NULL,?,?)",
                                  (scope,device,stamp,scalar,channel))
@@ -595,7 +596,6 @@ def central_snmp_projection(manager, device, callback):
     return central_aggregate_projection(manager,callback,device=device)
 
 
-from contextlib import contextmanager, ExitStack
 
 @contextmanager
 def central_raw_write(manager,device):
@@ -642,7 +642,7 @@ def central_raw_authority(manager, dev, proof):
                     current=central_credential_proof(manager,dev,tuple(field for field,_ in proof))
                     if len(current)!=len(proof) or any(a!=b or ((x is None)!=(y is None)) or
                             (x is not None and not hmac.compare_digest(x,y))
-                            for (a,x),(b,y) in zip(current,proof)):
+                            for (a,x),(b,y) in zip(current,proof, strict=False)):
                         raise ValueError("Central acquisition credential changed; collect again.")
             verify()
             yield

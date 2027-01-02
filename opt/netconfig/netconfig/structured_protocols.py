@@ -96,7 +96,7 @@ class GnmiPath:
     elems: tuple[GnmiPathElem, ...]
 
     @classmethod
-    def parse(cls, value: str | None) -> "GnmiPath":
+    def parse(cls, value: str | None) -> GnmiPath:
         raw = str(value or "/").strip()
         if not raw.startswith("/") or len(raw.encode("utf-8")) > MAX_GNMI_PATH_BYTES:
             raise ValueError("gNMI path must be an absolute bounded path")
@@ -730,7 +730,7 @@ class StructuredCollector:
 
     def _netconf_rpc(self, tp, body, *, message_id=10):
         rpc = (b'<?xml version="1.0" encoding="UTF-8"?>'
-               + f'<rpc xmlns="{NETCONF_NS}" message-id="{int(message_id)}">'.encode("utf-8")
+               + f'<rpc xmlns="{NETCONF_NS}" message-id="{int(message_id)}">'.encode()
                + body + b"</rpc>" + _NETCONF_DELIM)
         tp.write_raw(rpc)
         raw = tp.read_raw_until(re.compile(re.escape(_NETCONF_DELIM)),

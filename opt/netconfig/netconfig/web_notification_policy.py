@@ -78,9 +78,9 @@ class WebNotificationPolicyMixin:
                 revisions=self.manager.db.conn.execute("SELECT revision,actor,created_ts,body_digest FROM notification_policy_revisions ORDER BY revision DESC LIMIT 20").fetchall()
                 retained_count=self.manager.db.conn.execute("SELECT COUNT(*) AS n FROM notification_policy_revisions").fetchone()["n"]
                 body+=f'<p>Retained policy revisions: {retained_count}. Keep the latest 128 and older referenced revisions. Cleanup is bounded and refused if historical references cannot be established.</p>'
-                body+='<div class=panel><h2>Recent policy revisions</h2><table><tr><th>Revision</th><th>Actor</th><th>Saved</th><th>Digest</th></tr>'+''.join(f'<tr><td>{r["revision"]}</td><td>{html.escape(r["actor"])}</td><td>{_fmt_ts(r["created_ts"])}</td><td>{html.escape(r["body_digest"])}</td></tr>' for r in revisions)+'</table></div>' 
+                body+='<div class=panel><h2>Recent policy revisions</h2><table><tr><th>Revision</th><th>Actor</th><th>Saved</th><th>Digest</th></tr>'+''.join(f'<tr><td>{r["revision"]}</td><td>{html.escape(r["actor"])}</td><td>{_fmt_ts(r["created_ts"])}</td><td>{html.escape(r["body_digest"])}</td></tr>' for r in revisions)+'</table></div>'
             if config is None:
-                body+='<p>Optional policy is off; legacy routing remains active.</p>' 
+                body+='<p>Optional policy is off; legacy routing remains active.</p>'
             elif getattr(self.manager.db.conn,"dialect","sqlite") not in {"sqlite","postgres"}:
                 body+='<p>Optional policy unsupported on this database; delivery deferred.</p>'
             else:
@@ -106,7 +106,7 @@ class WebNotificationPolicyMixin:
                         f'<p>Down delay: {effective["down_delay_seconds"]} seconds ({html.escape(sources.get("down_delay_seconds","global"))}); evidence: {html.escape(verdict)}.</p>'
                         f'<p>Fallback source: {html.escape(sources.get("fallback","global"))}.</p>'
                         f'<p>Recovery delay: {effective["recovery_delay_seconds"]} seconds; repeat: {effective["repeat_seconds"]}; max repeats: {effective["max_repeats"]}; escalation: {effective["escalation_seconds"]}; timezone: {html.escape(effective["timezone"])}.</p>'
-                        f'<p>Effective field origins: {html.escape(json.dumps(sources,sort_keys=True))}.</p>' 
+                        f'<p>Effective field origins: {html.escape(json.dumps(sources,sort_keys=True))}.</p>'
                         f'<p>Opening route (SMTP policy preview only): {html.escape(label)}; recipients: {html.escape(", ".join(recipients) or "None — deferred")}.</p>'
                         '<p>Preview only; maintenance, notification pauses, current state, queue deadline and authorization are rechecked by the delivery path. No delivery guarantee.</p></div>')
                     from . import notification_escalation_web

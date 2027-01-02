@@ -11,6 +11,7 @@ import re
 import stat
 import time
 import uuid
+from .monitor_diagnostics import accepted_unknown_detail, exception_code
 
 KIND = "hyperv"
 PREFIX = "hyperv-read="
@@ -25,7 +26,6 @@ STATES = {"vm": {"Running": "normal", "Off": "abnormal", "Paused": "abnormal",
           "node": {"Up": "normal", "Down": "abnormal", "Paused": "abnormal"}}
 FIELDS = ("resource_state", "cpu_percent", "cpu_count", "memory_mib")
 
-from .monitor_diagnostics import accepted_unknown_detail, exception_code
 
 def identity(value):
     if not isinstance(value, str):
@@ -62,7 +62,7 @@ def configured(dev, *, strict=False):
         if strict:
             raise ValueError("Hyper-V requires a host and 1..16 distinct hyperv-read=ALIAS@vm|host|node@identity@REVISION profiles.")
         return {}
-    return {(KIND,target_for(i)): v for i,v in zip(ids,values)}
+    return {(KIND,target_for(i)): v for i,v in zip(ids,values, strict=False)}
 
 def _unique(pairs):
     result = {}

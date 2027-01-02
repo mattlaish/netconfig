@@ -1,6 +1,6 @@
 """Original NTF-02/04/05: actual retained evidence and approved scoped routes."""
 import json
-from datetime import datetime,timezone
+from datetime import datetime,timezone, UTC
 import pytest
 from netconfig import notification_policy as np, monitor_inheritance as inheritance
 from test_parity05_notification_policy import active_case, config, transport, A, B, E
@@ -58,7 +58,7 @@ def test_new_open_boundary(console,monkeypatch):
 def test_holiday_local_date_and_escalation(console,monkeypatch):
     p=config(console.m,monkeypatch,holidays={"2026-12-07":[B],"2026-12-08":[]})
     p=np.read(console.m.settings)
-    stamp=datetime(2026,12,6,16,tzinfo=timezone.utc).timestamp()
+    stamp=datetime(2026,12,6,16,tzinfo=UTC).timestamp()
     assert np.route(p,"ALERT_OPEN",stamp-1)==([A],"on-call")
     assert np.route(p,"ALERT_OPEN",stamp)==([B],"holiday")
     assert np.route(p,"ALERT_OPEN",stamp+86400)==([],"no matching holiday route")

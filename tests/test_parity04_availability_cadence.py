@@ -85,7 +85,8 @@ def test_actual_history_restart_and_named_maintenance(tmp_path):
     try:
         m.settings['optional_availability_reports']=True
         assert sla.report(m,item['id'],start,start+10,now=start+10)['seconds']==r['seconds']
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_report_feature_off_and_old_history(console):
@@ -136,7 +137,7 @@ def test_http_report_auth_and_read_only(console):
 
 
 def test_cadence_scheduler_existing_targets_only(console):
-    m=setup(console.m);a=check(m,time.time()-1);b=check(m,time.time()-1,target='tcp/26')
+    m=setup(console.m);a=check(m,time.time()-1);check(m,time.time()-1,target='tcp/26')
     p=cadence.preview(m,a['id'],120);cadence.apply(m,p,'tester')
     assert cadence.effective_target(m,'a','port','tcp/25')['seconds']==120
     assert cadence.effective_target(m,'a','port','tcp/26')['seconds']==60
@@ -146,7 +147,8 @@ def test_cadence_scheduler_existing_targets_only(console):
     try:
         s.tick(); assert sorted(s.due.values())==[60,120] and len(s.active)==2
         m.settings['monitor_poll_interval']=0;s.tick();assert not s.due and not s.active
-    finally:s.close()
+    finally:
+        s.close()
 
 
 def test_cadence_stale_and_site_release(console):

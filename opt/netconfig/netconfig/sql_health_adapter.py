@@ -11,6 +11,7 @@ import math
 import os
 import re
 import time
+from .monitor_diagnostics import exception_code
 
 PREFIX = "sql-health="
 TARGET = "sql/health"
@@ -32,7 +33,6 @@ QUERIES = {
 }
 
 
-from .monitor_diagnostics import exception_code
 
 def identity(value):
     if not isinstance(value, str):

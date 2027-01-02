@@ -14,7 +14,9 @@ def test_site05_allowlist_blocks_arbitrary_shell_and_requires_runner():
     assert validate_command("cisco_ios", "show ip route; rm -rf /")[0] is False
     assert validate_command("cisco_ios", "configure terminal")[0] is False
     assert validate_command("unknown_os", "show version")[0] is False
-    assert validate_command("juniper_junos", "show configuration | display set") == (True, "")
+    assert validate_command("juniper_junos", "show configuration") == (True, "")
+    # Pipes are refused everywhere, matching the controller's common read-only rule.
+    assert validate_command("juniper_junos", "show configuration | display set")[0] is False
 
     res_no_runner = collect_readonly("cisco_ios", "show ip route")
     assert res_no_runner["status"] == "unsupported"

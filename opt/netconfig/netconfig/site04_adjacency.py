@@ -165,7 +165,8 @@ def validate(row):
     ident=p['identity']
     if (not isinstance(ident,dict) or set(ident)!={'engine','boots'} or not isinstance(ident['engine'],str)
             or not re.fullmatch('[0-9a-f]{64}',ident['engine']) or type(ident['boots']) is not int or not 1<=ident['boots']<2147483647
-            or not quality.uint(p['uptime_before']) or not quality.uint(p['uptime_after']) or p['uptime_before']>p['uptime_after']): raise ValueError('Invalid epoch bracket')
+            or not quality.uint(p['uptime_before']) or not quality.uint(p['uptime_after']) or p['uptime_before']>p['uptime_after']):
+        raise ValueError('Invalid epoch bracket')
     if STATS_FIELD in p:
         stats = p[STATS_FIELD]
         if not isinstance(stats,dict) or set(stats)-{'port_ageouts'} != {'before','after'}:
@@ -233,7 +234,7 @@ def _cache_sample(job, kwargs):
     values = identity._exact_get(job['host'], list(STATS_OIDS.values()), kwargs)
     if not all(quality.uint(v) for v in values):
         raise ValueError('Unavailable LLDP statistics')
-    return dict(zip(STATS_OIDS, values))
+    return dict(zip(STATS_OIDS, values, strict=False))
 
 
 def _port_ageouts(job, kwargs, ports):
@@ -246,7 +247,7 @@ def _port_ageouts(job, kwargs, ports):
                 [PORT_AGEOUT_ROOT+'.'+idx for idx in indices[start:start+16]],kwargs))
         if len(values)!=len(indices) or not all(quality.uint(v) for v in values):
             return None
-        return dict(zip(indices,values))
+        return dict(zip(indices,values, strict=False))
     except FAILURES:
         return None
 
@@ -312,7 +313,8 @@ def compare(category, prior, current):
             state='remote_seen_other_port'
         elif any(n[0]==port and n not in old for n in new):
             state='remote_identity_changed'
-        else: state='not_reobserved_in_complete_view'
+        else:
+            state='not_reobserved_in_complete_view'
         events.append(dict(port=port,prior_index=idx,remote_identity=list(k[1:]),state=state))
     return events
 
@@ -349,7 +351,8 @@ def historical_view(conn, record, cutoff):
             return view
         prev=rows[1]
         if (not _adjacent(conn,args,prev,rows[0]) or rows[0]['job_key']!=key['job_key']
-                or len(rows)>2 and rows[2]['observed_at']==prev['observed_at']): return view
+                or len(rows)>2 and rows[2]['observed_at']==prev['observed_at']):
+            return view
         prior=json.loads(prev['body'])[0]
         if prior.get('target')!=record['category'] or FIELD not in prior:
             return view

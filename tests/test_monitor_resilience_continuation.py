@@ -2,7 +2,7 @@
 import copy
 import json
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from email.utils import format_datetime
 
 import pytest
@@ -37,7 +37,8 @@ def test_waiters_persist_and_manual_cannot_jump(m,tmp_path):
         assert attempt(m,'stopped',['aws'],now+31) is not None
         assert attempt(other,'manual',['aws'],now+152,False) is None
         assert count(m,'cloud_budget_waiters')==0
-    finally: other.close()
+    finally:
+        other.close()
 
 @pytest.mark.parametrize('raw,expected',[('45',45),('0',1),('86401',None),('-1',None),('SECRET',None),(True,None)])
 def test_retry_after_numeric(raw,expected):
@@ -46,7 +47,7 @@ def test_retry_after_numeric(raw,expected):
 
 def test_retry_after_http_date():
     now=1700000000
-    header=format_datetime(datetime.fromtimestamp(now+120,timezone.utc),usegmt=True)
+    header=format_datetime(datetime.fromtimestamp(now+120,UTC),usegmt=True)
     assert retry_after_seconds(header,now)==120
 
 

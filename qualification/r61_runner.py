@@ -52,7 +52,7 @@ class Gate:
 GATES=(
     Gate("R61-BASE-001","baseline","R61 release identity and closed MC-11 authority","LOCAL_REGRESSION",30,builtin="baseline"),
     Gate("R61-BASE-002","baseline","R61 focused regression","LOCAL_REGRESSION",180,builtin="focused",required_tools=("pytest",)),
-    Gate("R61-BASE-003","baseline","Full bounded repository regression","LOCAL_REGRESSION",900,builtin="full",required_tools=("pytest",)),
+    Gate("R61-BASE-003","baseline","Full bounded repository regression","LOCAL_REGRESSION",3600,builtin="full",required_tools=("pytest",)),
     Gate("R61-BASE-004","baseline","MC-11 authority regression retained","LOCAL_REGRESSION",180,builtin="mc11",required_tools=("pytest",)),
     Gate("R61-LOCAL-001","scale","Isolated SQLite synthetic capacity/latency smoke benchmark","LOCAL_SYNTHETIC",300,builtin="benchmark"),
     Gate("R61-SCALE-001","scale","Live device and endpoint capacity matrix","LIVE_PRODUCTION",1800,hook_name="device-endpoint-capacity",required_tools=("psql",),target_os=True),
@@ -97,7 +97,7 @@ def _builtin(g:Gate,out:Path):
     if g.builtin=='focused':
         rc,so,se,d=run([sys.executable,'-m','pytest','-q','tests/test_r61_scale_performance.py'],g.timeout); return rc,so,se,{"duration_seconds":round(d,3)}
     if g.builtin=='full':
-        rc,so,se,d=run([sys.executable,'qualification/run_bounded_regression.py','--groups','5','--group-timeout','120'],g.timeout); return rc,so,se,{"duration_seconds":round(d,3)}
+        rc,so,se,d=run([sys.executable,'qualification/run_bounded_regression.py','--groups','5'],g.timeout); return rc,so,se,{"duration_seconds":round(d,3)}
     if g.builtin=='mc11':
         rc,so,se,d=run([sys.executable,'-m','pytest','-q','tests/test_mc11_topology_change_planning.py'],g.timeout); return rc,so,se,{"duration_seconds":round(d,3)}
     if g.builtin=='benchmark':

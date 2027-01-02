@@ -7,7 +7,6 @@ output is not persisted, and no forwarding/import/removal authority is granted.
 """
 import base64
 import ipaddress
-import json
 import math
 import os
 import re
@@ -163,7 +162,7 @@ def request(job,operation):
                 or result.get('nxos_ver_str')!=RELEASE or result.get('proc_board_id')!=job['serial']):
             raise ValueError('Reference platform identity not established')
         fields=('kern_uptm_days','kern_uptm_hrs','kern_uptm_mins','kern_uptm_secs')
-        numbers=[decimal(result[k],maximum=m) for k,m in zip(fields,(36500,23,59,59))]
+        numbers=[decimal(result[k],maximum=m) for k,m in zip(fields,(36500,23,59,59), strict=False)]
         return digest, ((numbers[0]*24+numbers[1])*60+numbers[2])*60+numbers[3]
     elif operation=='module':
         # Documented NX-API structured show module layout. Slots are reported,

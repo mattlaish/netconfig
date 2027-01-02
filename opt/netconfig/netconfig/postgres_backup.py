@@ -179,7 +179,7 @@ def backup_core_database(settings: dict, password: str | None, output: str, *, t
         checksum_tmp = checksum_path.with_name(f".{checksum_path.name}.tmp")
         checksum_fd = os.open(checksum_tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
-            os.write(checksum_fd, f"{digest}  {target.name}\n".encode("utf-8"))
+            os.write(checksum_fd, f"{digest}  {target.name}\n".encode())
         finally:
             os.close(checksum_fd)
         os.replace(checksum_tmp, checksum_path)

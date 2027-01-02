@@ -112,7 +112,8 @@ def action(handler, form, sess):
     from .web import _can
     if not _can(sess["role"], "manage_devices"):
         return handler._send(handler._page("Duplicate devices", '<div class="err">Not permitted.</div>', sess), 403)
-    g = lambda k: (form.get(k) or [""])[0]
+    def g(k):
+        return (form.get(k) or [""])[0]
     act = g("action")
     try:
         if act == "undo":

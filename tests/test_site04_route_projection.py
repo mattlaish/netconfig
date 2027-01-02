@@ -8,11 +8,12 @@ from test_site_snmp import job
 from test_site_snmp_controller import setup, assignment, send, samples, result, count
 from test_site04_route_history import proof, V4, V6
 from test_site04_multivrf_path import scopes, mapped
+from test_site_collectors import console
 
 
 def route_wire(monkeypatch, indexes, *, missing=None, count_after=None, bad_index=None, uptime_after=101, duplicate=False):
     n=len(indexes); values=iter([(n,100),(n if count_after is None else count_after,uptime_after)])
-    monkeypatch.setattr(snmp,'get_oids',lambda host,oids,**kw:list(zip(oids,next(values))))
+    monkeypatch.setattr(snmp,'get_oids',lambda host,oids,**kw:list(zip(oids,next(values), strict=False)))
     def walk(host,root,**kw):
         col=int(root.split('.')[-1]); nums={7:1,8:4,9:2,17:1}
         rows=[(root+'.'+(bad_index or i),str(nums[col])) for i in indexes if (i,col)!=missing]
@@ -242,7 +243,6 @@ def test_archive_positive_without_admission_is_not_authoritative(setup):
         route.validate(p)
 
 
-from test_site_collectors import console
 
 
 def test_resource_view_permission_and_no_store(console,monkeypatch):

@@ -168,7 +168,7 @@ class Collector:
         while self._running:
             try:
                 data,addr=self._sock.recvfrom(65535)
-            except socket.timeout:
+            except TimeoutError:
                 continue
             except OSError:
                 break

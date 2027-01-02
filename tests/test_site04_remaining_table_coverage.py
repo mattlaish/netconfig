@@ -36,7 +36,7 @@ def bridge_fixture(monkeypatch, *, first=(0,100,MAC), second=(0,101,MAC),
         if error:
             raise error('must-not-leak-fixture-password')
         values=next(samples)
-        return list(zip(oids,values))
+        return list(zip(oids,values, strict=False))
     def next_rows(host,params,oids,engine,port,timeout,retries):
         assert snmp._STRICT_WALKS.get()
         return [(PORT+'.1',3) if oid==PORT and (positive_port or (count_read and changing_port)) else (oid,None) for oid in oids]

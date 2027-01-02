@@ -206,7 +206,8 @@ def test_manual_and_scheduler_actual_admission(console,monkeypatch):
         stop.resume(m,"sql-test",batch,"admin")
         schedule.tick()
         assert len(calls)==2
-    finally:schedule.close()
+    finally:
+        schedule.close()
 
 
 def test_web_channels_and_unknown(console,monkeypatch):

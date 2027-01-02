@@ -4,6 +4,11 @@ The existing inventory fields remain the execution authority. Preserve legacy
 identity and parser behavior. No network or credential I/O is performed here.
 """
 from . import appmon, portmon
+import hashlib
+import json
+import re
+import time
+import uuid
 
 
 def advanced_checks(dev, *, strict=False):
@@ -17,9 +22,10 @@ def advanced_checks(dev, *, strict=False):
     if strict:
         # Process checks are SNMP sensors, not saved check targets; validate the syntax only.
         from .host_processes import configured as process_checks
-        from .windows_services import configured as service_checks
+        from .windows_services import configured as service_checks, configured_perf as perf_checks
         process_checks(dev, strict=True)
         service_checks(dev, strict=True)
+        perf_checks(dev, strict=True)
     return result
 
 
@@ -38,11 +44,6 @@ def saved_targets(dev, types):
 
 # Configuration storage only. No dispatch, credential resolution or network I/O.
 # The legacy fields remain the execution authority until separately qualified.
-import hashlib
-import json
-import re
-import time
-import uuid
 
 _STORAGE_KEY = 'monitor_checks_config_migration'
 _STORAGE_VALUE = 'legacy-config-v1'
@@ -330,6 +331,7 @@ EDITOR_GROUPS = (
     ('http_content', 'HTTP content / JSON', ('http-check=',)),
     ('process', 'Processes (SNMP)', ('process=',)),
     ('winservice', 'Windows services (SNMP)', ('winservice=',)),
+    ('winperf', 'Windows CPU / memory / disk (SNMP)', ('winperf=',)),
 )
 EDITOR_FIELDS = ('monitor_editor', 'monitor_editor_token', 'monitor_replace',
                  'monitor_edit_http', 'monitor_edit_http_row', 'monitor_edit_http_status', 'monitor_edit_ntp_limit') + tuple('monitor_edit_'+kind for kind, _, _ in EDITOR_GROUPS)

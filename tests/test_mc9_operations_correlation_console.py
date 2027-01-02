@@ -52,7 +52,8 @@ def test_mc9_empty_console_is_read_only_and_truthful(tmp_path):
         assert data["impacted_services"] == []
         assert data["critical_alerts"] == []
         assert data["truth"] == {"correlation_is_causation":False,"device_polling_performed":False,"external_actions_performed":False}
-    finally: m.close()
+    finally:
+        m.close()
 
 
 def test_mc9_dashboard_correlates_incident_service_and_change_without_claiming_causation(tmp_path):
@@ -66,7 +67,8 @@ def test_mc9_dashboard_correlates_incident_service_and_change_without_claiming_c
         assert [x["entity_key"] for x in data["impacted_services"]] == ["svc:payments"]
         assert data["correlated_changes"][0]["source_ref"] == "42"
         assert data["truth"]["correlation_is_causation"] is False
-    finally: m.close()
+    finally:
+        m.close()
 
 
 def test_mc9_unknown_and_stale_dependency_evidence_stays_explicit(tmp_path):
@@ -78,7 +80,8 @@ def test_mc9_unknown_and_stale_dependency_evidence_stays_explicit(tmp_path):
         m.dependencies.put_dependency("svc:a","svc:c","DEPENDS_ON",evidence_state="DISCOVERED",provenance="cmdb",evidence_ref="ref-1",observed_ts=time.time()-7200,max_age_seconds=60,actor="test")
         states={x["console_state"] for x in m.operations_console.dashboard()["unhealthy_dependencies"]}
         assert {"UNKNOWN","STALE"} <= states
-    finally: m.close()
+    finally:
+        m.close()
 
 
 class _Collector:
@@ -111,7 +114,8 @@ def test_mc9_global_traffic_window_trend_and_exporters_are_bounded(tmp_path, mon
         assert {x["exporter"] for x in data["exporters"]} == {"192.0.2.1","192.0.2.2"}
         assert data["summary"]["top_sources"][0]["endpoint"]["attachment"]["device"] == "sw1"
         assert data["ring_bounded"] is True
-    finally: m.close()
+    finally:
+        m.close()
 
 
 def test_mc9_viewer_routes_are_read_only_and_legacy_routes_remain_compatible(tmp_path):
@@ -125,7 +129,8 @@ def test_mc9_viewer_routes_are_read_only_and_legacy_routes_remain_compatible(tmp
         assert "Run correlation" not in dash and "incident-correlate" not in dash and "maintenance-add" not in dash
         _,alerts=_get(server,token,"/alerts")
         assert 'href="/incidents"' in alerts and "Maintenance" in alerts
-    finally: _stop(server,thread,m)
+    finally:
+        _stop(server,thread,m)
 
 
 def test_mc9_console_escapes_untrusted_incident_and_hypothesis_content(tmp_path):
@@ -137,7 +142,8 @@ def test_mc9_console_escapes_untrusted_incident_and_hypothesis_content(tmp_path)
         assert status==200
         assert '<script>alert(1)</script>' not in text and '&lt;script&gt;alert(1)&lt;/script&gt;' in text
         assert '<img src=x onerror=alert(1)>' not in text and '&lt;img src=x onerror=alert(1)&gt;' in text
-    finally: _stop(server,thread,m)
+    finally:
+        _stop(server,thread,m)
 
 
 def test_mc9_current_hypothesis_shows_supporting_and_contradicting_evidence_details():
@@ -159,4 +165,5 @@ def test_mc9_incident_console_keeps_large_timeline_bounded_and_current_hypothesi
         assert len(data["timeline"]) == 500
         assert data["current_hypothesis"]["hypothesis_type"] == "RECENT_CONFIGURATION_CHANGE"
         assert data["root_cause"] is None and data["root_cause_state"] == "NOT_CONFIRMED"
-    finally: m.close()
+    finally:
+        m.close()

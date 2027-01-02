@@ -102,7 +102,8 @@ def test_nothing_listening_is_unreachable_not_unknown():
 @pytest.fixture(scope="module")
 def certs(tmp_path_factory):
     d = tmp_path_factory.mktemp("mailtls")
-    run = lambda *a: subprocess.run(a, cwd=d, check=True, capture_output=True)
+    def run(*a):
+        return subprocess.run(a, cwd=d, check=True, capture_output=True)
     # RFC 5280 CA and server extensions, as real CAs issue them; Python 3.13 verifies
     # with VERIFY_X509_STRICT and rejects certificates without key identifiers / usage.
     run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "ca.key", "-out", "ca.pem",

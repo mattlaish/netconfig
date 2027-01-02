@@ -311,8 +311,7 @@ def _audit_attempts(conn, delivery_ids, actions):
         return found
     targets = [str(i) for i in delivery_ids]
     rows = conn.execute(
-        "SELECT target,detail FROM audit WHERE action IN (%s) AND target IN (%s)"
-        % (','.join('?' for _ in actions), ','.join('?' for _ in targets)),
+        "SELECT target,detail FROM audit WHERE action IN ({}) AND target IN ({})".format(','.join('?' for _ in actions), ','.join('?' for _ in targets)),
         (*actions, *targets)).fetchall()
     for row in rows:
         attempt = _audit_attempt(row['detail'])
@@ -606,7 +605,7 @@ def _linked_delay(lifecycle,alert,now,seconds,*,since=None,recovery=False):
         last=groups[-1][1]
         if not last or last["sample_id"]!=anchor or last["device_binding"]!=availability._binding(device,dev["host"],dev["created"]):
             return "wait"
-        for (a,x),(b,y) in zip(groups,groups[1:]):
+        for (a,x),(b,y) in zip(groups,groups[1:], strict=False):
             if a<boundary or not availability._linked(a,x,b,y) or x["state"]!=desired or y["state"]!=desired:
                 return "wait"
         try:

@@ -143,7 +143,7 @@ def test_os_socket_drops_are_reported():
         while True:
             try:
                 data, anc, _f, _a = c._sock.recvmsg(65535, socket.CMSG_SPACE(4))
-            except socket.timeout:
+            except TimeoutError:
                 break
             c._note_drops(anc)
         for _ in range(2):

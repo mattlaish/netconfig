@@ -1,6 +1,6 @@
 """Admin-only local IPAM console, using existing session/CSRF and core audit."""
 import html
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from urllib.parse import urlencode
 
 from .ipam_local import LocalIPAM, record_state, supported, MAX_SUBNETS, MAX_RECORDS
@@ -18,7 +18,7 @@ def _use_text(info, address):
 def stamp(value):
     if value is None:
         return '—'
-    return e(datetime.fromtimestamp(value, timezone.utc).isoformat(timespec='seconds'))
+    return e(datetime.fromtimestamp(value, UTC).isoformat(timespec='seconds'))
 
 
 class WebIPAMLocalMixin:

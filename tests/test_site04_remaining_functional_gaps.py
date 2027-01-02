@@ -13,6 +13,9 @@ from test_site04_fib_resources import fixtures, resource_job
 from test_site04_metric_policy import fake_walk
 from test_site04_route_history import V4
 from test_site_snmp_controller import setup, assignment, send, samples
+from test_site_collectors import console, setup as console_setup
+from test_historical_topology import archive
+from urllib.parse import urlencode
 
 
 def cef_job(**kw):
@@ -224,9 +227,6 @@ def test_positive_route_report_no_new_path_authority(setup,monkeypatch):
     assert route.historical_path(g,'sw','192.0.2.10','ctx-red')['state']=='positive_only'
 
 
-from test_site_collectors import console, setup as console_setup
-from test_historical_topology import archive
-from urllib.parse import urlencode
 
 
 def test_actual_history_ui_labels_tuple_as_unverified(console,monkeypatch):

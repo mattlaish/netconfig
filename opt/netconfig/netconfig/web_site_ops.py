@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from html import escape as _e
+import json
 
 from . import site_agent_lifecycle as sal
 from . import site_local_health as slh
@@ -18,6 +19,7 @@ def page(
     ssh_result=None,
     agent_result=None,
     retire_result=None,
+    outbox_batch=None,
     flash="",
     error="",
     status=200,
@@ -34,6 +36,7 @@ def page(
     csrf = handler._csrf_field()
     outbox = slh.LocalAlertOutbox(handler.manager.db.conn)
     pending = outbox.pending_for_sync()
+    summary = outbox.sync_status_summary()
     snap = slh.build_local_status(
         "local",
         [{"name": "local-alert-outbox", "status": "OK", "detail": f"{len(pending)} pending alert(s)"}],
@@ -59,15 +62,20 @@ def page(
             f'<code>{_e(ssh_result.get("platform", ""))}</code> · <code>{_e(ssh_result.get("command", ""))}</code>'
             + (f' — {_e(ssh_result.get("error", ""))}' if ssh_result.get("error") else "")
             + '</p>'
+            + (f'<pre style="max-height:420px;overflow:auto">{_e(ssh_result["output"])}</pre>'
+               '<p class="muted">Secrets in the output are masked.</p>' if ssh_result.get("output") else "")
         )
     site05 = (
         '<div class="panel"><h3>Read-only remote SSH command check</h3>'
-        '<p class="muted">Accepts only fixed read-only show/display/get commands per platform. Arbitrary shell input is rejected. No live SSH runner is attached yet, so valid commands return <code>unsupported</code>.</p>'
+        '<p class="muted">Accepts only fixed read-only show/display/get commands per platform; anything else is refused. '
+        'When Target is a managed device, the command runs over the normal SSH collection path with its saved '
+        'credentials (platform from the inventory) and the output is shown with secrets masked. Otherwise the '
+        'command is only checked.</p>'
         f'<form method=post action="/site-operations">{csrf}'
         '<input type=hidden name=action value=ssh_check>'
         '<div class="row">'
         f'<div style="flex:0"><label>Platform</label><select name=platform>{plat_opts}</select></div>'
-        '<div><label>Target (optional)</label><input name=target maxlength=128 placeholder="foc-cisco"></div>'
+        '<div><label>Target (managed device name, optional)</label><input name=target maxlength=128 placeholder="foc-cisco"></div>'
         '<div><label>Command</label><input name=command required maxlength=128 placeholder="show ip route"></div>'
         '</div>'
         '<button>Check command</button></form>'
@@ -89,10 +97,26 @@ def page(
             '<input type=hidden name=action value=outbox_ack>'
             f'<input type=hidden name=event_ids value="{_e(ids)}">'
             '<button class=ghost>Mark queued alerts synced</button></form>'
+            f'<form method=post action="/site-operations" style="display:inline;margin-left:8px">{csrf}'
+            '<input type=hidden name=action value=outbox_export>'
+            '<button class=ghost>Export unsent batch</button></form>'
+        )
+    summary_line = (
+        f'<p class="muted">Pending: <strong>{summary["pending_count"]}</strong> · '
+        f'Synced: <strong>{summary["synced_count"]}</strong>'
+        + (f' · Oldest pending ts: <code>{summary["oldest_pending_ts"]:.0f}</code>' if summary["oldest_pending_ts"] is not None else '')
+        + '</p>'
+    )
+    batch_html = ""
+    if outbox_batch is not None:
+        batch_html = (
+            '<pre style="margin-top:8px;max-height:180px;overflow:auto">'
+            f'{_e(json.dumps(outbox_batch, indent=2, sort_keys=True))}</pre>'
         )
     site08 = (
         '<div class="panel"><h3>Local site status &amp; alert queue</h3>'
         + slh.render_local_status_html(snap)
+        + summary_line
         + f'<form method=post action="/site-operations" style="margin-top:10px">{csrf}'
         '<input type=hidden name=action value=outbox_record>'
         '<div class="row">'
@@ -104,6 +128,7 @@ def page(
         '<div><label>Summary</label><input name=summary maxlength=240 placeholder="HGC Metro link unreachable"></div>'
         '<button>Queue local alert</button></form>'
         + ack_form
+        + batch_html
         + '<table style="margin-top:10px"><thead><tr><th>Site</th><th>Alert key</th><th>State</th><th>Summary</th></tr></thead>'
         f'<tbody>{pending_rows}</tbody></table></div>'
     )
@@ -119,11 +144,17 @@ def page(
         )
     retire_html = ""
     if retire_result is not None:
+        plan_info = retire_result.get("plan") if isinstance(retire_result.get("plan"), dict) else retire_result
+        applied = bool(retire_result.get("applied"))
+        outcome_state = ""
+        if applied and isinstance(retire_result.get("outcome"), dict):
+            outcome_state = f' · marker=<code>{_e(str(retire_result["outcome"].get("state", "")))}</code>'
         retire_html = (
-            f'<p style="margin-top:8px"><span class="badge b-ok">{_e(retire_result.get("next_state", ""))}</span> '
-            f'disposition=<code>{_e(retire_result.get("disposition", ""))}</code> · '
-            f'pending={int(retire_result.get("pending_count") or 0)} · '
-            f'audit_required={_e(str(bool(retire_result.get("requires_audit"))))}</p>'
+            f'<p style="margin-top:8px"><span class="badge b-ok">{_e(plan_info.get("next_state", ""))}</span> '
+            f'disposition=<code>{_e(plan_info.get("disposition", ""))}</code> · '
+            f'pending={int(plan_info.get("pending_count") or 0)} · '
+            f'audit_required={_e(str(bool(plan_info.get("requires_audit"))))} · '
+            f'applied={_e(str(applied))}{outcome_state}</p>'
         )
     site14 = (
         '<div class="panel"><h3>Agent compatibility &amp; retirement</h3>'
@@ -146,7 +177,9 @@ def page(
         '<div><label>Pending result IDs (comma-separated)</label><input name=pending_ids maxlength=255 placeholder="r1,r2"></div>'
         '<div style="flex:0"><label>Disposition</label><select name=disposition><option value=drain>drain</option><option value=export>export</option><option value=discard_with_audit>discard_with_audit</option></select></div>'
         '</div>'
-        '<button class=ghost>Plan retirement</button></form>'
+        '<p class="muted">Preview only. The one-way local retirement is applied by an administrator with the root '
+        'command <code>python -m netconfig.r8_collector_retirement</code> and an approved plan digest.</p>'
+        '<button class=ghost>Preview retirement plan</button></form>'
         + retire_html
         + '</div>'
     )
@@ -175,11 +208,22 @@ def action(handler, form, sess):
             403,
             headers=[("Cache-Control", "no-store")],
         )
-    g = lambda k: (form.get(k) or [""])[0].strip()
+    def g(k):
+        return (form.get(k) or [""])[0].strip()
     act = g("action")
 
     if act == "ssh_check":
-        res = srs.collect_readonly(g("platform"), g("command"), target=g("target"))
+        target = g("target")
+        inv = getattr(handler.manager, "inv", None)
+        if target and inv is not None and inv.get(target) is not None and _can(sess["role"], "collect"):
+            # Managed device: run the allowed command over the normal SSH collection path.
+            try:
+                res = srs.run_on_device(handler.manager, target, g("command"))
+            except Exception as exc:
+                res = {"status": "error", "platform": "", "target": target, "command": g("command"),
+                       "output": "", "error": f"{type(exc).__name__}: {str(exc)[:200]}"}
+        else:
+            res = srs.collect_readonly(g("platform"), g("command"), target=target)
         handler.manager.db.audit(
             sess["username"],
             "site_readonly_ssh_check",
@@ -207,6 +251,12 @@ def action(handler, form, sess):
         handler.manager.db.audit(sess["username"], "site_local_alert_ack", "", f"requested={len(ids)};marked={count}")
         return page(handler, {}, sess, flash=f"Marked {count} alert(s) synced.")
 
+    if act == "outbox_export":
+        outbox = slh.LocalAlertOutbox(handler.manager.db.conn)
+        batch = outbox.export_unsent_batch(limit=50)
+        handler.manager.db.audit(sess["username"], "site_local_alert_export", "", f"count={len(batch)}")
+        return page(handler, {}, sess, outbox_batch=batch, flash=f"Exported {len(batch)} unsent alert(s).")
+
     if act == "agent_check":
         payload = {"schema": g("schema")} if g("schema") else {}
         res = sal.admit_agent_payload(
@@ -222,15 +272,18 @@ def action(handler, form, sess):
     if act == "agent_retire":
         pending = [{"id": x.strip()} for x in g("pending_ids").split(",") if x.strip()]
         try:
+            if g("state_dir") or g("confirm_plan_sha256"):
+                # Retirement is one-way, root-only and custody-bound; it is never
+                # applied from the Web console (R8 stays a root command procedure).
+                raise ValueError("Retirement is applied only by the root command "
+                                 "python -m netconfig.r8_collector_retirement --state DIR --confirm-plan-sha256 DIGEST, "
+                                 "not from the Web console. This page previews the plan only.")
             res = sal.plan_retirement(g("agent_id"), pending, disposition=g("disposition"))
+            audit_action = "site_agent_retire_plan"
+            audit_detail = f"disposition={res['disposition']};pending={res['pending_count']}"
         except ValueError as exc:
             return page(handler, {}, sess, error=str(exc), status=400)
-        handler.manager.db.audit(
-            sess["username"],
-            "site_agent_retire_plan",
-            g("agent_id"),
-            f"disposition={res['disposition']};pending={res['pending_count']}",
-        )
+        handler.manager.db.audit(sess["username"], audit_action, g("agent_id"), audit_detail)
         return page(handler, {}, sess, retire_result=res)
 
     return page(handler, {}, sess, error="Unknown action.", status=400)

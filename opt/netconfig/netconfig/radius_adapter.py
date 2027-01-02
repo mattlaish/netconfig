@@ -165,7 +165,7 @@ def collect(job):
                     detail = f"type={profile['type']}; code={data[0]}"
                     return {"kind": "radius", "target": name, "status": verdict,
                             "value": round((time.monotonic() - start) * 1000, 1), "detail": detail}
-            except socket.timeout:
+            except TimeoutError:
                 continue
             except OSError as exc:      # e.g. ICMP port unreachable
                 return {"kind": "radius", "target": name, "status": "unreachable", "value": None,

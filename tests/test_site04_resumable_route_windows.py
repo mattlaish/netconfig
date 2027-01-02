@@ -34,10 +34,10 @@ def wire(monkeypatch, n=600, *, start_ticks=100, engine=b'engine-fixture', boots
         nonlocal ticks
         ticks+=1
         if route.COUNT in ids:
-            return list(zip(ids,[n,ticks]))
+            return list(zip(ids,[n,ticks], strict=False))
         if identity.ENGINE_ID in ids:
             kw['v3']._engines[(host,kw['port'])]=(engine,boots,ticks)
-            return list(zip(ids,[engine,boots,ticks]))
+            return list(zip(ids,[engine,boots,ticks], strict=False))
         return [(oid,{7:1,8:4,9:2,17:1}[int(oid.lstrip('.').split('.')[len(route.BASE.split('.'))])]) for oid in ids]
     def nxt(host,params,ids,e,*a):
         calls.append(ids[0].lstrip('.'))
@@ -138,7 +138,8 @@ def test_three_windows_restart_spool_controller_and_durable_read(setup,monkeypat
         assert not history.graph(m,'branch',time.time())['routes']
         assert all(complete.FIELD not in x[0] and withdrawal.FIELD not in x[0] for x in (first,second,third))
         assert b'fixture-auth' not in (tmp_path/'route-spool.db').read_bytes()
-    finally:spool.close()
+    finally:
+        spool.close()
 
 
 @pytest.mark.parametrize('change',['count','engine','boot','uptime','same'])
@@ -225,7 +226,8 @@ def test_spool_capacity_and_atomic_failure_do_not_advance(monkeypatch,tmp_path):
         unknown=site.collect(dict(j,route_resume_cursor=cursor));assert unknown[0]['status']=='unknown'
         assert spool.append_snapshot(j['key'],unknown,time.time(),resume=True)
         assert spool.route_cursor(j['key']) is None
-    finally:spool.close()
+    finally:
+        spool.close()
 
 
 def test_assignment_pruning_and_invalid_state(monkeypatch,tmp_path):
@@ -238,7 +240,8 @@ def test_assignment_pruning_and_invalid_state(monkeypatch,tmp_path):
         spool.conn.execute('UPDATE state SET value=? WHERE key=?',('invalid',spool._route_cursor_key(j['key'])));spool.conn.commit()
         assert spool.route_cursor(j['key']) is None
         spool.prune_route_cursors({});assert spool.conn.execute("SELECT COUNT(*) FROM state WHERE key LIKE 'route-confirmed:%' OR key LIKE 'route-pending:%'").fetchone()[0]==0
-    finally:spool.close()
+    finally:
+        spool.close()
 
 
 def test_agent_loads_local_progress_after_restart(monkeypatch,tmp_path):
@@ -264,4 +267,5 @@ def test_agent_loads_local_progress_after_restart(monkeypatch,tmp_path):
         a.tick();assert works[0][route.RESUME_CURSOR]==cursor
         now[0]=1;a.tick();assert spool.route_cursor(j['key']) is None
         assert 'route_resume_cursor' not in j
-    finally:a.close();spool.close()
+    finally:
+        a.close();spool.close()

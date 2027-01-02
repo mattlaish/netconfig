@@ -35,7 +35,7 @@ def rt_proof(*rows):
 
 def metric_proof(specs=None, metrics=None):
     p=evidence(specs or [('203.0.113.0/24','192.0.2.1',1,4),('203.0.113.0/24','192.0.2.2',2,4)])
-    for row, vector in zip(p['rows'],metrics or [[10,-1,-1,-1,-1]]*len(p['rows'])):
+    for row, vector in zip(p['rows'],metrics or [[10,-1,-1,-1,-1]]*len(p['rows']), strict=False):
         row['metrics']=list(vector)
     return p
 
@@ -239,7 +239,8 @@ def test_real_udp_worker_retains_signed_metric_and_unsigned_counter():
                 sock.sendto(snmp.enc_seq(snmp.enc_int(1),snmp.enc_octet(community),reply),addr)
         except Exception as exc:
             errors.append(exc)
-        finally:sock.close()
+        finally:
+            sock.close()
     thread=threading.Thread(target=responder,daemon=True);thread.start()
     proc=monitor_schedule.CheckProcess(job('routes',host='127.0.0.1',port=port,credential={'community':community},route_metrics=True,hard_deadline=90))
     try:
@@ -248,7 +249,8 @@ def test_real_udp_worker_retains_signed_metric_and_unsigned_counter():
             time.sleep(.01)
         assert proc.done();r=proc.result();assert r[0]['status']=='observed' and r[0]['evidence']['rows'][0]['metrics']==[10,-1,-1,-1,-1]
         assert community not in str(r)
-    finally:proc.stop();thread.join(timeout=6)
+    finally:
+        proc.stop();thread.join(timeout=6)
     assert not errors and not thread.is_alive()
     with snmp.strict_walks():
         assert snmp.decode(snmp.enc_int(-1))[1]==-1

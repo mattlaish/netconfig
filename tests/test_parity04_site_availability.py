@@ -62,7 +62,8 @@ def test_site_ping_fresh_accepted_evidence(console):
 def test_site_business_hours_clip_partial_days_and_weekend():
     from datetime import datetime,timezone,timedelta
     zone=timezone(timedelta(hours=8))
-    stamp=lambda day,h:datetime(2026,12,day,h,tzinfo=zone).timestamp()
+    def stamp(day,h):
+        return datetime(2026,12,day,h,tzinfo=zone).timestamp()
     # Friday 10:00 to Monday 10:00; only Friday 10–17 and Monday 09–10 count.
     a,b=stamp(11,10),stamp(14,10)
     rows=[{'start':a,'end':stamp(11,12),'state':'UP'}, {'start':stamp(11,12),'end':b,'state':'UNKNOWN'}]

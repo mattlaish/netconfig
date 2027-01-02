@@ -136,7 +136,7 @@ TABLES = {
     'identity': ('lldp_local_identity', 'entity_physical'),
     'routes': ('route_rows', 'route_metrics', 'route_targets', 'cisco_cef',
                'cisco_fib_tcam_v1', 'arista_fib_summary_v1', 'arista_hardware_capacity_v1'),
-    'vendor': tuple('vendor_root_%02d' % i for i in range(1, 13)),
+    'vendor': tuple(f'vendor_root_{i:02d}' for i in range(1, 13)),
 }
 _ROOTS = {
     '1.3.6.1.2.1.2.2.1': 'if_table', '1.3.6.1.2.1.31.1.1.1': 'ifx_table',
@@ -357,7 +357,7 @@ def record_columns(columns, rows=None, error=None):
                 # index-only returned rows as incomplete rather than empty.
                 required = [c for c in cols if c.lstrip('.') not in {
                     '1.3.6.1.2.1.4.35.1.2', '1.3.6.1.2.1.4.35.1.3'}]
-            def covered(row):
+            def covered(row, required=required):
                 return bool(required) and all(col in row and row[col] is not None for col in required)
             state = ('empty_unproven' if not table_rows else
                      'walk_values_returned' if all(covered(row) for row in table_rows)

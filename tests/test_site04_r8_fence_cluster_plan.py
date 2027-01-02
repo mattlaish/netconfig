@@ -131,7 +131,8 @@ def test_observation_refusal(prepared,monkeypatch,change):
         def sample(*a):
             if change=='changed_epoch':
                 d['model'].reply['kvs'][0]['value']=pub.b64(pub.canonical(REC|{'owner':'other'}))
-            else:d['model'].reply['header']['revision']='54'
+            else:
+                d['model'].reply['header']['revision']='54'
             return 'off'
         monkeypatch.setattr(fence,'sample_power',sample)
     elif change=='changed_local_identity':

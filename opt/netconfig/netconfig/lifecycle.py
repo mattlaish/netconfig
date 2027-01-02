@@ -22,7 +22,6 @@ import secrets
 import shutil
 import stat
 import time
-from typing import Iterable
 
 from .config import Paths, load_settings
 from .restore_fence import offline_recovery, marker_path, current as recovery_epoch
@@ -218,7 +217,7 @@ def create_local_snapshot(home: str, output: str, *, config_path: str = "/etc/de
         manifest_path = out / "manifest.json"
         manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         os.chmod(manifest_path, 0o600)
-        for current, dirs, files in os.walk(out):
+        for current, dirs, _files in os.walk(out):
             for name in dirs:
                 os.chmod(Path(current) / name, 0o700)
         result = verify_local_snapshot(str(out))
@@ -342,7 +341,7 @@ def _sync_tree(root: Path) -> None:
     # rename, before the separate restore epoch is allowed to become ready.
     for path in _walk_regular(root):
         _sync_regular(path)
-    for current, dirs, _ in os.walk(root, topdown=False, followlinks=False):
+    for current, _dirs, _ in os.walk(root, topdown=False, followlinks=False):
         _sync_directory(Path(current))
     _sync_directory(root.parent)
 

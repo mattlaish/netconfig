@@ -1,6 +1,6 @@
 """Synthetic local administrative reference history; no external access."""
 import concurrent.futures
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 import re
 import sqlite3
 import pytest
@@ -15,7 +15,7 @@ PRODUCTS = 'vendor,model,release\nExample,Model A,1.0'
 HEADER = 'vendor,model,release,source,reported_date,review_until,support_end'
 
 def refs(days=10, source='Bulletin A', until=30):
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(UTC).date()
     return HEADER+'\n'+','.join(['Example','Model A','1.0',source,today.isoformat(),(today+timedelta(days=until)).isoformat(),(today+timedelta(days=days)).isoformat()])
 
 @pytest.fixture
@@ -44,7 +44,8 @@ def test_version_restore_reference_only(console,local):
     other=Database(local.db.path)
     try:
         assert Lifecycle(other).snapshot('tester')['state']==snap['state']
-    finally: other.close()
+    finally:
+        other.close()
 
 @pytest.mark.parametrize('products,references',[
     ('bad',HEADER), (PRODUCTS,HEADER+'\nOther,Model,1.0,Bulletin,2026-01-01,2027-01-01,2027-01-01'),
@@ -95,7 +96,8 @@ def test_stale_asset_confirmation(console,local,change):
         console.m.inv.delete('fixture');_device(console.m,'fixture','192.0.2.1',enabled=False)
     elif change=='delete':
         console.m.inv.delete('fixture')
-    else:save(local,'1',20)
+    else:
+        save(local,'1',20)
     with pytest.raises(ValueError):
         local.change('tester','1','link',name='fixture',index='0',stamp=selected['stamp'])
     assert not local.snapshot('tester')['links']
@@ -159,7 +161,8 @@ def test_concurrent_revision(local):
                 return save(Lifecycle(other),'1',days)
             except ValueError:
                 return 'stale'
-        finally:other.close()
+        finally:
+            other.close()
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         result=list(pool.map(writer,[20,25]))
     assert sorted(map(str,result))==['2','stale'] and local.snapshot('tester')['revision']==2
@@ -173,7 +176,8 @@ def test_backup_reopen(local,tmp_path):
     db=Database(target)
     try:
         assert Lifecycle(db).snapshot('tester')['state']==local.snapshot('tester')['state']
-    finally:db.close()
+    finally:
+        db.close()
 
 def test_web_full_workflow(console,local,monkeypatch):
     _device(console.m,'fixture','192.0.2.1',enabled=False)
@@ -220,7 +224,7 @@ def test_confirmation_binds_product_selection(console,local):
 
 
 def test_stale_and_missing_dates_remain_unknown(local):
-    today=datetime.now(timezone.utc).date()
+    today=datetime.now(UTC).date()
     old=(today-timedelta(days=2)).isoformat(); expired=(today-timedelta(days=1)).isoformat()
     local.change('tester','0','catalog',products=PRODUCTS,references=HEADER+'\nExample,Model A,1.0,Old bulletin,'+old+','+expired+','+old)
     row=local.snapshot('tester')['report']['rows'][0]

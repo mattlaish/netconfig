@@ -1,7 +1,7 @@
 """Read-only Site SLA report export; no new calculation or retention authority."""
 import csv
 import io
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from html import escape
 
 MAX_ROWS = 12000
@@ -24,7 +24,7 @@ COLUMNS = (
 
 
 def _utc(value):
-    return datetime.fromtimestamp(value, timezone.utc).isoformat() if value is not None else ''
+    return datetime.fromtimestamp(value, UTC).isoformat() if value is not None else ''
 
 
 def rows(site, report, revision=None):

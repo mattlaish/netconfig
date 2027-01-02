@@ -133,7 +133,7 @@ def validate(row):
         roots=TYPED_EMPTY_ROOTS if 'legacy_invalid' in p else EMPTY_ROOTS
         if invalid or legacy or not _empty_base(row,d) or len(empty)!=2*len(roots):
             raise ValueError('Unproved scoped empty neighbor view')
-        for (root,cursor),successor in zip(roots*2,empty):
+        for (root,cursor),successor in zip(roots*2,empty, strict=False):
             boundary._outside(root,cursor,successor)
     if row['status']=='unknown' and not (invalid or legacy or empty):
         raise ValueError('Empty negative report')

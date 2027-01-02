@@ -138,7 +138,8 @@ def test_public_discovery_respects_same_bundle_claim_and_empty(m,monkeypatch):
     assert monitor_schedule.claim_check(m,'sw',SNMP_BUNDLE_KEY)
     try:
         assert m.discover_neighbors('sw')==[] and not calls
-    finally:monitor_schedule.release_check(m,'sw',SNMP_BUNDLE_KEY)
+    finally:
+        monitor_schedule.release_check(m,'sw',SNMP_BUNDLE_KEY)
     assert m.discover_neighbors('sw')==[] and len(calls)==2
     assert m.db.get_neighbors('sw')[0]['ts']==stamp and current(m,'lldp')['quality']=='unknown'
 
@@ -210,7 +211,7 @@ def test_projection_gap_actual_counts_and_recovery(console,monkeypatch):
         monkeypatch.setattr(module,'history_space_available',lambda _:False)
     before=(count(m,'sensor_observations'),count(m,'sensor_channel_samples'))
     for v in (1,2):
-        p.central_aggregate_projection(m,lambda:projection(m,v))
+        p.central_aggregate_projection(m,lambda v=v:projection(m,v))
     assert before==(count(m,'sensor_observations'),count(m,'sensor_channel_samples'))
     gaps=projection_gaps(m); assert len(gaps)==2 and all(r['end_ts'] is None for r in gaps)
     assert [(r['device'],r['scalar_skipped'],r['channel_skipped']) for r in sorted(gaps,key=lambda r:r['device'])]==[('',2,0),('sw',0,2)]

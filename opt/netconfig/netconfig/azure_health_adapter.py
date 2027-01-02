@@ -12,6 +12,7 @@ import ssl
 import time
 from datetime import datetime
 from .vcenter_adapter import _unique, ALIAS, REV
+from .monitor_diagnostics import accepted_unknown_detail, exception_code, http_reason, retry_after_seconds
 
 KIND = "azure_health"
 PREFIX = "azure-health="
@@ -22,7 +23,6 @@ API_VERSION = "2025-05-01"
 RESOURCE = re.compile(r"/subscriptions/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/resourceGroups/[A-Za-z0-9_.()-]{1,90}/providers/Microsoft\.Compute/virtualMachines/[A-Za-z0-9_-]{1,64}", re.ASCII)
 STATES = {"Available":"normal","Unavailable":"abnormal","Degraded":"abnormal"}
 
-from .monitor_diagnostics import accepted_unknown_detail, exception_code, http_reason, retry_after_seconds
 
 def identity(value):
     if not isinstance(value,str):

@@ -29,7 +29,7 @@ def panel(data):
     body+='</table><h3>Retained prior policy records</h3><p>Historical after-values were not stored. Compare recorded prior values with the current configured row only; this is not a historical replay or proof of identity continuity. Latest exact match compares the existing whole-state digest.</p>'
     body+='<table><tr><th>Audit / actor / UTC</th><th>Prior parent</th><th>Prior interval</th><th>Prior quiet period</th><th>Latest exact current digest</th></tr>'
     for row in data['history']:
-        stamp=datetime.datetime.fromtimestamp(row['ts'],datetime.timezone.utc).isoformat()
+        stamp=datetime.datetime.fromtimestamp(row['ts'],datetime.UTC).isoformat()
         body+='<tr><td>'+e(row['id'])+' · '+e(row['actor'])+' · '+e(stamp)+'</td>'+_table_values(row['prior'])+'<td>'+('Yes' if row['latest_exact_current'] else 'Not established')+'</td></tr>'
     if not data['history']:
         body+='<tr><td colspan=5>No matching retained revision evidence.</td></tr>'

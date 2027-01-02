@@ -52,7 +52,8 @@ def test_explicit_manual_only_restart_and_no_periodic_replay(m,monkeypatch,tmp_p
         s.tick(legacy=False);assert FakeProcess.calls==[job['key']]
         s.tick(legacy=False);assert count(other,'monitor_results')==1 and not s.active
         s.tick(legacy=False);assert FakeProcess.calls==[job['key']] and count(other,'cloud_budget_waiters')==0
-    finally:s.close();other.close()
+    finally:
+        s.close();other.close()
 
 
 @pytest.mark.parametrize('action',['disable','replace','schedule_off','binding_removed'])
@@ -99,7 +100,8 @@ print(json.dumps(out));m.close()
     try:
         out=subprocess.check_output([sys.executable,'-B','-c',code,str(m.paths.home),key],timeout=10)
         assert json.loads(out)==[False,False,True]
-    finally:sched.release_check(m,'router',key)
+    finally:
+        sched.release_check(m,'router',key)
     out=subprocess.check_output([sys.executable,'-B','-c',code,str(m.paths.home),key],timeout=10)
     assert json.loads(out)==[True,True,True]
 
@@ -119,7 +121,8 @@ def test_worker_inherits_claim_until_child_exit(m,monkeypatch,tmp_path):
         process.stop()
         assert sched.claim_check(other,'router',key)
         sched.release_check(other,'router',key)
-    finally:process.stop();other.close()
+    finally:
+        process.stop();other.close()
 
 
 @pytest.mark.parametrize('exc,code',[(snmp.SNMPAccessError('sensitive reply'),'AUTH_FAILED'),(snmp.SNMPNoResponse('sensitive reply'),'NETWORK_TIMEOUT')])

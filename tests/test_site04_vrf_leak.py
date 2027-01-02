@@ -142,7 +142,9 @@ def test_resolution_budget(setup,monkeypatch):
 
 
 def test_cli():
-    import subprocess,sys,json
+    import subprocess
+    import sys
+    import json
     p=subprocess.run([sys.executable,'-m','netconfig.site_vrf_leak','--prefix',PREFIX,'--importing-vrf','BLUE'],input=REPORT,capture_output=True,timeout=5)
     assert p.returncode==0 and json.loads(p.stdout)['source_authentication']=='not_verified'
     p=subprocess.run([sys.executable,'-m','netconfig.site_vrf_leak','--prefix',PREFIX,'--importing-vrf','RED'],input=REPORT,capture_output=True,timeout=5)

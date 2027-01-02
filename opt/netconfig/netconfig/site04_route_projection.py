@@ -127,7 +127,7 @@ def _metric_signature(resource):
 
 def _initial_metrics(resource, raw, fence, latest_row, omitted_reason, as_of, max_age):
     out=[]
-    for n,(value,state) in enumerate(zip(resource['metrics'],resource['metric_states']),1):
+    for n,(value,state) in enumerate(zip(resource['metrics'],resource['metric_states'], strict=False),1):
         latest_reason=(None if state=='observed' else state) if latest_row else omitted_reason
         reason='stale' if as_of-raw['observed_at']>max_age else latest_reason
         # Retain the reason from the latest admitted receipt; an older missing
@@ -142,7 +142,7 @@ def _initial_metrics(resource, raw, fence, latest_row, omitted_reason, as_of, ma
 
 
 def _retain_metrics(resource, evidence, raw, as_of, max_age):
-    for cell,value in zip(evidence['metric_observations'],resource['metrics']):
+    for cell,value in zip(evidence['metric_observations'],resource['metrics'], strict=False):
         if cell['value'] is None and value is not None:
             cell.update(value=value,state='retained_unknown',observed_at=raw['observed_at'],observed_seq=raw['seq'])
             if as_of-raw['observed_at']>max_age:
@@ -198,7 +198,7 @@ def project(candidates, admitted, as_of, max_age):
             validate_archived(row)
         if target=='routes' and raw['status']=='observed':
             uptime=(row['evidence']['uptime_before'],row['evidence']['uptime_after'])
-            if newer_uptime is not None and any(old>new for old,new in zip(uptime,newer_uptime)):
+            if newer_uptime is not None and any(old>new for old,new in zip(uptime,newer_uptime, strict=False)):
                 boundary=dict(reason='uptime_discontinuity',observed_at=ts,seq=raw['seq'])
                 break
             newer_uptime=uptime

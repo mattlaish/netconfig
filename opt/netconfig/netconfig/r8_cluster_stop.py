@@ -146,8 +146,7 @@ def status(raw, owner):
 
 def run(tool, *args):
     result = subprocess.run([TOOLS[tool], *args], env={'PATH':'/usr/sbin:/usr/bin','LANG':'C','LC_ALL':'C'},
-                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            timeout=15, check=True)
+                            stdin=subprocess.DEVNULL, capture_output=True, timeout=15, check=True)
     if len(result.stdout) > q.LIMIT or len(result.stderr) > q.LIMIT:
         raise ValueError('Cluster output exceeds budget')
     return result.stdout

@@ -41,13 +41,13 @@ def paged_wire(monkeypatch, *, n=130, reported=None, mode='ok', inactive=(), eng
             value=reported if reported is not None else n
             if mode=='count' and counts==3:
                 value+=1
-            return list(zip(oids,[value,ticks if mode!='uptime' or counts!=3 else 10]))
+            return list(zip(oids,[value,ticks if mode!='uptime' or counts!=3 else 10], strict=False))
         if identity.ENGINE_ID in oids:
             epochs+=1
             boots=boot_count+1 if mode=='boot' and epochs>=3 else boot_count
             e=b'other-engine' if mode=='engine' and epochs>=3 else engine
             kw['v3']._engines[(host,kw['port'])]=(e,boots,ticks)
-            return list(zip(oids,[e,boots,ticks]))
+            return list(zip(oids,[e,boots,ticks], strict=False))
         reads+=1
         return [(oid,{7:1,8:4,9:2,17:2 if mode=='status' and reads==33 else 1}[int(oid.lstrip('.').split('.')[len(route.BASE.split('.'))])]) for oid in oids]
     def nxt(host,params,oids,engine,*args):

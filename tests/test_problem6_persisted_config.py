@@ -351,7 +351,8 @@ def test_identity_audit_failure_rolls_back_owned_configuration_change(tmp_path,o
             inv.upsert(name='local',monitor_urls='https://service.example.test/ 204')
         elif operation=='rename':
             inv.rename('local','renamed')
-        else: inv.delete('local')
+        else:
+            inv.delete('local')
     assert inv.get('local')==before and rows(db)==saved and inv.get('renamed') is None
     assert _identity_audit(db)==evidence
     db.close()

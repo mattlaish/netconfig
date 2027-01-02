@@ -65,7 +65,8 @@ def test_partial_ack_restart_and_lost_final_reply(setup,monkeypatch,tmp_path):
         # No second archive or state transition from duplicate acknowledgement.
         spool.acknowledge(retry['ack'],requested=refs,confirmed=refs)
         assert spool.route_cursor(key)==route.next_resume_cursor(rows)
-    finally:spool.close()
+    finally:
+        spool.close()
 
 
 @pytest.mark.parametrize('mode',['capacity','disabled','evicted','changed_digest','wrong_provenance','retired','superseded','future_clock'])
@@ -105,7 +106,8 @@ def test_ack_without_exact_retained_window_restarts_root(setup,monkeypatch,tmp_p
         original=spool.route_confirmation_requests()
         spool.acknowledge(reply['ack'],requested=original,confirmed=[])
         assert not spool.route_waiting(key) and spool.route_cursor(key) is None
-    finally:spool.close()
+    finally:
+        spool.close()
 
 
 @pytest.mark.parametrize('bad',['bool_seq','bad_digest','extra','duplicate','oversize','foreign','not_list'])
@@ -131,7 +133,8 @@ def test_request_shape_or_wrong_scope_never_confirms(setup,monkeypatch,tmp_path,
         with pytest.raises(ValueError,match='route confirmation'):
             request(s,cfg,spool.batch(),refs)
         assert count(m,'site_snmp_history')==0 and count(m,'site_snmp_pending')==0
-    finally:spool.close()
+    finally:
+        spool.close()
 
 
 def test_spool_confirmation_rollback_stale_response_and_legacy_cursor(monkeypatch,tmp_path):
@@ -156,7 +159,8 @@ def test_spool_confirmation_rollback_stale_response_and_legacy_cursor(monkeypatc
         spool.prune_route_cursors({})
         spool.acknowledge(refs[0]['seq'],requested=refs,confirmed=refs)
         assert not spool.route_waiting(key) and spool.route_cursor(key) is None
-    finally:spool.close()
+    finally:
+        spool.close()
 
 
 def test_old_controller_assignment_is_not_resumed(monkeypatch,tmp_path):
@@ -168,7 +172,8 @@ def test_old_controller_assignment_is_not_resumed(monkeypatch,tmp_path):
     a=agent.Agent(dict(generation='g'),spool,clock=lambda:0,transport=transport,process_factory=lambda work:works.append(work))
     try:
         a.tick();assert not works and not a.jobs
-    finally:a.close();spool.close()
+    finally:
+        a.close();spool.close()
 
 
 def test_http_capability_and_confirmation(console,monkeypatch,tmp_path):
@@ -200,7 +205,8 @@ def test_http_capability_and_confirmation(console,monkeypatch,tmp_path):
         monkeypatch.setattr(console.server.RequestHandlerClass,'tls_enabled',False)
         status,_,_=console.request('POST','/api/v1/site-collector/results?'+urlencode(q),form=dict(generation=cfg['generation'],samples='[]',route_confirmations=json.dumps(refs)),headers=headers)
         assert status==403
-    finally:spool.close()
+    finally:
+        spool.close()
 
 
 def test_ledger_managed_identity_survives_rename_and_separates_recreation(setup,monkeypatch):
@@ -261,7 +267,8 @@ def test_actual_local_restore_refuses_old_pending_confirmation(tmp_path,monkeypa
         assert reply['route_confirmations']==refs and spool.route_waiting(j['key'])
         before=m.db.conn.execute(f'SELECT body,digest FROM {inv.TABLE}').fetchone()
         original=tuple(before)
-    finally:m.close();spool.close()
+    finally:
+        m.close();spool.close()
     snap=tmp_path/'snap';assert snapshot(home,snap)['verified']
     assert restore(home,snap)['collector_repair_required']
     m=manager(home);spool=agent.Spool(tmp_path/'spool.db',cfg['generation'])
@@ -272,7 +279,8 @@ def test_actual_local_restore_refuses_old_pending_confirmation(tmp_path,monkeypa
             request(Sites(m),cfg,[],refs)
         assert spool.route_cursor(j['key']) is None and spool.route_waiting(j['key'])
         assert not inv.view(m,'branch')['scopes']
-    finally:m.close();spool.close()
+    finally:
+        m.close();spool.close()
 
 
 def test_pending_waits_for_exact_reply_in_agent_tick(monkeypatch,tmp_path):
@@ -297,4 +305,5 @@ def test_pending_waits_for_exact_reply_in_agent_tick(monkeypatch,tmp_path):
         a.tick();assert not works and spool.route_waiting(key) and spool.pending()==0
         now[0]=6;accepted[0]=True;a.tick()
         assert len(works)==1 and works[0][route.RESUME_CURSOR]==route.next_resume_cursor(rows)
-    finally:a.close();spool.close()
+    finally:
+        a.close();spool.close()

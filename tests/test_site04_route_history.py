@@ -144,7 +144,9 @@ def test_context_requires_v3_auth(cred):
 @pytest.mark.parametrize('privacy',[False,True])
 @pytest.mark.parametrize('wrong_context',[False,True])
 def test_v3_context_wire_identity(monkeypatch,privacy,wrong_context):
-    import struct,hashlib,hmac
+    import struct
+    import hashlib
+    import hmac
     from test_site_snmp import response_pdu
     oid=snmp.SYS['sysUpTime']; engine=(b'engine-test',5,200); auth_key=b'a'*20; priv_key=b'b'*16
     params=snmp.V3Params('test','sha1','fixture-auth','aes128' if privacy else None,'fixture-priv' if privacy else None,context_name='vrf-blue')
@@ -210,7 +212,8 @@ def test_vault_context_mapping_http(console):
 
 def test_route_worker_real_loopback_v2c():
     """Real UDP GET/GETNEXT, isolated worker subprocess; no network device."""
-    import socket,threading
+    import socket
+    import threading
     from netconfig import monitor_schedule
     sock=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
     sock.bind(('127.0.0.1',0));port=sock.getsockname()[1];sock.settimeout(5)

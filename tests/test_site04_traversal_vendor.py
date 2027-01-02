@@ -110,14 +110,16 @@ def test_retained_provenance_not_count_alone(setup,monkeypatch,tmp_path,mode):
             row['index']=row['index'].rsplit('.',2)[0]+'.0.0'
         elif mode=='duplicate':
             scope['resources'].append(copy.deepcopy(scope['resources'][0]))
-        else:scope['route_traversal']['windows'][1]['start']=None
+        else:
+            scope['route_traversal']['windows'][1]['start']=None
         stored_scope(m,scope)
         found=current(m).get('traversal_evidence')
         if mode=='bad_window':
             assert found is None
         else:
             assert found['state'] in {'positive_provenance_gap','invalid_traversal_metadata'} and not found['complete']
-    finally:spool.close()
+    finally:
+        spool.close()
 
 
 def test_reported_count_difference_is_not_complete(setup,monkeypatch,tmp_path):
@@ -137,7 +139,8 @@ def test_reported_count_difference_is_not_complete(setup,monkeypatch,tmp_path):
         upload(spool,s,cfg,j,rows)
         found=current(m)['traversal_evidence']
         assert found['state']=='root_to_tail_count_differs' and found['scanned_status_rows']==301 and not found['complete']
-    finally:spool.close()
+    finally:
+        spool.close()
 
 
 def test_http_reported_traversal_and_prior_cutoff(console,monkeypatch,tmp_path):
@@ -165,7 +168,8 @@ def test_http_reported_traversal_and_prior_cutoff(console,monkeypatch,tmp_path):
         assert 'Showing retained rows 1–128 of 300' in body
         assert console.request('GET',path+'&inventory_traversal=bad',token=console.session())[0]==400
         assert console.request('GET',path.replace('view=inventory','view=component-inventory')+'&inventory_traversal=1',token=console.session())[0]==400
-    finally:spool.close()
+    finally:
+        spool.close()
 
 
 @pytest.mark.parametrize('oid,matched',[(PRODUCT,True),('1.3.6.1.4.1.9.10.1',False),('1.3.6.1.4.1.9.12.3',False),('1.3.6.1.4.1.9.1.01',False),('1.3.6.1.4.1.12356.101.1',False)])
@@ -228,7 +232,8 @@ def test_traversal_filter_excludes_old_cycle_and_pins_pages(setup,monkeypatch,tm
         rejected=inv.view(m,'branch',traversal_only=True)
         assert rejected['count']==0 and rejected['withheld_traversal_scopes']==1
         assert inv.view(m,'branch',cursor=selected['next_cursor'],traversal_only=True)['state']=='inventory_page_changed'
-    finally:spool.close()
+    finally:
+        spool.close()
 
 
 def test_traversal_filter_rejects_component_scope(setup):

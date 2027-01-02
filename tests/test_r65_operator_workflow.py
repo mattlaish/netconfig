@@ -243,7 +243,8 @@ def test_r65_release_identity_and_no_mc12_contract():
 
 
 def test_r65_runner_historical_baseline_detects_release66_drift(tmp_path):
-    import subprocess, sys
+    import subprocess
+    import sys
     out = tmp_path / "evidence"
     cp = subprocess.run(
         [sys.executable, str(Path(__file__).resolve().parents[1] / "qualification/r65_runner.py"),
@@ -261,7 +262,8 @@ def test_r65_runner_historical_baseline_detects_release66_drift(tmp_path):
 
 
 def test_r65_live_gate_without_operator_lab_is_blocked_not_false_pass(tmp_path):
-    import subprocess, sys
+    import subprocess
+    import sys
     out = tmp_path / "live"
     cp = subprocess.run(
         [sys.executable, str(Path(__file__).resolve().parents[1] / "qualification/r65_runner.py"),
@@ -275,7 +277,8 @@ def test_r65_live_gate_without_operator_lab_is_blocked_not_false_pass(tmp_path):
 
 
 def test_r65_runner_fixed_hooks_redaction_and_no_partial_live_claim():
-    import importlib.util, sys
+    import importlib.util
+    import sys
     root = Path(__file__).resolve().parents[1]
     source = (root / "qualification/r65_runner.py").read_text()
     assert "--command" not in source

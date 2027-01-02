@@ -58,7 +58,7 @@ def _compute_roaming(obs: list[dict]) -> list[dict]:
             by_mac.setdefault(row["client_mac"], []).append(row)
     events: list[dict] = []
     for _mac, seq in by_mac.items():
-        for prev, cur in zip(seq, seq[1:]):
+        for prev, cur in zip(seq, seq[1:], strict=False):
             events.extend(wi.detect_roaming_events([prev], [cur]))
     events.sort(key=lambda e: (e["observed_ts"], e["client_mac"]), reverse=True)
     return events
@@ -146,7 +146,8 @@ def action(handler, form, sess):
 
     if not _can(sess["role"], "manage_devices"):
         return handler._send(handler._page("Wireless", '<div class="err">Not permitted.</div>', sess), 403)
-    g = lambda k: (form.get(k) or [""])[0].strip()
+    def g(k):
+        return (form.get(k) or [""])[0].strip()
     try:
         try:
             ch = int(g("channel")) if g("channel") else None

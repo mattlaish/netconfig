@@ -1,6 +1,8 @@
 """ADP-21 fixed Azure Resource Health, controlled HTTP and actual local lifecycle."""
-import json, time, os
-from datetime import datetime, timezone
+import json
+import time
+import os
+from datetime import datetime, timezone, UTC
 import pytest
 from netconfig import azure_health_adapter as az, monitor, monitor_worker, monitor_schedule
 from netconfig import service_channels as svc, stop_checks as stop, notification_pauses as notify
@@ -25,7 +27,7 @@ def job(profile=PROFILE):
 
 def payload(state="Available",stamp=None):
     return {"id":ARM+az.SUFFIX,"properties":{"availabilityState":state,
-        "reportedTime":datetime.fromtimestamp(time.time() if stamp is None else stamp,timezone.utc).isoformat(),
+        "reportedTime":datetime.fromtimestamp(time.time() if stamp is None else stamp,UTC).isoformat(),
         "summary":"fixture-private"}}
 
 def http(monkeypatch,body,status=200,ct="application/json"):

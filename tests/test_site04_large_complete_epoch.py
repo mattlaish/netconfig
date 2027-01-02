@@ -57,7 +57,7 @@ def wire(monkeypatch, n=130, mode='ok', start=100, engine=ENGINE, boot=1):
             vals=[n+(1 if mode=='outer_count' and repeats else 0)]+([ticks] if len(names)==2 else [])
         else:
             vals=[values[int(x.split('.')[len(route.BASE.split('.'))])] for x in names]
-        return list(zip(oids,vals))
+        return list(zip(oids,vals, strict=False))
     def nxt(host,params,oids,eng,*args):
         nonlocal repeats
         batch=len(oids)>1; out=[]

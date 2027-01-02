@@ -54,8 +54,7 @@ def _run_openssl(args, *, input_data=None) -> subprocess.CompletedProcess:
             cmd,
             input=input_data,
             stdin=subprocess.DEVNULL if input_data is None else None,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             check=True,
             timeout=15,
         )

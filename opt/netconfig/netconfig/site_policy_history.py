@@ -66,7 +66,7 @@ def report(manager,site,start,end,*,now=None):
         missing=[]
         if not anchor:
             missing.append({'start':start,'end':checkpoints[0]['recorded_at'] if checkpoints else end})
-        for a,b in zip(checkpoints,checkpoints[1:]):
+        for a,b in zip(checkpoints,checkpoints[1:], strict=False):
             if b['revision']!=a['revision']+1 or b['recorded_at']<=a['recorded_at']:
                 raise ValueError('Site roster history contains a missing or invalid revision.')
         # Audit ts is recorded immediately after the target write. Use ts for

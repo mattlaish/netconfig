@@ -1514,7 +1514,7 @@ def _render_l3_topology_page(handler, q, sess, view):
             f'<td>{html.escape(str(edge.get("next_hop") or "-"))}</td>'
             f'<td>{html.escape(str(edge.get("outgoing_interface") or "-"))}</td>'
             f'<td>{html.escape(str(edge.get("evidence_state") or ""))}</td>'
-            f'<td>{html.escape(_l3_freshness_state(edge))} freshness</td>' 
+            f'<td>{html.escape(_l3_freshness_state(edge))} freshness</td>'
             f'<td>{html.escape(str(edge.get("route_origin") or ""))}</td>'
             f'<td>{html.escape(str(edge.get("route_confidence") or ""))}</td>'
             f'<td>{html.escape(str(edge.get("resolution_state") or ""))}</td>'

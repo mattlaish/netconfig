@@ -1,5 +1,21 @@
 # NetConfig Offline RPM Builder
 
+## Release 67.17 consolidated corrective RPM — 2027-01-02
+
+Package: netconfig-2.0.0-67.17.el10.noarch.rpm, newer than 67.16. It carries
+all source changed after 67.16 (see patch.md PATCH-20270102-01..03). Built
+from the frozen candidate (R67_17_SOURCE_MANIFEST.json, checked with
+`tools/freeze_candidate.py --check`) with:
+
+    ./tools/rpm-builder/build.sh --output dist/netconfig-2.0.0-67.17.el10.noarch.rpm
+    ./tools/rpm-builder/verify.sh dist/netconfig-2.0.0-67.17.el10.noarch.rpm
+
+`--dist` is the RPM dist tag (default `.el10`), not an output directory.
+Two builds must be byte-identical. The artifact SHA-256 and verifier output
+belong in dist/netconfig-2.0.0-67.17.el10.artifact.json and dist/SHA256SUMS,
+outside the source tree. Unsigned; live AlmaLinux DNF/systemd/SELinux and
+real-device qualification are not claimed.
+
 ## Release 67.16 upgrade RPM — 2026-12-02
 
 Requested package: netconfig-2.0.0-67.16.el10.noarch.rpm, newer than 67.15.
@@ -75,7 +91,7 @@ AlmaLinux installation/runtime qualification.
 Windows delivery folder: `C:\Users\mattlai\Downloads\netconfig-20261103-67.4`.
 
 <!-- documentation-sync: 2026-11-05 -->
-> **Canonical project state — 2026-12-02:** **CURRENT IMPLEMENTATION BASELINE** = **Release 67.16 / Compact Devices and Combined Topology Corrective RPM** (`2.0.0-67.16`, `IMPLEMENTED_TESTING_DEFERRED`). Release 67.16 packages compact device cards, connected networks in Combined device details, always-visible resolved Combined next-hop lines and FortiGate VRF/static-route parser repairs. It preserves Release 67.15 seven-day detail / thirty UTC+8-calendar-day daily monitoring history and prior security, Traffic and workflow repairs. **MC-11 Topology-Aware Change Planning** remains the final feature slice; **NI-7 L3/VRF Path & Route Dependency Intelligence** and schema `mc11-topology-change-planning-1` remain. **Do not create MC-12.** Offline artifact checks do not replace live AlmaLinux/device qualification or promote production status. Git stays user-managed.
+> **Canonical project state — 2027-01-02:** **CURRENT IMPLEMENTATION BASELINE** = **Release 67.17 / Consolidated Corrective Source Release** (`2.0.0-67.17`, `IMPLEMENTED_TESTING_DEFERRED`). Release 67.17 gives one release identity to all source changed after the 67.16 RPM (recorded capability and PARITY slices plus qualification-harness and Q-1 source-gate repairs) adds the R67.17 qualification runner and frozen candidate manifest `R67_17_SOURCE_MANIFEST.json`, and is packaged as an unsigned offline RPM from the stdlib builder (reproducible, verifier PASS); live AlmaLinux/DNF install and all 12 LIVE_RC gates remain NOT_RUN. Release 67.16 was the previous packaged RPM (compact device cards, Combined topology and FortiGate route repairs). **MC-11 Topology-Aware Change Planning** remains the final feature slice; **NI-7 L3/VRF Path & Route Dependency Intelligence** and schema `mc11-topology-change-planning-1` remain. **Do not create MC-12.** Offline artifact checks do not replace live AlmaLinux/device qualification or promote production status. Git stays user-managed.
 
 > **Document applicability:** this document is maintained against [ROADMAP.md](../../ROADMAP.md) and [AI_HANDOFF.md](../../AI_HANDOFF.md). Older release-numbered sections, test counts, fingerprints and Current/Next pointers below are historical unless explicitly restated in this 2026-10-13 update.
 

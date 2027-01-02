@@ -577,3 +577,26 @@ def run_due_rescans(manager, actor='scheduler', now=None):
             last_err = {'started': None, 'reason': str(exc), 'range_id': target['range_id']}
             continue
     return last_err or {'started': None, 'reason': 'none_due'}
+
+
+def run_scheduled_rescan_tick(manager, *, enabled=None, actor='scheduler', now=None):
+    """Opt-in scheduler tick wrapper around ``run_due_rescans``.
+
+    Stays disabled unless ``enabled is True`` or
+    ``manager.settings['discovery_rescan_enabled'] is True``.
+    """
+    settings = getattr(manager, 'settings', {}) or {}
+    is_enabled = (settings.get('discovery_rescan_enabled') is True) if enabled is None else bool(enabled)
+    if not is_enabled:
+        return {'ran': False, 'started': None, 'reason': 'disabled'}
+    leader_fn = getattr(manager, 'scheduler_leader', None)
+    if callable(leader_fn) and not leader_fn('discovery-rescan'):
+        return {'ran': False, 'started': None, 'reason': 'not_leader'}
+    try:
+        res = run_due_rescans(manager, actor=actor, now=now)
+    except Exception as exc:
+        return {'ran': False, 'started': None, 'reason': f'error: {exc}'}
+    return {
+        'ran': res.get('started') is not None,
+        **res,
+    }

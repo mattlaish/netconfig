@@ -19,6 +19,9 @@ from .icmp import target_host
 from .optional_features import enabled
 from .restore_fence import pair_current, current as recovery_epoch, ha_rejoin_allowed
 from .r8_collector_retirement import guarded, admission
+# Compatibility re-exports: existing Site/R8 callers retain the exact fence.
+from .storage_transactions import (WRITE_FENCE, pg_fence, write_transaction,  # noqa: F401
+                                   projection_transaction, table_present)
 
 CHUNK_BYTES = 9000
 MAX_SNAPSHOT = 512 * 1024
@@ -27,9 +30,6 @@ ARCHIVE_ROWS = 4096
 ARCHIVE_BYTES = 64 * 1024 * 1024
 ARCHIVE_SECONDS = 7 * 86400
 HISTORY_TOPOLOGY_MAX_AGE = 900
-# Compatibility re-exports: existing Site/R8 callers retain the exact fence.
-from .storage_transactions import (WRITE_FENCE, pg_fence, write_transaction,
-                                   projection_transaction, table_present)
 
 
 @contextmanager

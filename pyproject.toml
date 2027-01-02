@@ -19,8 +19,21 @@ src = ["opt/netconfig/netconfig", "tests"]
 select = ["E", "F", "W", "B", "UP"]
 ignore = ["E501", "E702"]
 
+[tool.ruff.lint.per-file-ignores]
+# Tests import pytest fixtures from other test modules and receive them as
+# parameters of the same name; ruff reads that idiom as unused / redefined.
+"tests/**" = ["F401", "F811"]
+# R8 modules use the frozen plan notation p, l, c, o = plan, layout, cluster, owner.
+"opt/netconfig/netconfig/r8_db_retire.py" = ["E741"]
+"opt/netconfig/netconfig/r8_storage_start.py" = ["E741"]
+"tests/test_site04_r8_db_retire.py" = ["E741", "F401", "F811"]
+"tests/test_site04_r8_storage_start.py" = ["E741", "F401", "F811"]
+
 [tool.mypy]
 python_version = "3.12"
+# The Q-1 gate type-checks its listed modules. Modules they import are still
+# analysed for their types, but their own (untyped legacy) errors are not reported.
+follow_imports = "silent"
 warn_unused_configs = true
 warn_redundant_casts = true
 warn_unused_ignores = true

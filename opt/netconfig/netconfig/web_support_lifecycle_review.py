@@ -1,5 +1,5 @@
 """Admin-only offline support planning helper; no operational authority."""
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from html import escape
 
 from .support_lifecycle_review import MAX_BYTES, review
@@ -83,7 +83,7 @@ def post(handler, sess, form):
     try:
         if set(form) != {'csrf', 'products', 'references'} or any(len(v) != 1 for v in form.values()):
             raise ValueError('Invalid form fields.')
-        result = review(form['products'][0], form['references'][0], datetime.now(timezone.utc).date())
+        result = review(form['products'][0], form['references'][0], datetime.now(UTC).date())
     except ValueError:
         # Parser messages contain no submitted values; do not echo the inputs.
         return _send(handler, sess, '<p class="err">Invalid offline review input. Check headers, row count, exact descriptors, duplicates and ISO date fields. No partial result.</p>' + _form(handler), 400)

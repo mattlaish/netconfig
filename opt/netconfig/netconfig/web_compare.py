@@ -62,7 +62,7 @@ def _stat(value):
 def page(handler, q, sess):
     m = handler.manager
     window = (q.get("window") or ["24h"])[0]
-    picks = list(zip(q.get("s") or [], q.get("d") or []))
+    picks = list(zip(q.get("s") or [], q.get("d") or [], strict=False))
     options = choices(m)
     rows = []
     for n in range(MAX_SERIES):

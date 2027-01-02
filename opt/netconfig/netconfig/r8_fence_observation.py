@@ -127,8 +127,7 @@ def sample_power(p,password):
                                '-p','623','-U',p['bmc_user'],'-f',f'/proc/self/fd/{fd}',
                                '-N','2','-R','1','chassis','power','status'],
                               env={'PATH':'/usr/bin:/usr/sbin','LANG':'C','LC_ALL':'C'},
-                              stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
-                              pass_fds=(fd,),timeout=10,check=True)
+                              stdin=subprocess.DEVNULL,capture_output=True,pass_fds=(fd,),timeout=10,check=True)
         if result.stdout!=b'Chassis Power is off\n' or result.stderr:
             raise ValueError('BMC did not report an unambiguous off observation')
         return 'off'

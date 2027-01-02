@@ -11,6 +11,7 @@ import re
 import ssl
 import time
 import uuid
+from .monitor_diagnostics import accepted_unknown_detail, exception_code, http_reason
 
 PREFIX = "vcenter-read="
 KIND = "vcenter"
@@ -25,7 +26,6 @@ POWER = {"POWERED_ON", "POWERED_OFF", "SUSPENDED"}
 CONNECTION = {"CONNECTED", "DISCONNECTED", "NOT_RESPONDING"}
 FIELDS = ("resource_state", "cpu_count", "memory_mib", "free_gib")
 
-from .monitor_diagnostics import accepted_unknown_detail, exception_code, http_reason
 
 def identity(value):
     if not isinstance(value, str):
@@ -62,7 +62,7 @@ def configured(dev, *, strict=False):
         if strict:
             raise ValueError("vCenter requires a hostname and 1..16 distinct vcenter-read=ALIAS@kind@resource@REVISION@identity settings.")
         return {}
-    return {(KIND, target_for(ident)): value for ident,value in zip(identities,values)}
+    return {(KIND, target_for(ident)): value for ident,value in zip(identities,values, strict=False)}
 
 def isolate_worker_env(env, job):
     """Only the exact admitted vCenter worker inherits its new session secret."""

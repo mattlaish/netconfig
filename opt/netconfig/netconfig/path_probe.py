@@ -112,9 +112,9 @@ def history(manager, device, limit=KEEP_PER_DEVICE):
         item["interrupted"] = item["finished_ts"] is None and not item["running"]
         out.append(item)
     finished = [i for i in out if i["finished_ts"] is not None and i["hops"]]
-    for newer, older in zip(finished, finished[1:]):
+    for newer, older in zip(finished, finished[1:], strict=False):
         newer["changed_hops"] = [n + 1 for n, (a, b) in enumerate(
-            zip(_route(newer["hops"]) + [()] * 64, _route(older["hops"]) + [()] * 64))
+            zip(_route(newer["hops"]) + [()] * 64, _route(older["hops"]) + [()] * 64, strict=False))
             if n < max(len(newer["hops"]), len(older["hops"])) and a != b]
     return out
 

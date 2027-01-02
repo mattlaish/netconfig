@@ -7,6 +7,7 @@ from test_site_snmp_controller import setup, send, samples
 from test_site04_route_history import proof, V4, V6
 from test_site04_route_projection import configure, positive, neighbor, neighbor_result
 from test_site04_multivrf_path import scopes
+from test_site_collectors import console
 
 
 def get_view(m, category='route_views', as_of=None):
@@ -143,7 +144,6 @@ def test_stale_gap_retains_provenance_not_current(setup,monkeypatch):
     assert view['current_count']==0
 
 
-from test_site_collectors import console
 
 
 def test_web_receipt_links_and_gap_provenance(console,monkeypatch):

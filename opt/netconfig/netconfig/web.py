@@ -62,6 +62,7 @@ from .web_ui import (
     render_snmp_health_summary, render_topology_page, render_events_page,
     render_netflow_section, render_vendor_profile_admin,
 )
+from datetime import UTC
 
 _LOGIN_THROTTLE = LoginThrottle()
 _VAULT_THROTTLE = LoginThrottle(max_failures=3, max_delay=60)
@@ -339,9 +340,9 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
                 from . import monitor_inheritance as policy
                 import secrets
                 if action=="group-preview":
-                    from datetime import datetime, timezone
+                    from datetime import datetime
                     start=(form.get("start_utc") or [""])[0].strip()
-                    stamp=datetime.strptime(start,"%Y-%m-%dT%H:%M").replace(tzinfo=timezone.utc).timestamp() if start else None
+                    stamp=datetime.strptime(start,"%Y-%m-%dT%H:%M").replace(tzinfo=UTC).timestamp() if start else None
                     local=(form.get("start_local") or [""])[0].strip()
                     schedule={"local_start":local,"zone":(form.get("schedule_zone") or ["UTC"])[0].strip(),"weeks":int((form.get("weeks") or [1])[0])} if local else None
                     approved=policy.preview_maintenance(self.manager,(form.get("group") or [""])[0],(form.get("name") or [""])[0],int((form.get("minutes") or [60])[0]),(form.get("reason") or [""])[0],start_ts=stamp,schedule=schedule)
@@ -1219,7 +1220,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
 
         listing+='<p><a href="/vault?route_history=1">VRF mapping configuration history</a></p>'
         if (q.get('route_history') or [''])[0]=='1':
-            from datetime import datetime, timezone
+            from datetime import datetime
             try:
                 cursor=(q.get('before_revision') or [''])[0]
                 if cursor and (not cursor.isascii() or not cursor.isdecimal() or len(cursor)>19):
@@ -1230,7 +1231,7 @@ class Console(WebDutyPlanningMixin, WebNotificationPolicyMixin, WebIncidentsMixi
                 def mapping_text(mapping):
                     return html.escape(mapping['state']+': '+', '.join(x['context_name']+' / '+x['vrf_label'] for x in mapping['scopes']))
                 for event in page['events']:
-                    ts=datetime.fromtimestamp(event['recorded_at'],timezone.utc).isoformat(timespec='seconds')
+                    ts=datetime.fromtimestamp(event['recorded_at'],UTC).isoformat(timespec='seconds')
                     listing+=f'<tr><td>{event["revision"]} / {html.escape(ts)}</td><td>{html.escape(event["secret"])}</td><td>{mapping_text(event["before"])}</td><td>{mapping_text(event["after"])}</td></tr>'
                 listing+='</table>'
                 if page['next_before'] is not None:
@@ -2502,7 +2503,7 @@ The client secret is stored in the vault.</p>
         from .site_snmp_controller import vendor_current_rows
         current_oids={r['oid'] for r in vendor_current_rows(self.manager,device,values)}
         rows = "".join(
-            f'<tr><td>{html.escape(v.get("mib_source", "") or "Uploaded MIB")}</td>' 
+            f'<tr><td>{html.escape(v.get("mib_source", "") or "Uploaded MIB")}</td>'
             f'<td><b>{html.escape(v.get("name", ""))}</b></td>'
             f'<td class="muted"><code>{html.escape(v.get("oid", ""))}</code></td>'
             f'<td>{html.escape(str(v.get("value", ""))[:300])}</td>'
@@ -2664,7 +2665,7 @@ The client secret is stored in the vault.</p>
             if workspaces.enabled(m.settings,'alerts'):
                 url='/notification-pause?'+urllib.parse.urlencode({'scope':'group','target':g['name']})
                 report_link+=f'<a href="{html.escape(url,quote=True)}">Notification-only pause</a> '
-            rows += (f'<tr><td><b>{html.escape(g["name"])}</b><br>' 
+            rows += (f'<tr><td><b>{html.escape(g["name"])}</b><br>'
                      f'<span class=muted>{html.escape(g["description"])}</span></td>'
                      f'<td>{html.escape(", ".join(g["members"]) or "\u2014")}</td>'
                      f'<td class=right>{report_link}{del_btn}</td></tr>')
@@ -3113,7 +3114,7 @@ The client secret is stored in the vault.</p>
                 return
             if not selected_device:
                 cards = []
-                for dr, interpretation in zip(devices, saved["rows"]):
+                for dr, interpretation in zip(devices, saved["rows"], strict=False):
                     state, value = interpretation["state"], interpretation["label"]
                     counts = (f'{interpretation["passed"]} pass · {interpretation["failed"]} fail · '
                               f'{interpretation["unknown"]} unknown · {interpretation["not_applicable"]} not applicable · '
@@ -3599,9 +3600,9 @@ def serve(manager, bind="127.0.0.1", port=8778):
     mon_iv = int(manager.settings.get("monitor_poll_interval", 0) or 0)
     # The controller stays idle when all checks are off; new Ping profiles can
     # become active from Settings without restarting the Web console.
-    from . import monitor as _monitor, siem_forward as _siem
+    from . import monitor as _monitor, background_pollers
     threading.Thread(target=_monitor.poller, args=(manager, max(1,mon_iv), stop), daemon=True).start()
-    threading.Thread(target=_siem.poller, args=(manager, stop), daemon=True).start()
+    background_pollers.start(manager, stop)      # SIEM forwarding, scheduled discovery rescans
     if mon_iv > 0:
         print(f"  Monitor poller: every {mon_iv}s (port/http/tls history + alerts)")
     life_iv = int(manager.settings.get("operational_lifecycle_interval", 0) or 0)

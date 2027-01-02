@@ -40,7 +40,7 @@ ALLOWLIST: dict[str, frozenset[str]] = {
         "display version",
     }),
     "juniper_junos": frozenset({
-        "show configuration | display set",
+        "show configuration",
         "show interfaces terse",
         "show route terse",
         "show version",
@@ -85,8 +85,6 @@ def validate_command(platform: str, command: str) -> tuple[bool, str]:
     cmd = str(command or "").strip()
     if not cmd:
         return False, "empty_command"
-    # Juniper's single read-only display pipe is explicitly matched against the
-    # exact allowlist entry before rejecting shell metacharacters.
     if cmd in ALLOWLIST[plat]:
         return True, ""
     if _SHELL_META_RE.search(cmd):
@@ -140,3 +138,39 @@ def collect_readonly(platform: str, command: str, *, runner=None, target: str = 
         "output": str(output or ""),
         "error": "",
     }
+
+
+MAX_OUTPUT = 64 * 1024
+
+
+def device_runner(manager, device_name):
+    """Runner for one managed device over the controller's normal SSH collection path.
+
+    The command has already matched this platform's fixed list; ``manager.run``
+    applies the common read-only rule again (no chaining, no configuration).
+    Output is scrubbed of secrets and capped before anyone sees it.
+    """
+    from .scrub import scrub
+
+    def run(platform, command):
+        out = manager.run(device_name, command)
+        text = scrub(str(out or ""))
+        return text if len(text) <= MAX_OUTPUT else text[:MAX_OUTPUT] + "\n[output truncated]"
+    return run
+
+
+def run_on_device(manager, device_name, command):
+    """Check and run one allowed read-only command on a managed device (SITE-05)."""
+    dev = manager.inv.get(device_name) if device_name else None
+    if dev is None:
+        return {"status": "rejected", "platform": "", "target": str(device_name or ""), "command": str(command or ""),
+                "output": "", "error": "unknown_device"}
+    platform = _norm_platform(dev.get("platform"))
+    ok, reason = validate_command(platform, command)
+    if not ok:
+        return {"status": "rejected", "platform": platform, "target": device_name, "command": str(command or "").strip(),
+                "output": "", "error": reason}
+    if hasattr(manager, "vault_ready") and not manager.vault_ready():
+        return {"status": "error", "platform": platform, "target": device_name, "command": str(command).strip(),
+                "output": "", "error": "vault_locked"}
+    return collect_readonly(platform, command, runner=device_runner(manager, device_name), target=device_name)

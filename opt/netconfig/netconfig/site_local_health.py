@@ -101,6 +101,51 @@ class LocalAlertOutbox:
         self.conn.commit()
         return cur.rowcount
 
+    def export_unsent_batch(self, site_id: str | None = None, *, limit: int = 100) -> list[dict]:
+        """Return a capped FIFO batch of unsent transitions for central sync."""
+        cap = max(1, min(int(limit), 1000))
+        if site_id is not None:
+            rows = self.conn.execute(
+                "SELECT event_id, site_id, alert_key, state, summary, created_ts "
+                "FROM site_local_alert_outbox WHERE site_id=? AND synced_ts IS NULL "
+                "ORDER BY created_ts ASC, event_id ASC LIMIT ?",
+                (str(site_id), cap),
+            ).fetchall()
+        else:
+            rows = self.conn.execute(
+                "SELECT event_id, site_id, alert_key, state, summary, created_ts "
+                "FROM site_local_alert_outbox WHERE synced_ts IS NULL "
+                "ORDER BY created_ts ASC, event_id ASC LIMIT ?",
+                (cap,),
+            ).fetchall()
+        return [_row(r, _KEYS) for r in rows]
+
+    def sync_status_summary(self, site_id: str | None = None) -> dict:
+        """Summarize pending vs. synced counts and oldest unsent timestamp."""
+        if site_id is not None:
+            rows = self.conn.execute(
+                "SELECT synced_ts, created_ts FROM site_local_alert_outbox WHERE site_id=?",
+                (str(site_id),),
+            ).fetchall()
+        else:
+            rows = self.conn.execute(
+                "SELECT synced_ts, created_ts FROM site_local_alert_outbox"
+            ).fetchall()
+        pending_ts = []
+        synced = 0
+        for r in rows:
+            d = _row(r, ("synced_ts", "created_ts"))
+            if d["synced_ts"] is None:
+                pending_ts.append(float(d["created_ts"]))
+            else:
+                synced += 1
+        return {
+            "site_id": str(site_id) if site_id is not None else "all",
+            "pending_count": len(pending_ts),
+            "synced_count": synced,
+            "oldest_pending_ts": min(pending_ts) if pending_ts else None,
+        }
+
 
 def build_local_status(
     site_id: str,

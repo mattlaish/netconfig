@@ -73,7 +73,8 @@ def test_after_handoff_drift_refused(console,monkeypatch,kind):
         change('assign',team=team,day='2026-12-22',person=other);change('exchange-create',team=team,day_a=D,day_b='2026-12-22')
     elif kind=='expired':
         rec=web._SESSIONS[sid]['notification_policy_review'];web._SESSIONS[sid]['notification_policy_review']=(*rec[:2],time.monotonic()-1,*rec[3:])
-    else:m.settings['workspace_alerts']='off'
+    else:
+        m.settings['workspace_alerts']='off'
     before=rows(m);queue=m.db.list_notifications()
     assert submit(console,sid,form)[0] in (400,403)
     assert rows(m)==before and m.db.list_notifications()==queue

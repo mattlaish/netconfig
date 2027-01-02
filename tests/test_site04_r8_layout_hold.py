@@ -44,7 +44,8 @@ def test_no_hold_is_standalone(marker):
     db=Database(str(marker.parent/'core.db'))
     try:
         assert db.conn.execute('SELECT 1').fetchone()[0]==1
-    finally: db.close()
+    finally:
+        db.close()
 
 
 @pytest.mark.parametrize('kind',['empty','corrupt','directory','broken_symlink','fifo'])
@@ -135,7 +136,8 @@ def test_existing_sqlite_transaction_rolls_back_on_hold(marker):
         # Scratch-only removal to inspect rollback; no product unhold path exists.
         marker.unlink()
         assert db.conn.execute('SELECT * FROM hold_test').fetchall()==[]
-    finally:db.close()
+    finally:
+        db.close()
 
 
 def test_manual_sqlite_commit_refused_and_rolled_back(marker):
@@ -148,7 +150,8 @@ def test_manual_sqlite_commit_refused_and_rolled_back(marker):
             db.conn.commit()
         marker.unlink()
         assert db.conn.execute('SELECT * FROM hold_test').fetchall()==[]
-    finally:db.close()
+    finally:
+        db.close()
 
 
 def test_pg_new_connection_never_reaches_driver(marker):
@@ -169,7 +172,8 @@ def test_pg_existing_transaction_rolls_back(marker):
                 yield
             except BaseException:
                 self.rolled_back=True;raise
-            else:self.committed=True
+            else:
+                self.committed=True
         def execute(self,*a):
             pytest.fail('driver called under HOLD')
     raw=Raw();conn=postgres_core.PostgresConn(raw)
@@ -304,7 +308,8 @@ def check(prepared):
     a=os.open(root,os.O_RDONLY|os.O_DIRECTORY);b=os.open(secret,os.O_RDONLY|os.O_DIRECTORY)
     try:
         return layout.verify_files(p,c,a,b,(os.getuid(),os.getgid()),(os.getuid(),os.getgid()))
-    finally:os.close(a);os.close(b)
+    finally:
+        os.close(a);os.close(b)
 
 
 def test_real_prepared_files_observed_without_secrets(prepared,monkeypatch):
@@ -366,7 +371,8 @@ def test_shared_secret_filesystem_refused(prepared):
     try:
         with pytest.raises(ValueError):
             layout.verify_files(p,c,a,a,(0,0),(0,0))
-    finally:os.close(a)
+    finally:
+        os.close(a)
 
 
 def test_raw_scheduler_paths_refuse_before_dispatch(marker):
@@ -424,7 +430,8 @@ def test_existing_spool_held_without_deleting_evidence(marker):
         with pytest.raises(RuntimeError,match='HOLD'):
             spool.append_snapshot('job',[],1)
         assert spool.pending()==1
-    finally:spool.close()
+    finally:
+        spool.close()
     with pytest.raises(RuntimeError,match='HOLD'):
         site_agent.Spool(path,'generation')
     with pytest.raises(RuntimeError,match='HOLD'):
@@ -443,7 +450,8 @@ def test_prepared_hold_and_service_files_exact(prepared,marker,monkeypatch):
         fd=os.open(root/str(path).lstrip('/'),os.O_RDONLY|os.O_DIRECTORY)
         try:
             yield fd
-        finally:os.close(fd)
+        finally:
+            os.close(fd)
     monkeypatch.setattr(layout,'root_directory',scratch_directory)
     assert layout.verify_service_files(p,c,confirm)==layout.prepared_hold_sha(confirm)
     target=root/next(iter(layout.dropins(p,c)));target.write_bytes(b'[Service]\n')
@@ -493,7 +501,8 @@ def test_owner_inspection_reuses_existing_observation_and_binds_layout(prepared,
         fd=os.open(secret if Path(path)==layout.SECRET_DIR else root,os.O_RDONLY|os.O_DIRECTORY)
         try:
             yield fd
-        finally:os.close(fd)
+        finally:
+            os.close(fd)
     monkeypatch.setattr(layout,'root_directory',scratch_dirs)
     monkeypatch.setattr(layout,'verify_service_files',lambda *a:layout.prepared_hold_sha(confirm))
     # Non-root distinct service IDs in actual code, root-owned synthetic files
@@ -531,4 +540,5 @@ def test_held_maintenance_layout_real_files(prepared,change):
         else:
             with pytest.raises((OSError,ValueError)):
                 verify()
-    finally:os.close(a);os.close(b)
+    finally:
+        os.close(a);os.close(b)

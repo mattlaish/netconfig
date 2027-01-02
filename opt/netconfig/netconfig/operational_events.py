@@ -502,7 +502,8 @@ class OperationalEventStore:
             all_rows = self.manager.topology()
             rows = [row for row in all_rows
                     if isinstance(row.get("ts"), (int, float)) and 0 <= now - row["ts"] <= max_age]
-            touches = lambda r: root_device in (r.get("device"), r.get("neighbor_device"))
+            def touches(r):
+                return root_device in (r.get("device"), r.get("neighbor_device"))
             if not any(touches(r) for r in rows) and any(touches(r) for r in all_rows):
                 # Old neighbour data is not trusted for suppression; say so instead of failing silently.
                 self._skip_reason = (f"neighbour data for {root_device} is older than "

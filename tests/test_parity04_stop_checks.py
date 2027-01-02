@@ -20,7 +20,8 @@ def test_drain_required_and_scope_drift(console):
         with pytest.raises(ValueError,match='drained'):
             stop.pause(m,approved,5,'change','admin')
         assert not stop.history(m,'a')
-    finally:release_check(m,'a','*')
+    finally:
+        release_check(m,'a','*')
     m.inv.upsert(name='a',monitor_ports='tcp/25,tcp/26,tcp/27')
     with pytest.raises(ValueError,match='Scope changed'):
         stop.pause(m,approved,5,'change','admin')
@@ -48,7 +49,8 @@ def test_scheduler_and_manual_admission_resume(console,monkeypatch):
         s.tick()
         assert 'a' in {j['device'] for j,p,t in s.active.values()}
         assert stop.history(m,'a')[0]['cancelled_by']=='admin'
-    finally:s.close()
+    finally:
+        s.close()
 
 
 def test_expiry_restart_and_named_identity_change(tmp_path):
@@ -65,7 +67,8 @@ def test_expiry_restart_and_named_identity_change(tmp_path):
         m.inv.upsert(name='a',monitor_ports='tcp/25')
         assert stop.active(m,'a',now+2)['batch']==batch
         assert stop.active(m,'a',now+300) is None
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_continuity_break_not_sla_exclusion(console):
@@ -116,7 +119,8 @@ def test_additive_schema_and_postgres_refusal(tmp_path):
     db=Database(path)
     try:
         assert db.conn.execute('SELECT COUNT(*) AS n FROM monitor_stop_holds').fetchone()['n']==0
-    finally:db.close()
+    finally:
+        db.close()
     assert 'CREATE TABLE IF NOT EXISTS monitor_stop_holds' in '\\n'.join(postgres_schema_statements())
     with pytest.raises(ValueError,match='SQLite'):
         stop.preview(SimpleNamespace(db=SimpleNamespace(dialect='postgres')),'a')

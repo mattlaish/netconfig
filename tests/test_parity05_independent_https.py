@@ -56,7 +56,8 @@ def test_retry_authority_fence(console,monkeypatch,change):
     elif change=='policy':
         import os
         data=json.loads(os.environ[np.ENV]);data['repeat_seconds']=120;monkeypatch.setenv(np.ENV,json.dumps(data))
-    else:monkeypatch.delenv(nh.INDEPENDENT_ENV)
+    else:
+        monkeypatch.delenv(nh.INDEPENDENT_ENV)
     m.alert_lifecycle.process_notifications(now=t+61)
     assert len(calls)==1 and rows(m)[0]['state']=='SUPPRESSED'
 

@@ -676,7 +676,7 @@ class Collector:
                     self._note_drops(ancillary)
                 else:
                     data, addr = self._sock.recvfrom(65535)
-            except socket.timeout:
+            except TimeoutError:
                 continue
             except OSError:
                 break

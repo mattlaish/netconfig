@@ -39,9 +39,9 @@ def acquire(manager, device, key):
         info=os.fstat(directory)
         if info.st_uid!=os.geteuid() or info.st_mode & 0o077:
             raise ValueError('Unsafe local monitor lock directory')
-        specs=[('device-%04x'%_stripe(device),fcntl.LOCK_EX if key=='*' else fcntl.LOCK_SH)]
+        specs=[(f'device-{_stripe(device):04x}',fcntl.LOCK_EX if key=='*' else fcntl.LOCK_SH)]
         if key!='*':
-            specs.append(('job-%04x'%_stripe(device,key),fcntl.LOCK_EX))
+            specs.append((f'job-{_stripe(device,key):04x}',fcntl.LOCK_EX))
         for name,mode in specs:
             fd=os.open(name,os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW|os.O_CLOEXEC|os.O_NONBLOCK,0o600,dir_fd=directory)
             fds.append(fd)

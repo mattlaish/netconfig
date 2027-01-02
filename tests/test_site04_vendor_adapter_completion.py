@@ -10,6 +10,7 @@ from netconfig.vendor_profiles import VendorProfileRegistry, load_profile_file, 
 from netconfig.snmp_channels import channel_values, definition
 from test_site_snmp_controller import setup, assignment, send, samples, result, facts
 from test_site04_vendor_identity_projection import vendor_wire, configure
+from test_web_ux import console, _device
 
 PROFILE_DIR=Path(__file__).resolve().parents[1]/'usr/share/netconfig/snmp-profiles'
 ARUBA=PROFILE_DIR/'aruba.arubaos-controller.json'
@@ -46,7 +47,8 @@ def test_declared_scope_bounds_all_fields(kind):
         p[kind][0]['oid']=bad
     elif kind=='tables':
         p[kind][0]['columns']['load']=bad
-    else:p[kind]=[bad]
+    else:
+        p[kind]=[bad]
     with pytest.raises(ValueError):
         validate_profile(p)
 
@@ -125,7 +127,6 @@ def test_site_fortigate_extension_real_projection(setup,monkeypatch):
     assert send(s,cfg,samples(v,site_snmp.collect(v),t+2,3))=={'ack':3}
     assert m.snmp_channels.current('sw','vendor.fortigate.interface_measured_down','ifindex-7')['state']=='unknown'
 
-from test_web_ux import console, _device
 
 @pytest.mark.parametrize('vendor,identity,data,labels',[
     ('aruba','1.3.6.1.4.1.14823.1.1.39',{A+'.30.0':'25',A+'.31.0':'40',A+'.28.0':'8.10'},('ArubaOS Mobility Controller','CPU usage','vendor.aruba.memory')),

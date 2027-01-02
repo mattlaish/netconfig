@@ -1,5 +1,5 @@
-from opt.netconfig.netconfig.ph6_api import ExecutionRegistry
-from opt.netconfig.netconfig.ph6_execution import DistributedExecutionTask, WorkerHeartbeat
+from netconfig.ph6_api import ExecutionRegistry
+from netconfig.ph6_execution import DistributedExecutionTask, WorkerHeartbeat
 
 
 def test_execution_registry_claim():

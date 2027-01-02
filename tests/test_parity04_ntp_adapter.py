@@ -83,7 +83,7 @@ def fixture(monkeypatch,*,offset=.02,mode=4,leap=0,stratum=2,wrong=False,short=F
             self.tx=data;assert len(data)==48
         def recv(self,n):
             if fail:
-                raise socket.timeout()
+                raise TimeoutError()
             b=bytearray(48);b[0]=(leap<<6)|(4<<3)|mode;b[1]=stratum
             b[24:32]=bytes(8) if wrong else self.tx[40:48]
             b[32:40]=bytes(8) if zero else ntp._wire_time(1800000000.+.04+offset)
@@ -218,7 +218,8 @@ def test_manual_and_scheduler_actual_admission(console,monkeypatch):
         stop.resume(m,"ntp-test",batch,"admin")
         schedule.tick()
         assert len(calls)==2
-    finally:schedule.close()
+    finally:
+        schedule.close()
 
 
 def test_web_channels_and_unsynchronized_unknown(console,monkeypatch):

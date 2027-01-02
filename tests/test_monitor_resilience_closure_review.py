@@ -46,7 +46,8 @@ def test_definition_change_during_collection_never_mints_new_authority(m,monkeyp
     try:
         with pytest.raises(recovery.StageInvalid):
             recovery.stage(m,dev,captured,FLAGS,False,expected_request=expected)
-    finally:sched.release_check(m,'sw',SNMP_BUNDLE_KEY)
+    finally:
+        sched.release_check(m,'sw',SNMP_BUNDLE_KEY)
     assert not count(m,'monitor_snmp_staged') and not m.inv.get_facts('sw')
 
 
@@ -66,7 +67,8 @@ def test_sqlite_page_capacity_diagnostic_matches_real_limit(m):
         assert 'SQLite history page reserve unavailable' in snap['issues']
         assert snap['disk']['history_filesystem_free_bytes'] is not None
         assert conn.execute('PRAGMA max_page_count').fetchone()[0]==pages
-    finally:conn.execute(f'PRAGMA max_page_count={original}')
+    finally:
+        conn.execute(f'PRAGMA max_page_count={original}')
 
 
 @pytest.mark.skipif(not sys.platform.startswith('linux'),reason='local Linux process custody')
@@ -81,7 +83,7 @@ w.collect=lambda job,**kwargs:pathlib.Path(sys.argv[1]).write_text('executed')
 w.main()
 '''
     proc=subprocess.run([sys.executable,'-B','-c',code,str(marker)],input=b'{}',env=env,
-                        start_new_session=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=5)
+                        start_new_session=True,capture_output=True,timeout=5)
     assert proc.returncode==-signal.SIGKILL and not marker.exists()
 
 
@@ -117,7 +119,8 @@ def test_safe_legacy_service_unknown_sensor_event_and_cli(m,capsys):
         for path in ('/api/v1/sensors','/api/v1/events','/api/v1/alerts'):
             status,data=_api(server,token,path)
             assert status==200 and 'fixture-unclassified-private' not in str(data)
-    finally:server.shutdown();server.server_close();thread.join(timeout=5)
+    finally:
+        server.shutdown();server.server_close();thread.join(timeout=5)
 
 
 def test_orphaned_alert_safe_copy_preserves_operator_note(m):
@@ -148,7 +151,8 @@ def test_manual_tcp_http_actual_loopback_worker(m,monkeypatch):
         assert [(r['kind'],r['status'],r['sample_disposition']) for r in rows]==[('port','open','saved'),('http','200','saved')]
         assert len(m.db.latest_monitor_results('app',[('port',f'tcp/{port}'),('http',target)]))==2
         assert not getattr(m,'_monitor_file_claims',{})
-    finally:server.shutdown();server.server_close();thread.join(timeout=5)
+    finally:
+        server.shutdown();server.server_close();thread.join(timeout=5)
 
 
 def test_manual_service_worker_timeout_and_identity_rejected(m,monkeypatch):

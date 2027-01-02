@@ -1,5 +1,5 @@
 """Administrative associations to exact saved channel policies, never executable bindings."""
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import re
 
@@ -42,7 +42,7 @@ def initialize(db):
     with db.conn.transaction():
         if not _schema(db.conn):
             db.conn.execute(_DDL)
-            db.conn.execute('INSERT INTO storage_meta(key,value,updated_ts) VALUES(?,?,?)',(_KEY,'1',datetime.now(timezone.utc).timestamp()))
+            db.conn.execute('INSERT INTO storage_meta(key,value,updated_ts) VALUES(?,?,?)',(_KEY,'1',datetime.now(UTC).timestamp()))
 
 
 def migrate(source, target):
@@ -106,7 +106,7 @@ class Associations:
                 raise ValueError('Invalid retained resource association.')
             try:
                 saved=datetime.fromisoformat(r['saved_at'])
-                if saved.utcoffset()!=timezone.utc.utcoffset(saved) or not r['actor']:
+                if saved.utcoffset()!=UTC.utcoffset(saved) or not r['actor']:
                     raise ValueError()
             except (TypeError,ValueError):
                 raise ValueError('Invalid association history metadata.') from None
@@ -115,7 +115,8 @@ class Associations:
                 active[cap]=binding
             elif r['action']=='cancel' and active.get(cap)==binding:
                 del active[cap]
-            else: raise ValueError('Invalid association lifecycle history.')
+            else:
+                raise ValueError('Invalid association lifecycle history.')
         return drafts,editable,rows,active
 
     def _proposal(self,actor,name,rev,expected,draft_revision,cap,sensor_id):
@@ -139,7 +140,7 @@ class Associations:
 
     def _append(self,actor,name,rev,n,action,binding):
         row=dict(pack_name=name,pack_revision=rev,revision=n,actor=actor,
-                 saved_at=datetime.now(timezone.utc).isoformat(),action=action,**binding)
+                 saved_at=datetime.now(UTC).isoformat(),action=action,**binding)
         self.conn.execute('INSERT INTO '+_TABLE+'(pack_name,pack_revision,revision,actor,saved_at,action,capability,draft_revision,sensor_id,sensor_revision,sensor_digest) VALUES(?,?,?,?,?,?,?,?,?,?,?)',tuple(row.values()))
         self.db.audit(actor,_ACTION,_identity(name,rev,n),_detail(row))
         return n

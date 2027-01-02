@@ -47,7 +47,6 @@ def test_clip_disjoint_and_unknown():
 
 def test_actual_site_projection_calendar_and_archive(console):
     m=console.m;_,ident,times=_fresh(m);a,b,c,d=times
-    current=datetime.fromtimestamp(a,ZoneInfo("Asia/Taipei"))
     calendar=dict(weekdays="1,2,3,4,5,6,7",holidays="",makeup="",zone="Asia/Taipei",overnight=False)
     # Select the whole fixture interval; a 00:00–23:59 shift covers almost all days.
     # Use a UTC time zone offset chosen so the fixture lands well inside a shift.

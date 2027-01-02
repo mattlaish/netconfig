@@ -77,7 +77,8 @@ def register(handler, form, sess):
     from .web import _can
     if not _can(sess["role"], "settings"):
         return handler._send(handler._page("Firmware", '<div class="err">Admin only.</div>', sess), 403)
-    g = lambda k: (form.get(k) or [""])[0]
+    def g(k):
+        return (form.get(k) or [""])[0]
     try:
         firmware.register(handler.manager, sess["username"], vendor=g("vendor"), model_pattern=g("model_pattern"),
                           version=g("version"), filename=g("filename"), published_checksum=g("checksum"), notes=g("notes"))
@@ -90,7 +91,8 @@ def check(handler, form, sess):
     from .web import _can
     if not _can(sess["role"], "collect"):
         return handler._send(handler._page("Firmware", '<div class="err">Not permitted.</div>', sess), 403)
-    g = lambda k: (form.get(k) or [""])[0]
+    def g(k):
+        return (form.get(k) or [""])[0]
     try:
         _, checks, ready = firmware.plan(handler.manager, sess["username"], g("device"), int(g("image") or 0))
     except ValueError as exc:

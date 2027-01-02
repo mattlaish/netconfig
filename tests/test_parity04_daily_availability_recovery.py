@@ -52,12 +52,14 @@ def test_real_samples_retire_and_restart_without_double_count(tmp_path):
         assert r['seconds']['UP']==10 and r['seconds']['DOWN']==5
         assert r['seconds']['UNKNOWN']==pytest.approx(r['end']-r['start']-15)
         assert r['availability']==pytest.approx(100*10/15)
-    finally:m.close()
+    finally:
+        m.close()
     m=Manager(path)
     try:
         m.settings['optional_availability_reports']=True
         assert daily.report(m,ident,30,now=now)['seconds']==r['seconds']
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_midnight_boundary_retired_before_successor(console):
@@ -86,7 +88,7 @@ def test_duplicate_legacy_timestamp_preserved_before_delete(console):
 
 def test_maintenance_frozen_clipped_and_not_recomputed(console):
     m=setup(console.m);t=time.time()-30;ident=check(m,t)['id'];day=day_start(t)-8*DAY
-    seed(m,ident,day+10,'a');seed(m,ident,day+50,'b','a');
+    seed(m,ident,day+10,'a');seed(m,ident,day+50,'b','a')
     w=m.db.add_maintenance_window('window','a',day+15,day+45,'reason','admin',day+20)
     m.db.cancel_maintenance_window(w['id'],'admin',day+30)
     now=day+9*DAY
@@ -139,12 +141,14 @@ def test_offline_rebuild_matches_online_and_keeps_source(tmp_path):
     try:
         result=daily._saved(c,ident,day_start(t))
         assert result['seconds']['UP']==10
-    finally:c.close()
+    finally:
+        c.close()
     m=Manager(path)
     try:
         retire(m,now)
         assert daily._saved(m.db.conn,ident,day_start(t))==result
-    finally:m.close()
+    finally:
+        m.close()
 
 
 @pytest.mark.parametrize('a,c,expected',[(100,100,'MET'),(98,100,'NOT_MET'),(100,50,'INDETERMINATE'),(None,0,'INDETERMINATE')])
@@ -235,7 +239,8 @@ def test_corrupt_archive_refuses_report_and_retirement(console):
 
 
 def test_daily_csv_download_and_no_write(console):
-    import csv,io
+    import csv
+    import io
     m=setup(console.m);t=time.time()-20;ident=check(m,t)['id'];check(m,t+10)
     daily.save_target(m,ident,99.999,95,'admin')
     url='/sensor-channels?'+urllib.parse.urlencode({'id':ident,'view':'availability','days':30,'format':'csv'})

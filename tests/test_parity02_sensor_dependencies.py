@@ -77,7 +77,7 @@ def test_paused_and_stale_distinct_no_false_down(console):
 
 
 def test_recovery_wait_requires_new_sample_and_retains_old_evidence(console):
-    m,ids=fleet(console);rule=setrule(m,ids,recovery=1,masters=('a',))
+    m,ids=fleet(console);setrule(m,ids,recovery=1,masters=('a',))
     port(m,'a','closed');port(m,'c','closed')
     old=evidence(m,'c')[0];assert old['suppressed']==1 and not alert(m,'c')
     port(m,'a','open');port(m,'c','closed')

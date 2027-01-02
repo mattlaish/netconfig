@@ -27,7 +27,7 @@ def enabled(conn):
     if getattr(conn,'dialect','sqlite')=='postgres':
         from .site_contract import fence_ready
         return fence_ready(conn)
-    return getattr(conn,'dialect','sqlite')=='sqlite' 
+    return getattr(conn,'dialect','sqlite')=='sqlite'
 
 
 def _dump(value):
@@ -293,7 +293,8 @@ def _reappearances(old, scope, envelope, now):
         if proof['identity']!=prior_proof['identity'] or prior_proof['uptime_after']>proof['uptime_before']:
             return []
         compared={e['prior_index']:e for e in entity.compare(prior_envelope,envelope)}
-        key=lambda row:row['resource_key']
+        def key(row):
+            return row['resource_key']
     elif cat in {'lldp','cdp'}:
         if adjacency.FIELD not in envelope or not old.get('component_anchor') or old['component_anchor']['receipt']!=gap or not scope.get('component_anchor'):
             return []
@@ -303,13 +304,15 @@ def _reappearances(old, scope, envelope, now):
             return []
         if cat=='cdp' and proof['local'][0]!=1:
             return []
-        key=lambda row:row['resource_key']
+        def key(row):
+            return row['resource_key']
     else:
         mod=withdrawal if cat=='routes' else neighbor
         if mod.FIELD not in envelope or receipt['status']!='observed' or envelope.get('positive_only') is not True:
             return []
         proof=mod.validate(envelope)
-        key=lambda row:inv._key(cat,row)
+        def key(row):
+            return inv._key(cat,row)
     prior={key(row):row for row in old['resources']}
     events=[]
     for row in scope['resources']:

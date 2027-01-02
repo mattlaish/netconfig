@@ -28,7 +28,7 @@ def enable(setup, monkeypatch):
 def wire(monkeypatch, indexes, values=None, *, errors=None, count_after=None, uptime_after=101):
     values=values or {};errors=errors or {}; n=len(indexes)
     bracket=iter([(n,100),(n if count_after is None else count_after,uptime_after)])
-    monkeypatch.setattr(snmp,'get_oids',lambda host,oids,**kwargs:list(zip(oids,next(bracket))))
+    monkeypatch.setattr(snmp,'get_oids',lambda host,oids,**kwargs:list(zip(oids,next(bracket), strict=False)))
     def walk(host,root,**kw):
         col=int(root.split('.')[-1])
         if col in route.METRIC_COLUMNS:
@@ -42,7 +42,7 @@ def wire(monkeypatch, indexes, values=None, *, errors=None, count_after=None, up
 
 def observed(indexes, vectors, states=None, *, uptime=100, ifindex=1):
     p=proof(indexes);p.update(uptime_before=uptime,uptime_after=uptime+1)
-    for i,(row,vector) in enumerate(zip(p['rows'],vectors)):
+    for i,(row,vector) in enumerate(zip(p['rows'],vectors, strict=False)):
         row['ifindex']=ifindex
         row['metrics']=list(vector)
         row['metric_states']=list(states[i] if states is not None else ['observed' if v is not None else 'not_returned' for v in vector])

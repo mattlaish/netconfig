@@ -197,18 +197,21 @@ def test_reopen_sqlite_and_restore_epoch_refusal(tmp_path,monkeypatch):
         t=time.time();send(s,cfg,samples(j,observed([V4],[[10,11,12,13,14]]),t))
         later=t+8*86400;monkeypatch.setattr(inv.time,'time',lambda:later)
         controller.prune_history(m,later)
-    finally:m.close()
+    finally:
+        m.close()
     snap=tmp_path/'snap';assert snapshot(home,snap)['verified']
     m=manager(home)
     try:
         assert resources(m)[V4]['observed_at']==t and count(m,'site_snmp_history')==0
         assert resources(m)[V4]['unknown_reason']=='stale'
-    finally:m.close()
+    finally:
+        m.close()
     assert restore(home,snap)['collector_repair_required']
     m=manager(home)
     try:
         assert view(m)['state']=='outside_pairing' and not view(m)['scopes']
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_future_receipt_hidden_until_timestamp(setup,monkeypatch):

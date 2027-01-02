@@ -243,7 +243,7 @@ def renewal_samples(proposal,p,high,seq,previous_pin,previous,precommit_pin,exec
     if len(post)>pre.LIMIT or len(pub.canonical(proposal['review']))>16384:
         raise ValueError('Oversized renewal evidence')
     observed=review_samples(proposal['review'],post,high,precommit_pin,execution,expected,now,fresh=True)
-    if observed[1]!=previous[1] or any(n<=old for n,old in zip(observed[0],previous[0])):
+    if observed[1]!=previous[1] or any(n<=old for n,old in zip(observed[0],previous[0], strict=False)):
         raise ValueError('Renewal requires strictly newer observations of identical participant boots')
     return observed
 
@@ -331,7 +331,8 @@ def intent_value(fd,name,expected):
     raw=pub.read_file(fd,name,16384,sync=True); v=strict_json(raw)
     if (not isinstance(v,dict) or pub.canonical(v)!=raw or set(v)!=set(expected)|{'intent_ns'}
             or any(v[k]!=val for k,val in expected.items()) or type(v['intent_ns']) is not int
-            or not 0<v['intent_ns']<=time.time_ns()): raise ValueError('Exact durable storage intent required')
+            or not 0<v['intent_ns']<=time.time_ns()):
+        raise ValueError('Exact durable storage intent required')
     return v
 
 
@@ -365,8 +366,7 @@ def offline_lineage(l,c,plan):
     _,pg=layout.paths(c)
     result=subprocess.run(['/usr/sbin/runuser','-u','postgres','--',
                            f'/usr/pgsql-{l["postgres_major"]}/bin/pg_controldata',str(pg)],
-                          stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
-                          env={'PATH':'/usr/sbin:/usr/bin','LANG':'C','LC_ALL':'C'},timeout=10,check=True)
+                          stdin=subprocess.DEVNULL,capture_output=True,env={'PATH':'/usr/sbin:/usr/bin','LANG':'C','LC_ALL':'C'},timeout=10,check=True)
     if len(result.stdout)>65536 or result.stderr:
         raise ValueError('Control data outside budget')
     fields={}
@@ -415,7 +415,8 @@ def inspect(fd,p,l,c,o,craw,confirm,*,fresh=True):
     maintenance=p['schema']==2
     if maintenance:
         layout.verify_service_files(l,c,p['layout_plan_sha256'],maintenance=True)
-    else: layout.verify_service_files(l,c,p['layout_plan_sha256'])
+    else:
+        layout.verify_service_files(l,c,p['layout_plan_sha256'])
     stop.stopped_units(q.UNITS if maintenance else (*q.UNITS,c['postgres_unit']))
     role,fences=configuration(stop.run('cibadmin','--query','--scope','configuration'),craw,p,o)
     active=status(q.run('crm_mon','--one-shot','--inactive','--output-as=xml'),p,o,fences)
@@ -497,7 +498,8 @@ def operation(state):
             os.close(lock); raise
     try:
         yield
-    finally: os.close(lock)
+    finally:
+        os.close(lock)
 
 
 def request_start():
@@ -513,7 +515,8 @@ def execute(state,confirm,*,reconcile=False,shutdown=False):
                 raise ValueError('Different enrolled state')
             if shutdown:
                 high,role,active=shutdown_context(fd,p,o,craw)
-            else: high,role,active=inspect(fd,p,l,c,o,craw,confirm)
+            else:
+                high,role,active=inspect(fd,p,l,c,o,craw,confirm)
             start,started,stopping,stopped=names(high); b=base(p,high,confirm)
             action='stop' if shutdown else 'start'; journal=stopping if shutdown else start; receipt=stopped if shutdown else started
             expected=b|{'state':f'storage_{action}_intent'}
@@ -561,7 +564,8 @@ def execute(state,confirm,*,reconcile=False,shutdown=False):
                 if rows==target_rows:
                     if shutdown:
                         stop.stopped_local(o,retired_owner=p['retired_owner']); storage={'stopped':True}
-                    else: storage=q.read_owner_storage(o)
+                    else:
+                        storage=q.read_owner_storage(o)
                     if observe()!=(high,target,target_rows):
                         raise ValueError('Changed cluster state before receipt')
                     if shutdown:
@@ -606,7 +610,8 @@ def main(argv=None):
         print(pub.canonical(execute(args.state,args.confirm_plan_sha256,reconcile=args.reconcile_start or args.reconcile_stop,shutdown=args.stop or args.reconcile_stop)).decode('ascii')); return 0
     except Exception:
         print(pub.canonical({'state':'HOLD','reason':'Storage operation refused or incomplete; preserve journal; no writer admission',**FLAGS}).decode('ascii')); return 2
-    finally: signal.alarm(0)
+    finally:
+        signal.alarm(0)
 
 
 if __name__=='__main__':

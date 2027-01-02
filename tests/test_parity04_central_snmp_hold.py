@@ -57,7 +57,8 @@ def test_vendor_interface_pause_recovery_without_history_mutation(console):
         return (m.snmp_channels.current('fg','vendor.fortigate.cpu','',now)['state'],
                 m.interface_channels.current('fg','interface.status','1',now)['state'])
     assert states(t+1) == ('up','up')
-    count = lambda: m.db.conn.execute('SELECT COUNT(*) FROM sensor_channel_samples').fetchone()[0]
+    def count():
+        return m.db.conn.execute('SELECT COUNT(*) FROM sensor_channel_samples').fetchone()[0]
     before = count()
     batch = stop.pause(m, stop.preview(m,'fg'), 5,'reviewed','admin',now=t+2)
     assert states(t+3) == ('paused','paused')

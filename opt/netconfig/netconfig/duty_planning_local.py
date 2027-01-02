@@ -6,7 +6,7 @@ rewriting past administrative attestations. No account/person identity binding.
 from __future__ import annotations
 
 import calendar
-from datetime import date, datetime, timezone
+from datetime import date, datetime, UTC
 import json
 from pathlib import Path
 import re
@@ -64,7 +64,7 @@ def initialize(db):
     with db.conn.transaction():
         if not _schema(db.conn):
             db.conn.execute(_DDL)
-            db.conn.execute('INSERT INTO storage_meta(key,value,updated_ts) VALUES(?,?,?)', (_KEY, _VERSION, datetime.now(timezone.utc).timestamp()))
+            db.conn.execute('INSERT INTO storage_meta(key,value,updated_ts) VALUES(?,?,?)', (_KEY, _VERSION, datetime.now(UTC).timestamp()))
 
 
 def contains_local_data(conn):
@@ -134,7 +134,7 @@ def _rev(value):
 
 
 def _now():
-    return datetime.now(timezone.utc).isoformat(timespec='seconds')
+    return datetime.now(UTC).isoformat(timespec='seconds')
 
 
 def _empty():
@@ -266,7 +266,7 @@ class LocalDutyPlanning:
                 if row['revision']!=expected or action not in ACTIONS or not isinstance(actor,str) or not actor or (actor,'duty_local_'+action,str(expected)) not in audit:
                     raise ValueError('Revision or audit mismatch.')
                 stamp=datetime.fromisoformat(row['saved_at'])
-                if stamp.tzinfo is None or stamp.utcoffset()!=timezone.utc.utcoffset(stamp):
+                if stamp.tzinfo is None or stamp.utcoffset()!=UTC.utcoffset(stamp):
                     raise ValueError('Invalid revision timestamp.')
                 current=self._decode(row)
                 if action=='restore':

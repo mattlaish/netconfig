@@ -108,7 +108,8 @@ def test_https_unknown_annotation(console,monkeypatch,crash):
     if crash:
         with pytest.raises(KeyboardInterrupt):
             m.alert_lifecycle.process_notifications(now=t+1)
-    else:m.alert_lifecycle.process_notifications(now=t+1)
+    else:
+        m.alert_lifecycle.process_notifications(now=t+1)
     ident=rows(m)[0]['delivery_id'];tok=console.session();path=f'/notification-policy?delivery={ident}'
     assert 'Record HTTPS observation' in console.request('GET',path,token=tok)[2]
     f=dict(csrf='ux-csrf',action='https_incomplete_observation' if crash else 'https_observation',delivery=str(ident),alias='S',attempt='1',outcome='REPORTED_ACCEPTED',reference='OPS-123')

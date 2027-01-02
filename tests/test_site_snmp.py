@@ -335,7 +335,7 @@ def test_real_local_udp_worker_system_group(family, host):
 def test_empty_interface_requires_stable_explicit_ifnumber(monkeypatch,counts,uptimes,expected):
     stub_evidence(monkeypatch)
     monkeypatch.setattr(snmp,'poll_interfaces',lambda *a,**kw:[])
-    readings=iter(zip(counts,uptimes))
+    readings=iter(zip(counts,uptimes, strict=False))
     def get(host,oids,**kw):
         n,u=next(readings)
         return [(site_snmp.IF_NUMBER,n),(snmp.SYS['sysUpTime'],u)]
@@ -382,4 +382,4 @@ def test_strict_partial_neighbor_walk_not_a_replacement(monkeypatch,category,leg
     from netconfig import site_snmp_quality as quality
     collected=site_snmp.collect(job(category))
     assert collected[0]['status']=='unknown'
-    assert quality.decode(collected[0]['detail'])['reason']=='snmp_failure' 
+    assert quality.decode(collected[0]['detail'])['reason']=='snmp_failure'

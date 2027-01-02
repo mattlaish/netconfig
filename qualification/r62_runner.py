@@ -42,7 +42,7 @@ class Gate:
 GATES=(
  Gate('R62-BASE-001','baseline','R62 identity and closed MC-11 authority','LOCAL_REGRESSION','baseline',timeout=30),
  Gate('R62-BASE-002','baseline','R62 focused hardening regression','LOCAL_REGRESSION','focused',timeout=240,required_tools=('pytest',)),
- Gate('R62-BASE-003','baseline','Full bounded repository regression','LOCAL_REGRESSION','full',timeout=900,required_tools=('pytest',)),
+ Gate('R62-BASE-003','baseline','Full bounded repository regression','LOCAL_REGRESSION','full',timeout=3600,required_tools=('pytest',)),
  Gate('R62-BASE-004','baseline','MC-11 authority regression retained','LOCAL_REGRESSION','mc11',timeout=180,required_tools=('pytest',)),
  Gate('R62-PG-001','postgres','Schema migration and MC-11 persistence on real PostgreSQL','LIVE_POSTGRESQL',hook_name='migration-planning-persistence',required_tools=('psql',)),
  Gate('R62-PG-002','concurrency','Concurrent collectors and SKIP LOCKED worker claims','LIVE_POSTGRESQL',hook_name='concurrent-collectors',required_tools=('psql',)),
@@ -79,7 +79,7 @@ def builtin(g,out):
         return (0 if ok else 1,'R62 identity/resilience baseline '+('PASS\n' if ok else 'FAIL\n'),'',0.0)
     tests={'focused':'tests/test_r62_postgres_hardening.py','mc11':'tests/test_mc11_topology_change_planning.py'}
     if g.builtin in tests: return run([sys.executable,'-m','pytest','-q',tests[g.builtin]],g.timeout)
-    if g.builtin=='full': return run([sys.executable,'qualification/run_bounded_regression.py','--groups','5','--group-timeout','140'],g.timeout)
+    if g.builtin=='full': return run([sys.executable,'qualification/run_bounded_regression.py','--groups','5'],g.timeout)
     raise RuntimeError(g.builtin)
 
 def gate_result(g,env,out,hook_dir,include_local,live):

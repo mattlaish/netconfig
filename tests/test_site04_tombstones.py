@@ -79,7 +79,8 @@ def test_extended_report_admission_fences(monkeypatch,mutation):
         r=q.decode(neg[0]['detail'])
         if mutation=='table_missing':
             r['tables'].pop('bridge_fdb')
-        else:r['tables']['vlan_fdb_mapping']='empty_unproven'
+        else:
+            r['tables']['vlan_fdb_mapping']='empty_unproven'
         neg[0]['detail']=q.encode_resources(r['reason'],r['tables'],r['resources'],r.get('resources_truncated',False))
     if mutation=='positive_conflict':
         good=positive(monkeypatch,j,fdbvalues([FDB1]));neg[0]['evidence']=good[0]['evidence']
@@ -105,7 +106,8 @@ def test_invalid_fdb_requires_exact_authenticated_reads(monkeypatch,fault):
         else:
             vals=fdbvalues([(i+10,'020000000001',1,2) for i in range(20)])
         wire(monkeypatch,vals,ticks=1200,exact_override=override);r=site.collect(j)
-    else:r=neg_fdb(monkeypatch,j,exact_override=override)
+    else:
+        r=neg_fdb(monkeypatch,j,exact_override=override)
     assert not r[0].get(d.FIELD,{}).get(d.INVALID_FDB),r
 
 

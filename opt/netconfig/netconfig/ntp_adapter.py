@@ -10,6 +10,7 @@ import re
 import socket
 import struct
 import time
+from .monitor_diagnostics import exception_code
 
 TARGET = "ntp/offset"
 EPOCH = 2208988800
@@ -18,7 +19,6 @@ PREFIX = "ntp-offset-ms="
 MAX_OFFSET_MS = 86400000
 
 
-from .monitor_diagnostics import exception_code
 
 def address(value):
     if not isinstance(value, str) or value.strip() != value:

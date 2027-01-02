@@ -42,7 +42,8 @@ def test_actual_scheduler_held_observations_independent_of_child_samples(console
         all_jobs=_jobs(m)
         result=policy.capture(m,all_jobs,set(all_jobs),s._policy_time_observation,now=base+30,monotonic=130)
         assert result[2]=={}
-    finally:s.close()
+    finally:
+        s.close()
 
 
 def test_actual_dependency_phase_and_current_master_without_new_child_sample(console):

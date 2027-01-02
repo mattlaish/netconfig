@@ -75,7 +75,7 @@ def _calendar(start, end, rule):
             raise ValueError('Shift start and end must differ.')
         minutes.extend([(a,b)] if a<b else [(a,1440),(0,b)])
     ordered=sorted((a,b) for a,b in minutes if a<b)
-    if any(b>c for (_,b),(c,_) in zip(ordered,ordered[1:])):
+    if any(b>c for (_,b),(c,_) in zip(ordered,ordered[1:], strict=False)):
         raise ValueError('Overlapping shifts.')
     spans=[]
     for s in shifts:
