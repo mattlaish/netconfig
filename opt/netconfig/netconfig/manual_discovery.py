@@ -579,6 +579,14 @@ def run_due_rescans(manager, actor='scheduler', now=None):
     return last_err or {'started': None, 'reason': 'none_due'}
 
 
+_LAST_RESCAN_STATUS = {'ran': False, 'started': None, 'reason': 'never_run', 'ts': None}
+
+
+def last_rescan_status():
+    """Return a copy of the most recent scheduled rescan tick status."""
+    return dict(_LAST_RESCAN_STATUS)
+
+
 def run_scheduled_rescan_tick(manager, *, enabled=None, actor='scheduler', now=None):
     """Opt-in scheduler tick wrapper around ``run_due_rescans``.
 
@@ -588,15 +596,21 @@ def run_scheduled_rescan_tick(manager, *, enabled=None, actor='scheduler', now=N
     settings = getattr(manager, 'settings', {}) or {}
     is_enabled = (settings.get('discovery_rescan_enabled') is True) if enabled is None else bool(enabled)
     if not is_enabled:
+        _LAST_RESCAN_STATUS.update({'ran': False, 'started': None, 'reason': 'disabled', 'ts': time.time() if now is None else float(now)})
         return {'ran': False, 'started': None, 'reason': 'disabled'}
     leader_fn = getattr(manager, 'scheduler_leader', None)
     if callable(leader_fn) and not leader_fn('discovery-rescan'):
+        _LAST_RESCAN_STATUS.update({'ran': False, 'started': None, 'reason': 'not_leader', 'ts': time.time() if now is None else float(now)})
         return {'ran': False, 'started': None, 'reason': 'not_leader'}
     try:
         res = run_due_rescans(manager, actor=actor, now=now)
     except Exception as exc:
-        return {'ran': False, 'started': None, 'reason': f'error: {exc}'}
-    return {
+        err_res = {'ran': False, 'started': None, 'reason': f'error: {exc}'}
+        _LAST_RESCAN_STATUS.update({**err_res, 'ts': time.time() if now is None else float(now)})
+        return err_res
+    out = {
         'ran': res.get('started') is not None,
         **res,
     }
+    _LAST_RESCAN_STATUS.update({**out, 'ts': time.time() if now is None else float(now)})
+    return out

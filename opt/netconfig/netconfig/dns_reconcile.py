@@ -210,3 +210,77 @@ def changes(newer, older):
             out.append({"device": row["device"], "address": row["address"] or row["host"],
                         "was": prev["state"], "now": row["state"], "ptr_was": prev["ptr"], "ptr_now": row["ptr"]})
     return out
+
+
+def build_change_draft(reconcile_rows, *, domain="", actor=""):
+    """Turn read-only DNS reconciliation findings into reviewable change proposals.
+
+    Never modifies DNS or DHCP directly; every item is marked ``requires_approval=True``.
+    """
+    dom = str(domain or "").strip().strip(".").lower()
+    proposals = []
+    for row in reconcile_rows or ():
+        state = str(row.get("state") or "")
+        dev = str(row.get("device") or "").strip()
+        addr = str(row.get("address") or "").strip()
+        host = str(row.get("host") or "").strip()
+        ptr = str(row.get("ptr") or "").strip()
+        fqdn = ""
+        if dev:
+            fqdn = dev.lower() if "." in dev or not dom else f"{dev.lower()}.{dom}"
+        if state == "no_ptr" and addr and fqdn:
+            proposals.append({
+                "action": "add",
+                "record_type": "PTR",
+                "name": addr,
+                "value": fqdn,
+                "reason": "Observed address has no PTR record",
+                "requires_approval": True,
+            })
+        elif state == "ptr_mismatch" and addr and fqdn:
+            proposals.append({
+                "action": "update",
+                "record_type": "PTR",
+                "name": addr,
+                "value": fqdn,
+                "previous": ptr,
+                "reason": row.get("note") or "PTR target does not resolve back to address",
+                "requires_approval": True,
+            })
+        elif state == "ptr_name_missing" and ptr and addr:
+            proposals.append({
+                "action": "add",
+                "record_type": "AAAA" if ":" in addr else "A",
+                "name": ptr,
+                "value": addr,
+                "reason": "PTR hostname does not resolve forward",
+                "requires_approval": True,
+            })
+        elif state == "name_not_found" and host:
+            proposals.append({
+                "action": "review",
+                "record_type": "A/AAAA",
+                "name": host,
+                "value": "",
+                "reason": "Device hostname does not resolve; confirm IP or remove stale inventory entry",
+                "requires_approval": True,
+            })
+    return {
+        "created_by": str(actor or ""),
+        "domain": dom,
+        "count": len(proposals),
+        "applied": False,
+        "proposals": proposals,
+    }
+
+
+def record_change_draft(manager, actor, reconcile_rows, *, domain=""):
+    """Build a DNS change draft and record an audit trail entry."""
+    draft = build_change_draft(reconcile_rows, domain=domain, actor=actor)
+    manager.db.audit(
+        str(actor),
+        "dns_change_draft_created",
+        draft["domain"] or "default",
+        json.dumps({"count": draft["count"], "applied": False}),
+    )
+    return draft

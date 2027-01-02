@@ -174,3 +174,101 @@ def run_on_device(manager, device_name, command):
         return {"status": "error", "platform": platform, "target": device_name, "command": str(command).strip(),
                 "output": "", "error": "vault_locked"}
     return collect_readonly(platform, command, runner=device_runner(manager, device_name), target=device_name)
+
+
+_ROUTE_PREFIX_RE = re.compile(r"\b((?:\d{1,3}\.){3}\d{1,3}/\d{1,2})\b")
+_ROUTE_VIA_RE = re.compile(r"\bvia\s+((?:\d{1,3}\.){3}\d{1,3})\b", re.IGNORECASE)
+
+
+def parse_route_summary(platform: str, output: str) -> list[dict]:
+    """Extract basic IPv4 prefix/next-hop summaries from read-only route output."""
+    plat = _norm_platform(platform)
+    routes: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for line in str(output or "").splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        pm = _ROUTE_PREFIX_RE.search(s)
+        if not pm:
+            continue
+        prefix = pm.group(1)
+        vm = _ROUTE_VIA_RE.search(s)
+        via = vm.group(1) if vm else ("connected" if "connected" in s.lower() or s.startswith(("C ", "C*")) else "")
+        key = (prefix, via)
+        if key in seen:
+            continue
+        seen.add(key)
+        routes.append({"platform": plat, "prefix": prefix, "via": via, "raw": s[:200]})
+    return routes
+
+
+def collect_bundle(platform: str, target: str, *, runner=None, commands: list[str] | None = None) -> dict:
+    """Run a batch of allowlisted read-only commands via an injectable ``runner``."""
+    plat = _norm_platform(platform)
+    cmds = list(commands) if commands is not None else allowed_commands(plat)
+    if runner is None:
+        return {
+            "status": "unsupported",
+            "platform": plat,
+            "target": str(target or ""),
+            "results": [],
+            "parsed_routes": [],
+            "error": "no_ssh_runner_configured",
+        }
+    results = []
+    parsed_routes = []
+    for cmd in cmds:
+        res = collect_readonly(plat, cmd, runner=runner, target=target)
+        results.append(res)
+        if res["status"] == "ok" and ("route" in res["command"] or "routing-table" in res["command"]):
+            parsed_routes.extend(parse_route_summary(plat, res["output"]))
+    statuses = {r["status"] for r in results}
+    overall = "ok" if results and statuses == {"ok"} else ("rejected" if "rejected" in statuses and "ok" not in statuses else "partial" if "ok" in statuses else "error")
+    return {
+        "status": overall,
+        "platform": plat,
+        "target": str(target or ""),
+        "results": results,
+        "parsed_routes": parsed_routes,
+        "error": "",
+    }
+
+
+def check_ssh_credential(target: str, *, username: str = "", secret: str = "", verifier=None) -> dict:
+    """Verify SSH credentials via an injectable ``verifier(target, username, secret)``.
+
+    Never returns or leaks ``secret`` in status messages or error strings.
+    """
+    tgt = str(target or "").strip()
+    user = str(username or "").strip()
+    if not tgt:
+        return {"status": "error", "category": "invalid_target", "target": "", "username": user, "error": "target_required"}
+    if verifier is None:
+        return {
+            "status": "unsupported",
+            "category": "unsupported",
+            "target": tgt,
+            "username": user,
+            "error": "no_ssh_verifier_configured",
+        }
+
+    def _redact(msg: str) -> str:
+        out = str(msg or "")
+        if secret:
+            out = out.replace(secret, "[REDACTED]")
+        return out[:200]
+
+    try:
+        ok = verifier(tgt, user, secret)
+    except TimeoutError as exc:
+        return {"status": "error", "category": "timeout", "target": tgt, "username": user, "error": _redact(exc)}
+    except PermissionError as exc:
+        return {"status": "error", "category": "auth_failed", "target": tgt, "username": user, "error": _redact(exc)}
+    except OSError as exc:
+        return {"status": "error", "category": "unreachable", "target": tgt, "username": user, "error": _redact(exc)}
+    except Exception as exc:
+        return {"status": "error", "category": "error", "target": tgt, "username": user, "error": _redact(exc)}
+    if ok:
+        return {"status": "ok", "category": "ok", "target": tgt, "username": user, "error": ""}
+    return {"status": "error", "category": "auth_failed", "target": tgt, "username": user, "error": "authentication_rejected"}

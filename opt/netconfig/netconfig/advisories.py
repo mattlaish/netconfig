@@ -364,3 +364,85 @@ def fixes_for_image(manager, image, *, now=None, findings=None):
         if not is_affected(image["version"], f["affected"]):
             out.append(f)
     return out
+
+
+_SEVERITY_RANK = {s: i for i, s in enumerate(SEVERITIES)}
+
+
+def deduplicate_advisories(entries):
+    """Merge duplicate advisory IDs across batches, keeping highest severity."""
+    merged = {}
+    for raw in entries or ():
+        if not isinstance(raw, dict):
+            continue
+        ident = str(raw.get("id") or "").strip()
+        if not ident:
+            continue
+        key = ident.lower()
+        cur = merged.get(key)
+        models = [str(m).strip() for m in (raw.get("models") or []) if str(m).strip()]
+        affected = [str(a).strip() for a in (raw.get("affected") or []) if str(a).strip()]
+        sev = str(raw.get("severity") or "medium").strip().lower()
+        if sev not in _SEVERITY_RANK:
+            sev = "medium"
+        if cur is None:
+            merged[key] = {
+                "id": ident,
+                "vendor": str(raw.get("vendor") or "").strip(),
+                "models": list(dict.fromkeys(models)),
+                "affected": list(dict.fromkeys(affected)),
+                "fixed": str(raw.get("fixed") or "").strip(),
+                "severity": sev,
+                "title": str(raw.get("title") or "").strip(),
+                "url": str(raw.get("url") or "").strip(),
+            }
+        else:
+            cur["models"] = list(dict.fromkeys(cur["models"] + models))
+            cur["affected"] = list(dict.fromkeys(cur["affected"] + affected))
+            if _SEVERITY_RANK[sev] < _SEVERITY_RANK[cur["severity"]]:
+                cur["severity"] = sev
+            if not cur["fixed"] and raw.get("fixed"):
+                cur["fixed"] = str(raw.get("fixed")).strip()
+            if not cur["title"] and raw.get("title"):
+                cur["title"] = str(raw.get("title")).strip()
+            if not cur["url"] and raw.get("url"):
+                cur["url"] = str(raw.get("url")).strip()
+    return list(merged.values())
+
+
+def normalize_csv_feed(raw_csv, *, source, retrieved, source_url="", now=None):
+    """Convert a vendor CSV advisory export into validated ``netconfig-advisories-1`` JSON bytes."""
+    import csv
+    import io
+
+    text = raw_csv.decode("utf-8") if isinstance(raw_csv, (bytes, bytearray)) else str(raw_csv or "")
+    reader = csv.DictReader(io.StringIO(text))
+    raw_entries = []
+    for row in reader:
+        ident = str(row.get("id") or "").strip()
+        if not ident:
+            continue
+        models = [m.strip() for m in str(row.get("models") or "").split(";") if m.strip()]
+        affected = [a.strip() for a in str(row.get("affected") or "").split(";") if a.strip()]
+        raw_entries.append({
+            "id": ident,
+            "vendor": str(row.get("vendor") or "").strip(),
+            "models": models,
+            "affected": affected,
+            "fixed": str(row.get("fixed") or "").strip(),
+            "severity": str(row.get("severity") or "medium").strip().lower(),
+            "title": str(row.get("title") or "").strip(),
+            "url": str(row.get("url") or "").strip(),
+        })
+    deduped = deduplicate_advisories(raw_entries)
+    doc = {
+        "format": FORMAT,
+        "source": source,
+        "source_url": source_url,
+        "retrieved": retrieved,
+        "advisories": deduped,
+        "lifecycle": [],
+    }
+    raw_json = json.dumps(doc, indent=2, sort_keys=True)
+    parse_document(raw_json, now=now)
+    return raw_json.encode("utf-8")

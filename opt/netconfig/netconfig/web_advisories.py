@@ -57,7 +57,7 @@ def _sanitize_rows(result):
     return result
 
 
-def page(handler, query, sess, *, flash="", status=200):
+def page(handler, query, sess, *, flash="", converted_json="", status=200):
     from .web import _can
     m = handler.manager
     result = advisories.evaluate(m)
@@ -92,7 +92,20 @@ def page(handler, query, sess, *, flash="", status=200):
                   f'<code>{_e(advisories.advisory_dir(m))}</code> (OS administrator). Importing a source again replaces '
                   'its earlier entries. An invalid entry refuses the whole file.</p>'
                   '<label>File name in the advisory directory</label><input name=filename required maxlength=200>'
-                  '<button>Validate and import</button></form>')
+                  '<button>Validate and import</button></form>'
+                  '<form method=post action="/advisory-import" style="margin-top:12px">' + csrf
+                  + '<input type=hidden name=action value=convert_csv>'
+                  '<p class="muted">Convert a vendor CSV batch (columns: <code>id,vendor,models,affected,fixed,severity,title,url</code>; '
+                  f'separate multiple models/ranges with <code>;</code>) into validated <code>{advisories.FORMAT}</code> JSON.</p>'
+                  '<div class="row">'
+                  '<div><label>Source name</label><input name=source required maxlength=100 placeholder="Cisco PSIRT CSV"></div>'
+                  '<div style="flex:0"><label>Retrieved (YYYY-MM-DD)</label><input name=retrieved required maxlength=10 placeholder="2026-12-20"></div>'
+                  '<div><label>Source URL (optional)</label><input name=source_url maxlength=500 placeholder="https://..."></div>'
+                  '</div>'
+                  '<label>CSV content</label><textarea name=csv_text rows=4 style="width:100%"></textarea>'
+                  '<button class="ghost">Convert &amp; validate CSV</button></form>')
+        if converted_json:
+            src += (f'<pre style="margin-top:10px;max-height:220px;overflow:auto">{_e(converted_json)}</pre>')
     src += '</div>'
     shown = [f for f in result["findings"] if f["state"] != "not_affected"]
     clear = sum(1 for f in result["findings"] if f["state"] == "not_affected")
@@ -136,6 +149,17 @@ def do_import(handler, form, sess):
     from .web import _can
     if not _can(sess["role"], "settings"):
         return handler._send(handler._page("Advisories & EoS", '<div class="err">Admin only.</div>', sess), 403)
+    if (form.get("action") or [""])[0].strip() == "convert_csv":
+        def g(k):
+            return (form.get(k) or [""])[0].strip()
+        try:
+            raw = advisories.normalize_csv_feed(
+                g("csv_text"), source=g("source"), retrieved=g("retrieved"), source_url=g("source_url")
+            )
+        except ValueError as exc:
+            return page(handler, {}, sess, flash=f"CSV conversion failed: {exc}", status=400)
+        return page(handler, {}, sess, converted_json=raw.decode("utf-8"),
+                    flash=f"Converted and validated CSV batch for {g('source')}.")
     filename = (form.get("filename") or [""])[0].strip()
     try:
         _, doc, replaced = advisories.import_file(handler.manager, sess["username"], filename)

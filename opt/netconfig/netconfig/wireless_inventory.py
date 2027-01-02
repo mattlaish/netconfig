@@ -97,3 +97,89 @@ def detect_roaming_events(previous_clients: list[dict], current_clients: list[di
                 "observed_ts": float(cur.get("observed_ts") or 0.0),
             })
     return sorted(events, key=lambda e: (e["observed_ts"], e["client_mac"]))
+
+
+def poll_controller(
+    controller: str,
+    *,
+    fetcher=None,
+    source_kind: str = "CONTROLLER_API",
+    now: float | None = None,
+) -> dict:
+    """Poll a wireless controller via an injectable ``fetcher(controller)`` adapter.
+
+    Returns ``status='unsupported'`` when no live fetcher is configured; when a
+    fetcher is provided, normalizes and deduplicates returned observations.
+    """
+    import time
+
+    ctrl = str(controller or "").strip()
+    if not ctrl:
+        raise ValueError("controller is required")
+    if fetcher is None:
+        return {
+            "status": "unsupported",
+            "controller": ctrl,
+            "observations": [],
+            "duplicates": 0,
+            "skipped": 0,
+            "errors": [],
+            "error": "no_controller_fetcher_configured",
+        }
+    ts = time.time() if now is None else float(now)
+    try:
+        raw_items = list(fetcher(ctrl) or [])
+    except Exception as exc:
+        return {
+            "status": "error",
+            "controller": ctrl,
+            "observations": [],
+            "duplicates": 0,
+            "skipped": 0,
+            "errors": [],
+            "error": f"{type(exc).__name__}:{str(exc)[:200]}",
+        }
+    seen: set[tuple[str, str, str, str]] = set()
+    observations: list[dict] = []
+    duplicates = 0
+    skipped = 0
+    errors: list[str] = []
+    for item in raw_items:
+        if not isinstance(item, dict):
+            skipped += 1
+            errors.append("non_dict_record")
+            continue
+        try:
+            obs = normalize_wireless_observation(
+                source_kind=item.get("source_kind") or source_kind,
+                controller=item.get("controller") or ctrl,
+                source_ref=item.get("source_ref") or "",
+                ap_name=item.get("ap_name") or "",
+                band=item.get("band") or "",
+                channel=item.get("channel"),
+                tx_power_dbm=item.get("tx_power_dbm"),
+                client_mac=item.get("client_mac") or "",
+                ssid=item.get("ssid") or "",
+                rssi_dbm=item.get("rssi_dbm"),
+                observed_ts=item.get("observed_ts") if item.get("observed_ts") is not None else ts,
+            )
+        except ValueError as exc:
+            skipped += 1
+            if len(errors) < 20:
+                errors.append(str(exc))
+            continue
+        key = (obs["controller"], obs["ap_name"], obs["client_mac"], obs["source_ref"])
+        if key in seen:
+            duplicates += 1
+            continue
+        seen.add(key)
+        observations.append(obs)
+    return {
+        "status": "ok",
+        "controller": ctrl,
+        "observations": observations,
+        "duplicates": duplicates,
+        "skipped": skipped,
+        "errors": errors,
+        "error": "",
+    }
