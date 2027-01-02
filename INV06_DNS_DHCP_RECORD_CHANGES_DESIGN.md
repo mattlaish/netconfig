@@ -1,9 +1,10 @@
 # INV-06 — Approval-gated DNS and DHCP record changes (design)
 
 Status: **DESIGN ONLY — not implemented.** Revised 2027-01-01 after the owner
-confirmed the servers are **Windows DNS and Windows DHCP**, and that
-**administrators may self-approve emergency changes**. Nothing here authorizes
-a write to a DNS or DHCP server.
+confirmed the servers are **Windows DNS and Windows DHCP**. Revised
+2027-01-02: **one person approves** (no second-person rule, no emergency review
+queue), per owner instruction. Nothing here authorizes a write to a DNS or DHCP
+server.
 
 ## 1. Why
 
@@ -76,16 +77,11 @@ a documented residual risk.)
 1. **Separate switch.** New optional feature *DNS/DHCP record changes*
    (`optional_ipam_record_changes`), off by default. While off nothing can be
    proposed or executed; read-only pages are unaffected (OPS-04).
-2. **Approval.** Proposing needs `submit` (operator and above). Approving needs
-   `approve`; normally the approver must be a different person from the
-   requester. Executing needs `execute`. Provider setup needs `settings`.
-3. **Emergency self-approval (owner decision).** An **administrator** may
-   approve their own request only by marking it *emergency* and giving a
-   reason (at least 20 characters). It is recorded and shown everywhere as
-   "self-approved (emergency)", audited separately, and listed in an
-   *Emergency changes awaiting review* queue until another approver or
-   administrator acknowledges it after the fact. Acknowledgement does not undo
-   anything; it closes the review. Operators and approvers cannot self-approve.
+2. **Approval (one person).** Proposing needs `submit` (operator and above).
+   Approving needs `approve` (approver or administrator); the approver may be
+   the requester. Executing needs `execute`. Provider setup needs `settings`.
+3. *(Removed 2027-01-02: emergency self-approval and its review queue are not
+   needed once one person may approve.)*
 4. **Exact frozen plan.** At proposal NetConfig runs the read script and
    freezes provider identity, pre-image, desired result and operation into a
    plan with a SHA-256. The approver sees exactly that plan as before → after.
@@ -96,7 +92,7 @@ a documented residual risk.)
    nothing is retried automatically.
 7. **Rollback is a change too.** A successful change keeps its pre-image.
    Rolling back creates a new request with before and after swapped, needing
-   its own approval (or emergency self-approval by an administrator), and is
+   its own approval, and is
    refused if the live state no longer equals the verified post-image.
 8. **Conflict evidence before proposal.** From NetConfig's own data: the
    address seen in ARP with another MAC in the last 24 h (INV-05), an active
@@ -112,11 +108,9 @@ a documented residual risk.)
 ## 6. Lifecycle
 
 ```
-PROPOSED ──approve──────────────▶ APPROVED ──execute──▶ EXECUTING ──verified──▶ SUCCEEDED
-   │  ├──self-approve (admin,        │  └─(24 h)─▶ EXPIRED        ├──refused (changed / denied)──▶ FAILED
-   │  │   emergency + reason)──▶ APPROVED [review pending]        └──post-read mismatch──▶ RECOVERY_REQUIRED
-   │  └──reject──▶ REJECTED          └──cancel──▶ CANCELLED
-   └──cancel──▶ CANCELLED
+PROPOSED ──approve──▶ APPROVED ──execute──▶ EXECUTING ──verified──▶ SUCCEEDED
+   │  └──reject──▶ REJECTED │  └─(24 h)─▶ EXPIRED   ├──refused (changed / denied)──▶ FAILED
+   └──cancel──▶ CANCELLED   └──cancel──▶ CANCELLED   └──post-read mismatch──▶ RECOVERY_REQUIRED
 ```
 
 - `FAILED`: nothing changed (compare-and-set refusal, access denied, server
@@ -125,8 +119,6 @@ PROPOSED ──approve──────────────▶ APPROVED ─
   operator records what they found after checking the server.
 - Desired result already present at execution: `SUCCEEDED`, "already
   compliant", no write.
-- Emergency self-approved changes carry a separate review state (`pending` →
-  `acknowledged by <name>`), independent of the execution state.
 
 ## 7. Components
 
@@ -134,13 +126,12 @@ PROPOSED ──approve──────────────▶ APPROVED ─
 |---|---|
 | `ipam_providers.py` | Provider configuration (admin): Windows target host and SSH port, vault reference, whether it manages itself or other servers (`-ComputerName`), DNS zones and reverse zones, DHCP scopes. Connection test runs only the read script. |
 | `windows_ipam_scripts.py` | The fixed PowerShell scripts as constants, input validation and JSON encoding, strict output parsing. |
-| `ipam_changes.py` | Request model: validation, conflict evidence, pre-read, frozen plan and hash, approval and emergency self-approval rules, execution through `SSHTransport`, verification, rollback request, expiry, emergency review queue. |
-| `web_ipam_changes.py` | Pages: propose (blank or prefilled from a DNS-check or DHCP finding), pending approvals with difference and conflicts, emergency review queue, history, provider setup. |
+| `ipam_changes.py` | Request model: validation, conflict evidence, pre-read, frozen plan and hash, single-person approval, execution through `SSHTransport`, verification, rollback request, expiry. |
+| `web_ipam_changes.py` | Pages: propose (blank or prefilled from a DNS-check or DHCP finding), pending approvals with difference and conflicts, history, provider setup. |
 
 New table `ipam_record_changes` (SQLite and PostgreSQL serial table): id,
 kind (`dns`/`dhcp`), provider, operation, request JSON, plan JSON, plan
-SHA-256, state, emergency flag and reason, review state and reviewer,
-conflict reason, requested/approved/executed by and when, pre-image,
+SHA-256, state, conflict reason, requested/approved/executed by and when, pre-image,
 post-image, verification result, error, rollback-of id. Providers are stored
 in settings (no secrets); secrets in the vault.
 
@@ -152,8 +143,7 @@ the form. Nothing is proposed automatically.
 
 - Unit: input validation and encoding (including attempts to inject PowerShell
   through names and descriptions); strict output parsing; state machine,
-  four-eyes rule and emergency self-approval rules; revalidation refusal;
-  rollback; expiry.
+  approval permissions; revalidation refusal; rollback; expiry.
 - A fake Windows host in the test suite: an SSH target (the CI already runs an
   OpenSSH server with a scripted shell) whose fake `powershell` decodes
   `-EncodedCommand`, checks it is byte-identical to a shipped script, and
@@ -165,7 +155,7 @@ the form. Nothing is proposed automatically.
 
 ## 9. Delivery in slices
 
-1. Request model, approval, emergency self-approval and review queue, frozen
+1. Request model, single-person approval, frozen
    plan, expiry, pages — with Windows DNS A/AAAA/PTR/CNAME.
 2. Windows DHCP reservations, with live lease conflict checks.
 3. "Propose fix" links from the DNS check and DHCP findings; paired PTR.

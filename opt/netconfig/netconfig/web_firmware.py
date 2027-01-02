@@ -78,7 +78,7 @@ def page(handler, query, sess, *, flash="", approval=None, status=200):
         if not p["ready"]:
             return '<span class="muted">—</span>'
         me = str(sess.get("username") or "").lower()
-        if (not can_approve or len(names) >= firmware.REQUIRED_APPROVALS or me == str(p["created_by"] or "").lower()
+        if (not can_approve or len(names) >= firmware.REQUIRED_APPROVALS
                 or me in {n.lower() for n in names}):
             return summary
         return (
@@ -96,9 +96,8 @@ def page(handler, query, sess, *, flash="", approval=None, status=200):
     if approval:
         steps = "".join(f'<li>{_e(s)}</li>' for s in (approval.get("rollback_plan") or {}).get("steps", ()))
         names = ", ".join(a["approver"] for a in approval.get("approvers") or ())
-        state = ("Approved by two independent people." if approval.get("approved") else
-                 f'{len(approval.get("approvers") or ())}/{firmware.REQUIRED_APPROVALS} approvals; '
-                 'a different approver must sign off from their own session.')
+        state = ("Approved." if approval.get("approved") else
+                 f'{len(approval.get("approvers") or ())}/{firmware.REQUIRED_APPROVALS} approvals recorded.')
         approval_html = (
             '<div class="panel"><h3>Plan approval &amp; rollback checklist</h3>'
             f'<p>Approval ID: <code>{_e(approval["approval_id"])}</code> · Device: <strong>{_e(approval["device"])}</strong> '
@@ -145,7 +144,7 @@ def check(handler, form, sess):
             return page(handler, {}, sess, flash=str(exc), status=400)
         return page(handler, {}, sess, approval=approval,
                     flash=(f"Plan {approval['plan_id']} for {approval['device']}: "
-                           + ("approved by two people." if approval["approved"] else
+                           + ("approved." if approval["approved"] else
                               f"{len(approval['approvers'])}/{firmware.REQUIRED_APPROVALS} approvals recorded.")))
     if not _can(sess["role"], "collect"):
         return handler._send(handler._page("Firmware", '<div class="err">Not permitted.</div>', sess), 403)

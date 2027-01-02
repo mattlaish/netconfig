@@ -207,11 +207,11 @@ def _rollback_plan(device, image_version, filename):
     }
 
 
-REQUIRED_APPROVALS = 2
+REQUIRED_APPROVALS = 1
 
 
 def approval_status(manager, plan_id):
-    """Stored sign-offs for one plan and whether they satisfy the two-person rule."""
+    """Stored sign-offs for one plan and whether it is approved."""
     row = manager.db.conn.execute(
         "SELECT p.*, i.version, i.filename, i.sha256 FROM firmware_plans p "
         "JOIN firmware_images i ON i.id=p.image_id WHERE p.id=?",
@@ -244,11 +244,10 @@ def approval_status(manager, plan_id):
 
 
 def approve_plan(manager, actor, plan_id, *, approver_role, now=None):
-    """Record one sign-off by the signed-in ``actor``; two different people are required.
+    """Record one approval by the signed-in ``actor`` (single-operator allowed).
 
-    Each approver signs off from their own session, so the second approval is an
-    authenticated user, never a name typed by the first. The plan creator cannot
-    approve their own plan, and the plan must have passed every readiness check.
+    The approver must have role ``admin`` or ``approver``, and the plan must have
+    passed every readiness check.
     """
     now = time.time() if now is None else float(now)
     role = str(approver_role or "").strip().lower()
@@ -258,10 +257,8 @@ def approve_plan(manager, actor, plan_id, *, approver_role, now=None):
     status = approval_status(manager, plan_id)
     if not status["ready"]:
         raise ValueError("Cannot approve a firmware plan until every readiness check passes.")
-    if status["created_by"] and actor_s.lower() == status["created_by"].lower():
-        raise ValueError("The plan creator cannot approve their own plan; approvers must be independent.")
     if any(a["approver"].lower() == actor_s.lower() for a in status["approvers"]):
-        raise ValueError("You have already approved this plan; a different person must give the second approval.")
+        raise ValueError("You have already approved this plan.")
     manager.db.conn.execute(
         "INSERT INTO firmware_plan_approvals (plan_id, approver, role, approved_ts) VALUES (?,?,?,?)",
         (status["plan_id"], actor_s, role, now),
@@ -287,7 +284,7 @@ def execute_plan(manager, plan_id, *, transport=None, now=None):
     """
     status = approval_status(manager, plan_id)
     if not status["approved"]:
-        raise ValueError("Refusing to execute an unapproved firmware plan: two independent approvals are required.")
+        raise ValueError("Refusing to execute an unapproved firmware plan: approval is required.")
     _, checks, ready = readiness(manager, status["device"], status["image_id"], now=now)
     if not ready:
         failed = [c["label"] for c in checks if c["state"] != "pass"]

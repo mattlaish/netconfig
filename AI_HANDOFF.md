@@ -110,6 +110,7 @@ PATCH-20270102-01: Qualification harness and Q-1 source gate repairs: regression
 PATCH-20270102-02: Release identity advanced to 2.0.0-67.17 (consolidated corrective source release after the 67.16 RPM); new R67.17 qualification runner whose identity gate passes; canonical state line synchronized; no RPM built, LIVE_RC NOT_RUN.
 PATCH-20270102-03: R67.17 candidate frozen (R67_17_SOURCE_MANIFEST.json, tools/freeze_candidate.py; runner refuses live gates on drift); unsigned offline 67.17 RPM built reproducibly and verified. Historical runners unchanged by design; 12 LIVE_RC gates NOT_RUN (no live environment).
 PATCH-20270102-04: Merged the owner's v10–v12 zip (CFG-07 CSV advisory conversion, INV-06 DNS change drafts, DSC-10 last rescan status, SITE-05/DSC-09/NET-09 injectable adapters). CFG-08 firmware approval made real: stored per-plan sign-offs by two different signed-in approvers (creator excluded), execution re-reads approvals and re-checks readiness. R67.17 candidate re-frozen.
+PATCH-20270102-05: One-person controls only (owner instruction): CFG-08 firmware approval needs one admin/approver, creator included (owner's zip applied); no other multi-person rule exists in product code (change requests already role-only; R8 custodian checks are distinct machines, not people); parked INV-06 design reduced to single-person approval. Candidate re-frozen.
 run.
 
 # 2026-12-18 — D09 merged onto main with six review fixes (branch claude/test-633sv0)
@@ -5016,3 +5017,9 @@ Original 160/15/11, I1/V19/P121/N19, A41/B76/F22/V19/Q1/I1 unchanged. INV03/05 r
 - Base: uploaded `R67.17` `netconfig-main.zip` (`b933b90b1ae76a5aec001f58af8bb9e7e6e6fa803388dfe61df0fdbe3dcb4159`, 1,057 files, 44 executable bits).
 - Preserved ALL R67.17 additions (`background_pollers.py`, `R67_17_SOURCE_MANIFEST.json`, `INV06_DNS_DHCP_RECORD_CHANGES_DESIGN.md`, `packaging/r67_17-qualify.sh`, `qualification/r67_17_runner.py`, `tools/freeze_candidate.py`, `tests/conftest.py`, `tests/test_dsc10_scheduled_rescan.py`, `tests/test_r67_17_release_identity.py`) AND R67.17 hardening/lint fixes (`def key(r):` in `dns_reconcile.py`, pipe-free Juniper `"show configuration"` allowlist in `site_readonly_ssh.py`).
 - Merged v10–v12 additions: `PATCH-20270101-01.md`, `CFG-08` (`firmware.py` + `web_firmware.py`), `CFG-07` (`advisories.py` + `web_advisories.py`), `INV-06` (`dns_reconcile.py` + `web_dns_reconcile.py`), `DSC-10` (`manual_discovery.last_rescan_status`), `SITE-05`/`DSC-09` (`site_readonly_ssh.py`), `NET-09` (`wireless_inventory.poll_controller`), and tests `test_slices_ad_v10.py`, `test_transport_adapters_v11.py`, `test_v12_webui_wiring.py`.
+
+
+## 2027-01-02 — Removed Two-Person Approval Requirement (CFG-08 Single-Operator)
+- Per explicit owner instruction ("any operation requiring more than one person is not needed"), changed `firmware.REQUIRED_APPROVALS` from `2` to `1` and removed the `created_by` self-approval block in `firmware.py` and `web_firmware.py`.
+- Preserved the `firmware_plan_approvals` table (SQLite + PostgreSQL), RBAC (`admin`/`approver`), readiness check at both approval and execution time, duplicate-click protection, and audit logging.
+- Updated `db.py` comment, `tests/test_slices_ad_v10.py`, `tests/test_v12_webui_wiring.py`, and `tests/integration/test_shared_storage_postgres_live.py`.

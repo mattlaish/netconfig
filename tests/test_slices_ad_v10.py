@@ -26,7 +26,7 @@ def _approvals_ddl():
     return re.search(r"CREATE TABLE IF NOT EXISTS firmware_plan_approvals \(.*?\);", dbmod._SCHEMA, re.S).group(0)
 
 
-def test_slice_a_cfg08_two_person_approval_and_execute_plan(monkeypatch):
+def test_slice_a_cfg08_single_approval_and_execute_plan(monkeypatch):
     db = _FakeDB()
     db.conn.execute(
         "CREATE TABLE firmware_images (id INTEGER PRIMARY KEY, version TEXT, filename TEXT, sha256 TEXT)"
@@ -52,25 +52,20 @@ def test_slice_a_cfg08_two_person_approval_and_execute_plan(monkeypatch):
         {}, [{"label": "Backup", "state": "pass" if ready["value"] else "fail"}], ready["value"]))
 
     with pytest.raises(ValueError, match="role"):
-        firmware.approve_plan(mgr, "bob", 10, approver_role="viewer")
-    with pytest.raises(ValueError, match="creator"):
-        firmware.approve_plan(mgr, "alice", 10, approver_role="admin")
+        firmware.approve_plan(mgr, "alice", 10, approver_role="viewer")
     with pytest.raises(ValueError, match="readiness"):
-        firmware.approve_plan(mgr, "bob", 11, approver_role="admin")
-
-    first = firmware.approve_plan(mgr, "bob", 10, approver_role="approver", now=1700000000.0)
-    assert first["approved"] is False and [a["approver"] for a in first["approvers"]] == ["bob"]
-    with pytest.raises(ValueError, match="already approved"):
-        firmware.approve_plan(mgr, "BOB", 10, approver_role="admin")
-    # One approval is not enough to execute, whatever the caller claims.
-    with pytest.raises(ValueError, match="two independent approvals"):
+        firmware.approve_plan(mgr, "alice", 11, approver_role="admin")
+    with pytest.raises(ValueError, match="approval is required"):
         firmware.execute_plan(mgr, 10)
 
-    second = firmware.approve_plan(mgr, "carol", 10, approver_role="admin", now=1700000100.0)
-    assert second["approved"] is True
-    assert len(second["approval_id"]) == 24
-    assert second["rollback_plan"]["steps"]
-    assert [a[1] for a in db.audits].count("firmware_plan_approve") == 2
+    # Single operator (including plan creator) can approve directly.
+    approved = firmware.approve_plan(mgr, "alice", 10, approver_role="admin", now=1700000000.0)
+    assert approved["approved"] is True and [a["approver"] for a in approved["approvers"]] == ["alice"]
+    assert len(approved["approval_id"]) == 24
+    assert approved["rollback_plan"]["steps"]
+    with pytest.raises(ValueError, match="already approved"):
+        firmware.approve_plan(mgr, "ALICE", 10, approver_role="admin")
+    assert [a[1] for a in db.audits].count("firmware_plan_approve") == 1
     # Stored, so a fresh read sees the same state.
     assert firmware.approval_status(mgr, 10)["approved"] is True
 

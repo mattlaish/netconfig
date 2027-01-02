@@ -84,26 +84,18 @@ def test_web_firmware_approval_and_rollback_preview(monkeypatch):
     rv = web_firmware.check(h, {"action": ["approve"], "plan_id": ["10"]}, {"username": "bob", "role": "viewer"})
     assert rv["status"] == 400
 
-    # The plan creator cannot approve their own plan
-    rv = web_firmware.check(h, {"action": ["approve"], "plan_id": ["10"]}, {"username": "alice", "role": "admin"})
-    assert rv["status"] == 400
-
-    # First approver: recorded, not yet approved; no way to name a second person
-    first = web_firmware.check(h, {"action": ["approve"], "plan_id": ["10"]}, {"username": "bob", "role": "approver"})
-    assert first["status"] == 200
-    assert "1/2 approvals recorded" in first["html"]
-    assert "secondary_approver" not in first["html"]
-    assert not BANNED_UI_RE.search(_visible(first["html"]))
-
-    # Same person again is refused; a different signed-in approver completes it
-    again = web_firmware.check(h, {"action": ["approve"], "plan_id": ["10"]}, {"username": "bob", "role": "approver"})
-    assert again["status"] == 400
-    ok = web_firmware.check(h, {"action": ["approve"], "plan_id": ["10"]}, {"username": "carol", "role": "admin"})
+    # Single operator (including plan creator) can approve directly
+    ok = web_firmware.check(h, {"action": ["approve"], "plan_id": ["10"]}, {"username": "alice", "role": "admin"})
     assert ok["status"] == 200
     assert "Plan approval &amp; rollback checklist" in ok["html"]
-    assert "Approved by two independent people." in ok["html"]
+    assert "Approved." in ok["html"]
     assert "Approval ID:" in ok["html"]
+    assert "secondary_approver" not in ok["html"]
     assert not BANNED_UI_RE.search(_visible(ok["html"]))
+
+    # Same person approving twice is still rejected
+    again = web_firmware.check(h, {"action": ["approve"], "plan_id": ["10"]}, {"username": "alice", "role": "admin"})
+    assert again["status"] == 400
 
 
 def test_web_advisories_csv_conversion_preview(monkeypatch):

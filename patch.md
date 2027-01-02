@@ -1,3 +1,22 @@
+## PATCH-20270102-05 — One-person controls only
+
+- Why: owner instruction — no control that needs more than one person.
+- Applied as supplied (`netconfig-main-r67.17-single-approver-20270102.zip`):
+  `firmware.REQUIRED_APPROVALS = 1`; the plan creator may approve their own plan;
+  one admin or approver approves alone. Kept: stored approval row, role check,
+  readiness check at approval and again at execution, no double approval by the
+  same person, audit. Tests (unit, web and PostgreSQL) updated in the zip.
+- Searched the rest of the product for second-person rules:
+  - change requests (`workflow.approve`, web, API, CLI): role only — an
+    approver/admin may approve their own request; nothing to remove;
+  - R8 `custodian` checks (`r8_fence_observation`, `r8_cluster_*`): they require
+    distinct machines/boot IDs for cluster fencing, not distinct people; R8 is
+    frozen; unchanged.
+- Parked design `INV06_DNS_DHCP_RECORD_CHANGES_DESIGN.md`: removed the
+  different-person approval rule, emergency self-approval and its review queue;
+  one approver (who may be the requester) approves.
+- Source changed, so the R67.17 candidate is re-frozen and the RPM rebuilt.
+
 ## PATCH-20270102-04 — Merge owner's v10–v12 zip into R67.17; real two-person firmware approval
 
 - Why: the owner's merged zip (`netconfig-main-r67.17-merged-20270102.zip`)

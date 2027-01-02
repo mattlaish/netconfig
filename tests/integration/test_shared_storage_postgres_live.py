@@ -1261,17 +1261,14 @@ def test_native_firmware_catalog_and_readiness_plan(isolated_schema,tmp_path,mon
         assert not ready and firmware.plans(m)[0]['id']==plan_id and checks[0]['state']=='pass'
         m.inv.rename('sw','sw-renamed')
         assert firmware.plans(m)[0]['device']=='sw-renamed'
-        # Two-person approval is stored in PostgreSQL and survives a fresh read.
+        # Single-person approval is stored in PostgreSQL and survives a fresh read.
         with pytest.raises(ValueError,match='readiness'):
-            firmware.approve_plan(m,'bob',plan_id,approver_role='approver')
+            firmware.approve_plan(m,'oper',plan_id,approver_role='approver')
         m.db.conn.execute('UPDATE firmware_plans SET ready=1 WHERE id=?',(plan_id,)); m.db.conn.commit()
-        with pytest.raises(ValueError,match='creator'):
-            firmware.approve_plan(m,'oper',plan_id,approver_role='admin')
-        assert not firmware.approve_plan(m,'bob',plan_id,approver_role='approver')['approved']
+        assert firmware.approve_plan(m,'oper',plan_id,approver_role='admin')['approved']
         with pytest.raises(ValueError,match='already approved'):
-            firmware.approve_plan(m,'bob',plan_id,approver_role='admin')
-        assert firmware.approve_plan(m,'carol',plan_id,approver_role='admin')['approved']
-        assert [a['approver'] for a in firmware.approval_status(m,plan_id)['approvers']]==['bob','carol']
+            firmware.approve_plan(m,'oper',plan_id,approver_role='admin')
+        assert [a['approver'] for a in firmware.approval_status(m,plan_id)['approvers']]==['oper']
     finally:
         m.close()
 
