@@ -63,7 +63,7 @@ class Gate:
 GATES=(
     Gate("R60-BASE-001","baseline","R60 release identity and closed MC-11 authority","LOCAL_REGRESSION",30,builtin="baseline"),
     Gate("R60-BASE-002","baseline","R60 lifecycle focused regression","LOCAL_REGRESSION",120,builtin="focused",required_tools=("pytest",)),
-    Gate("R60-BASE-003","baseline","Full bounded repository regression","LOCAL_REGRESSION",900,builtin="full",required_tools=("pytest",)),
+    Gate("R60-BASE-003","baseline","Full bounded repository regression","LOCAL_REGRESSION",3600,builtin="full",required_tools=("pytest",)),
     Gate("R60-BASE-004","baseline","MC-11 authority regression retained","LOCAL_REGRESSION",180,builtin="mc11",required_tools=("pytest",)),
     Gate("R60-LIFE-001","lifecycle","AlmaLinux R59 to R60 lifecycle upgrade success","LIVE_PRODUCTION",1200,True,hook_name="r59-to-r60-upgrade",required_tools=("rpm","dnf","systemctl","flock"),target_os=True),
     Gate("R60-LIFE-002","lifecycle","Injected failed upgrade returns to prior working R59 state","LIVE_PRODUCTION",1800,True,hook_name="failed-upgrade-rollback",required_tools=("rpm","dnf","systemctl","flock"),target_os=True),

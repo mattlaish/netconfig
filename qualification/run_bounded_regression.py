@@ -9,29 +9,26 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-SUMMARY = re.compile(
-    r"(?:(?P<passed>\d+) passed)?(?:,?\s*(?P<failed>\d+) failed)?(?:,?\s*(?P<skipped>\d+) skipped)?"
-)
+_COUNT = re.compile(r"(\d+) (passed|failed|skipped|errors?)\b")
 
 
 def _parse_counts(text: str) -> tuple[int, int, int]:
-    passed = failed = skipped = 0
+    """Counts from pytest's final summary line, in whatever order pytest prints them
+    ("3 failed, 1159 passed, 25 skipped"); collection errors count as failures."""
     for line in reversed(text.splitlines()):
-        if " passed" not in line and " failed" not in line and " skipped" not in line:
-            continue
-        m = SUMMARY.search(line.strip())
-        if m:
-            passed = int(m.group("passed") or 0)
-            failed = int(m.group("failed") or 0)
-            skipped = int(m.group("skipped") or 0)
-            return passed, failed, skipped
-    return passed, failed, skipped
+        found = dict((word.rstrip("s") if word.startswith("error") else word, int(n))
+                     for n, word in _COUNT.findall(line))
+        if found:
+            return (found.get("passed", 0), found.get("failed", 0) + found.get("error", 0),
+                    found.get("skipped", 0))
+    return 0, 0, 0
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--groups", type=int, default=5)
-    parser.add_argument("--group-timeout", type=int, default=60)
+    # About 6,400 tests take ~35 minutes serially; a group of 5 needs several minutes.
+    parser.add_argument("--group-timeout", type=int, default=900)
     args = parser.parse_args(argv)
     if args.groups < 1 or args.groups > 20:
         raise SystemExit("--groups must be between 1 and 20")

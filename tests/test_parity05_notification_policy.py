@@ -1,6 +1,7 @@
 """Opt-in original NTF-03/05/09: bounded outbox follow-up and on-call routing."""
-import json,time
-from datetime import datetime,timezone
+import json
+import time
+from datetime import datetime,timezone, UTC
 import pytest
 from netconfig import notification_policy as np, operational_alerts as oa, mailer
 from netconfig import notification_pauses as notify
@@ -81,7 +82,7 @@ def test_pause_and_resume_do_not_consume_attempts(console,monkeypatch):
     m,t,item,alert=active_case(console,monkeypatch)
     calls=transport(monkeypatch)
     m.alert_lifecycle.process_notifications(now=t+1)
-    queued=np.queue_due(m.alert_lifecycle,np.read(m.settings),t+61)
+    np.queue_due(m.alert_lifecycle,np.read(m.settings),t+61)
     batch=notify.pause(m,notify.preview(m,"sensor",item["id"]),5,"fixture","admin",now=t+62)
     rows=m.alert_lifecycle.process_notifications(now=t+63)
     assert rows[0]["state"]=="PENDING" and rows[0]["attempts"]==0
@@ -121,7 +122,7 @@ def test_timezone_and_no_new_recipient(console,monkeypatch):
     m=console.m
     data=config(m,monkeypatch,shifts=[{"days":[1],"start":"09:00","end":"17:00","recipients":[A]}])
     p=np.read(m.settings)
-    mon=datetime(2026,12,7,1,0,tzinfo=timezone.utc).timestamp()
+    mon=datetime(2026,12,7,1,0,tzinfo=UTC).timestamp()
     assert np.route(p,"ALERT_OPEN",mon)==([A],"on-call")
     assert np.route(p,"ALERT_OPEN",mon-1)==([B],"fallback")
     assert np.route(p,"ALERT_ESCALATION",mon)==([E],"escalation")

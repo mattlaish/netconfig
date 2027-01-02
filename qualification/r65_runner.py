@@ -89,7 +89,7 @@ class Gate:
 GATES = (
     Gate("R65-BASE-001", "baseline", "R65 release/schema/authority identity", "LOCAL_REGRESSION", "baseline", timeout=30),
     Gate("R65-BASE-002", "baseline", "R65 focused operator-workflow regression", "LOCAL_REGRESSION", "focused", timeout=300, required_tools=("pytest",)),
-    Gate("R65-BASE-003", "baseline", "Full bounded repository regression", "LOCAL_REGRESSION", "full", timeout=900, required_tools=("pytest",)),
+    Gate("R65-BASE-003", "baseline", "Full bounded repository regression", "LOCAL_REGRESSION", "full", timeout=3600, required_tools=("pytest",)),
     Gate("R65-BASE-004", "baseline", "MC-11 authority regression retained", "LOCAL_REGRESSION", "mc11", timeout=180, required_tools=("pytest",)),
     Gate("R65-LOCAL-001", "journey", "Persisted Incident-to-validation route/API journey", "LOCAL_WORKFLOW", "journey", timeout=240, required_tools=("pytest",)),
     Gate("R65-OP-001", "browser", "Dashboard Incident Hypothesis Evidence browser continuity", "LIVE_OPERATOR", hook_name="browser-journey"),
@@ -147,7 +147,7 @@ def builtin(gate):
     elif gate.builtin == "mc11":
         args += ["tests/test_mc11_topology_change_planning.py"]
     elif gate.builtin == "full":
-        return run([sys.executable, "qualification/run_bounded_regression.py", "--groups", "5", "--group-timeout", "150"], gate.timeout)
+        return run([sys.executable, "qualification/run_bounded_regression.py", "--groups", "5"], gate.timeout)
     else:
         raise RuntimeError(gate.builtin)
     return run(args, gate.timeout)

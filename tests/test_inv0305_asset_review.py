@@ -215,7 +215,8 @@ def test_parallel_review_token(local):
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
             assert sorted(pool.map(attempt, (svc, ipam_local.LocalIPAM(second)))) == ['saved', 'stale']
         assert len(view(svc, sid, rev)['review_history']) == 1
-    finally: second.close()
+    finally:
+        second.close()
 
 
 def test_review_history_bound_not_deleted(local):

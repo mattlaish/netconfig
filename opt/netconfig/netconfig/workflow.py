@@ -488,7 +488,7 @@ class Workflow:
                     approval_ref=f"CR#{rid}",
                     rollback_on_failure=bool(intent.get("rollback_on_failure", True)),
                 )
-                grouped = {}
+                grouped: dict = {}
                 for item in applied["results"]:
                     device = item["device"]
                     slot = grouped.setdefault(device, {"ok": True, "changed": False, "items": []})

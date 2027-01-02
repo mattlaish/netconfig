@@ -1,5 +1,8 @@
 from pathlib import Path
-import json, threading, time, http.client
+import json
+import threading
+import time
+import http.client
 import pytest
 from netconfig.manager import Manager
 from netconfig.vendor_profiles import load_profile_file, validate_profile

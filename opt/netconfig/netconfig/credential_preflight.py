@@ -70,7 +70,7 @@ def _validate_target(target: str) -> str:
         ipaddress.ip_address(host)
     except ValueError:
         if not re.match(r"^[A-Za-z0-9._-]+$", host):
-            raise ValueError("Provide a valid host address or hostname.")
+            raise ValueError("Provide a valid host address or hostname.") from None
     return host
 
 
@@ -98,7 +98,7 @@ def _check_allowed_ranges(host: str, allowed_ranges) -> str | None:
     for rng in allowed_ranges:
         try:
             net = ipaddress.IPv4Network(rng["cidr"])
-            excludes = [ipaddress.IPv4Network(x) for x in (rng.get("excludes") or ())] 
+            excludes = [ipaddress.IPv4Network(x) for x in (rng.get("excludes") or ())]
         except (KeyError, TypeError, ValueError):
             continue
         if any(ip in ex for ex in excludes):
@@ -247,7 +247,7 @@ def _run_http(host: str, proto: str, creds: dict) -> dict:
     if token:
         headers["Authorization"] = f"Bearer {token}"
     elif user:
-        raw = f"{user}:{pw}".encode("utf-8")
+        raw = f"{user}:{pw}".encode()
         headers["Authorization"] = "Basic " + base64.b64encode(raw).decode("ascii")
     conn = None
     try:

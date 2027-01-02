@@ -64,7 +64,8 @@ def test_changed_group_rejects_entire_batch(console,change):
         m.inv.set_group_members('branch',[])
     elif change=='recreated':
         m.inv.delete_group('branch');m.inv.add_group('branch');m.inv.add_to_group('branch','existing')
-    else: m.inv.add_group('branch','new description')
+    else:
+        m.inv.add_group('branch','new description')
     with pytest.raises(ValueError,match='changed'):
         s.apply(p,'tester')
     assert not m.inv.get('a') and not m.inv.get('b')

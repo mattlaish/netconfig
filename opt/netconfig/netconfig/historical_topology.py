@@ -226,10 +226,11 @@ def graph(manager, site_id, as_of, max_age=DEFAULT_AGE, *, include_inventory=Fal
             values[(device,category)]=(ts,evidence)
         from .site_route_evidence import archived_scope
         from . import site04_route_projection as route_projection
-        def project_resources(candidates):
+        def project_resources(candidates, device=device):
             if device not in admission:
                 return None
-            return route_projection.project(candidates,lambda raw,scope: admitted(device,raw["category"],scope,raw),as_of,max_age)
+            return route_projection.project(
+                candidates, lambda item, item_scope: admitted(device, item["category"], item_scope, item), as_of, max_age)
         route_groups=defaultdict(list)
         malformed=False
         for raw in grouped.get((device,'routes'),[]):

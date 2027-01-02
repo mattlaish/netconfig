@@ -212,8 +212,7 @@ def _openssl():
 
 
 def _run(cmd, timeout):
-    return subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          timeout=timeout, check=False, env=_tool_env())
+    return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout, check=False, env=_tool_env())
 
 
 def _tool_env():

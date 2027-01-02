@@ -5,7 +5,7 @@ import csv
 import io
 import ipaddress
 import re
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
 MAX_BYTES = 16384
 MAX_ROWS = 100
@@ -20,7 +20,7 @@ def parse_review(text, captured, source, now):
     if not isinstance(captured, str) or not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z', captured):
         raise ValueError('Enter the reported capture time in UTC (YYYY-MM-DDTHH:MM:SSZ).')
     try:
-        stamp = datetime.strptime(captured, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
+        stamp = datetime.strptime(captured, '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=UTC)
     except ValueError:
         raise ValueError('Invalid reported capture time.') from None
     if stamp.timestamp() > now or stamp.year < 2000:

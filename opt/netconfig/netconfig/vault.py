@@ -429,7 +429,8 @@ class Vault:
     @_serialized
     def site_snmp_assignment_digest(self, payload, *, reference=None):
         """Opaque job identity bound to the unlocked Vault, not a DB-known key."""
-        import hashlib, hmac
+        import hashlib
+        import hmac
         self._reload_if_changed()
         if self._key is None or self._identity != self._current_identity():
             raise RuntimeError("Vault is unavailable or changed.")

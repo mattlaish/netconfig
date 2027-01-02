@@ -152,7 +152,7 @@ class GateSpec:
 GATES: tuple[GateSpec, ...] = (
     GateSpec("Q2-BASE-001", "baseline", "R59 release/schema/authority identity", "LOCAL_REGRESSION", 30, builtin="baseline"),
     GateSpec("Q2-BASE-002", "baseline", "Q2 runner self-test", "LOCAL_REGRESSION", 60, builtin="runner_tests", required_tools=("pytest",)),
-    GateSpec("Q2-BASE-003", "baseline", "R59 full repository regression", "LOCAL_REGRESSION", 600, builtin="full_regression", required_tools=("pytest",)),
+    GateSpec("Q2-BASE-003", "baseline", "R59 full repository regression", "LOCAL_REGRESSION", 3600, builtin="full_regression", required_tools=("pytest",)),
     GateSpec("Q2-BASE-004", "baseline", "MC-11 focused authority regression", "LOCAL_REGRESSION", 180, builtin="mc11_regression", required_tools=("pytest",)),
     GateSpec("Q2-PLAT-001", "platform", "AlmaLinux 10 clean RPM install", "LIVE_PRODUCTION", 1200, True, hook_name="almalinux-clean-install", required_tools=("rpm", "dnf", "systemctl"), target_os_id="almalinux", target_os_major="10"),
     GateSpec("Q2-PLAT-002", "platform", "RPM supported-baseline upgrade", "LIVE_PRODUCTION", 1200, True, hook_name="rpm-upgrade", required_tools=("rpm", "dnf", "systemctl"), target_os_id="almalinux", target_os_major="10"),

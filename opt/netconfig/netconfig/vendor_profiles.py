@@ -1,7 +1,10 @@
 """Data-driven, read-only SNMP vendor collection profiles."""
 from __future__ import annotations
 from dataclasses import dataclass
-import json, os, re, tempfile
+import json
+import os
+import re
+import tempfile
 from pathlib import Path
 from .vendor_measurements import validate_numeric, reading
 _SCHEMA_VERSION = 1
@@ -79,7 +82,7 @@ class VendorProfile:
 
     @property
     def total_limit(self):
-        return min(_MAX_TOTAL_VALUES, sum((int(x['max_values']) for x in self.collections)))
+        return min(_MAX_TOTAL_VALUES, sum(int(x['max_values']) for x in self.collections))
 
 def validate_profile(raw, *, source_path=''):
     if not isinstance(raw, dict):
@@ -102,7 +105,7 @@ def validate_profile(raw, *, source_path=''):
     prefixes = match.get('sysobject_prefixes') or []
     if not isinstance(prefixes, list) or not prefixes or len(prefixes) > 32:
         raise ValueError('match.sysobject_prefixes must contain 1..32 numeric OIDs')
-    prefixes = tuple((_oid(x, field='match.sysobject_prefixes') for x in prefixes))
+    prefixes = tuple(_oid(x, field='match.sysobject_prefixes') for x in prefixes)
     # Product identity OIDs and telemetry OIDs can be sibling branches of
     # the same private enterprise (e.g. Aruba products vs WLSX MIBs).
     # Explicit scope is opt-in; never authorize another enterprise or MIB-2.
@@ -128,19 +131,19 @@ def validate_profile(raw, *, source_path=''):
             raise ValueError(f'collections[{i}].id is invalid or duplicated')
         seen.add(cid)
         root = _oid(item.get('root'), field=f'collections[{i}].root')
-        if not any((_under(root, p) for p in scope)):
+        if not any(_under(root, p) for p in scope):
             raise ValueError(f'collections[{i}].root must stay under a declared sysObjectID prefix')
         mv = int(item.get('max_values', 0))
         if mv < 1 or mv > _MAX_VALUES_PER_ROOT:
             raise ValueError(f'collections[{i}].max_values must be 1..{_MAX_VALUES_PER_ROOT}')
         collections.append({'id': cid, 'root': root, 'max_values': mv, 'label': _bounded_text(item.get('label') or cid, f'collections[{i}].label', 128)})
-    if sum((x['max_values'] for x in collections)) > _MAX_TOTAL_VALUES:
+    if sum(x['max_values'] for x in collections) > _MAX_TOTAL_VALUES:
         raise ValueError(f'sum of collection max_values must not exceed {_MAX_TOTAL_VALUES}')
     er = raw.get('exclude') or []
     if not isinstance(er, list) or len(er) > 64:
         raise ValueError('exclude must be a bounded array')
-    excludes = tuple((_oid(x, field='exclude') for x in er))
-    if any((not any((_under(x, p) for p in scope)) for x in excludes)):
+    excludes = tuple(_oid(x, field='exclude') for x in er)
+    if any(not any(_under(x, p) for p in scope) for x in excludes):
         raise ValueError('exclude roots must stay under a declared sysObjectID prefix')
     mr = raw.get('metrics') or []
     if not isinstance(mr, list) or len(mr) > _MAX_METRICS:
@@ -151,7 +154,7 @@ def validate_profile(raw, *, source_path=''):
         if not isinstance(item, dict) or set(item) - allowed:
             raise ValueError(f'metrics[{i}] has unsupported fields')
         oid = _oid(item.get('oid'), field=f'metrics[{i}].oid')
-        if not any((_under(oid, p) for p in scope)):
+        if not any(_under(oid, p) for p in scope):
             raise ValueError(f'metrics[{i}].oid is outside match prefixes')
         vm = item.get('value_map') or {}
         if not isinstance(vm, dict) or len(vm) > 128:
@@ -177,7 +180,7 @@ def validate_profile(raw, *, source_path=''):
             if not re.fullmatch('[A-Za-z_][A-Za-z0-9_]*', str(name)):
                 raise ValueError(f'tables[{ti}] column name {name!r} is invalid')
             prefix = _oid(prefix, field=f'tables[{ti}].columns.{name}')
-            if not any((_under(prefix, p) for p in scope)):
+            if not any(_under(prefix, p) for p in scope):
                 raise ValueError(f'tables[{ti}] column prefix is outside match prefixes')
             ncols[str(name)] = prefix
         if not isinstance(sensors, list) or not sensors or len(sensors) > _MAX_TABLE_SENSORS:
@@ -200,9 +203,9 @@ def validate_profile(raw, *, source_path=''):
             sm = s.get('status_map') or {}
             if not isinstance(vm, dict) or not isinstance(sm, dict):
                 raise ValueError('table value_map/status_map must be objects')
-            if any((str(x).upper() not in {'OK', 'WARNING', 'CRITICAL', 'UNKNOWN'} for x in sm.values())):
+            if any(str(x).upper() not in {'OK', 'WARNING', 'CRITICAL', 'UNKNOWN'} for x in sm.values()):
                 raise ValueError('table status_map contains invalid status')
-            ns.append({'sensor_type': _bounded_text(s.get('sensor_type'), 'sensor_type', 128, True), 'resource': _validate_template(s.get('resource') or '{index}', 'resource'), 'value_from': vf, 'value_map': {str(k): str(v) for k, v in vm.items()}, 'unit': _bounded_text(s.get('unit') or '', 'unit', 32), 'status': status, 'status_from': sf, 'status_map': {str(k): str(v).upper() for k, v in sm.items()}, 'message': _validate_template(s.get('message') or '', 'message'), 'required_fields': tuple((str(x) for x in req)), 'numeric': validate_numeric(s.get('numeric'))})
+            ns.append({'sensor_type': _bounded_text(s.get('sensor_type'), 'sensor_type', 128, True), 'resource': _validate_template(s.get('resource') or '{index}', 'resource'), 'value_from': vf, 'value_map': {str(k): str(v) for k, v in vm.items()}, 'unit': _bounded_text(s.get('unit') or '', 'unit', 32), 'status': status, 'status_from': sf, 'status_map': {str(k): str(v).upper() for k, v in sm.items()}, 'message': _validate_template(s.get('message') or '', 'message'), 'required_fields': tuple(str(x) for x in req), 'numeric': validate_numeric(s.get('numeric'))})
         table = {'id': tid, 'columns': ncols, 'sensors': ns}
         if 'index_type' in t:
             if t['index_type'] not in ('int32_nonnegative','ifindex','displaystring_pair','macaddress','int32_quad_first_positive','uint32_positive'):
@@ -317,7 +320,7 @@ def collection_specs(profile):
 
 def is_excluded(profile, oid):
     oid = str(oid or '').strip().lstrip('.')
-    return any((_under(oid, r) for r in profile.excludes))
+    return any(_under(oid, r) for r in profile.excludes)
 
 def _fmt(template, ctx):
     if not template:

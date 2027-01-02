@@ -123,11 +123,11 @@ def test_actual_collector(monkeypatch,mode):
         if n.identity.ENGINE_ID.lstrip('.') in names:
             id_calls.append(1);boot=2 if mode=='boot' and len(id_calls)>1 else 1; tick=99 if mode=='uptime' and len(id_calls)>1 else 100+len(id_calls)
             kw['v3']._engines[(host,j['port'])]=(engine,boot,tick)
-            return list(zip(oids,[engine,boot,tick]))
+            return list(zip(oids,[engine,boot,tick], strict=False))
         exact_calls.append(names)
         assert all(o.endswith('.'+idx) for o in names)
         assert [o.split('.')[-len(idx.split('.'))-1] for o in names]==['4','6']
-        return list(zip(oids,[b'\x02\x00\x00\x00\x00\x09' if mode=='changed_mac' and len(exact_calls)>1 else b'\0'*6 if mode=='zero_mac' else mac,3 if mode=='changed_type' and len(exact_calls)>1 or mode=='incomplete' else None if mode=='no_instance' else 2]))
+        return list(zip(oids,[b'\x02\x00\x00\x00\x00\x09' if mode=='changed_mac' and len(exact_calls)>1 else b'\0'*6 if mode=='zero_mac' else mac,3 if mode=='changed_type' and len(exact_calls)>1 or mode=='incomplete' else None if mode=='no_instance' else 2], strict=False))
     def walk(host,columns,**kw):
         assert kw['v3'].context_name==j['route_scope']['context_name'].encode()
         if empty:

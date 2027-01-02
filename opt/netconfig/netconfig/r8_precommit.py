@@ -228,7 +228,7 @@ def validate_rows(raw, expected, phase, *, fresh=True, now=None):
     if not isinstance(rows,list) or len(rows)!=len(expected):
         raise ValueError('Incomplete exclusion inventory receipts')
     now=time.time_ns() if now is None else now
-    for r,base in zip(rows,expected):
+    for r,base in zip(rows,expected, strict=False):
         if (not isinstance(r,dict) or set(r)!=set(base)|{'boot_id','observed_ns','state',*FLAGS}
             or any(p.canonical(r[k])!=p.canonical(v) for k,v in base.items())
             or any(r[k] is not False for k in FLAGS) or r['state']!=phase+'_deny_observed'
@@ -358,11 +358,13 @@ def main(argv=None):
             result=boot_restore(args.state)
         elif args.action=='endpoint':
             result=endpoint(args.state,args.confirm_successor_sha256)
-        else: result=gateway(args.state,args.confirm_successor_sha256,reconcile=args.action=='gateway-reconcile')
+        else:
+            result=gateway(args.state,args.confirm_successor_sha256,reconcile=args.action=='gateway-reconcile')
         print(p.canonical(result).decode('ascii')); return 0
     except Exception:
         print('HOLD: precommit exclusion refused or uncertain',file=sys.stderr); return 2
-    finally: signal.alarm(0)
+    finally:
+        signal.alarm(0)
 
 
 if __name__=='__main__':

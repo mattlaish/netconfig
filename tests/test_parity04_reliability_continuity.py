@@ -36,7 +36,8 @@ def test_cross_midnight_and_archive_restart(tmp_path):
         r=daily.report(m,ident,30,now=now)['reliability']
         assert r['completed_failures']==2 and r['mttr_seconds']==20
         assert r['completed_operating_intervals']==1 and r['mtbf_seconds']==10
-    finally:m.close()
+    finally:
+        m.close()
     m=Manager(path)
     try:
         m.settings['optional_availability_reports']=True
@@ -44,7 +45,8 @@ def test_cross_midnight_and_archive_restart(tmp_path):
         assert report['reliability']==r
         total=list(csv.DictReader(io.StringIO(daily.csv_report(report))))[-1]
         assert total['completed_failures']=='2' and float(total['mttr_seconds'])==20
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_missing_legacy_day_does_not_stitch():
@@ -155,7 +157,8 @@ def test_over_seven_day_episode_stitches_archive_to_live(console):
     for _ in range(20):
         if not retire(m,t):
             break
-    else:pytest.fail('retention did not converge')
+    else:
+        pytest.fail('retention did not converge')
     assert daily._saved(m.db.conn,ident,d+DAY) is not None
     assert m.db.conn.execute('SELECT 1 FROM sensor_channel_samples WHERE sample_id=?',('long-10',)).fetchone()
     r=daily.report(m,ident,30,now=t)['reliability']
@@ -175,4 +178,5 @@ def test_offline_rebuild_preserves_fragments(tmp_path):
     try:
         days=[{'day':day,'end':day+DAY,**daily._saved(conn,ident,day)} for day in (d,d+DAY)]
         assert c.summarize(days,d,d+2*DAY)['mttr_seconds']==20
-    finally:conn.close()
+    finally:
+        conn.close()

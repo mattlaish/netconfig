@@ -31,7 +31,6 @@ import json
 import math
 import os
 import re
-import socket
 import ssl
 import stat
 import time
@@ -292,7 +291,7 @@ def collect(job):
         status = resp.status
     except ssl.SSLCertVerificationError:
         return {"kind": "http_content", "target": name, "status": "unknown", "value": None, "detail": "TLS_VERIFY_FAILED"}
-    except (OSError, http.client.HTTPException, socket.timeout, UnicodeError) as exc:
+    except (TimeoutError, OSError, http.client.HTTPException, UnicodeError) as exc:
         return {"kind": "http_content", "target": name, "status": "unreachable", "value": None,
                 "detail": exception_code(exc) if isinstance(exc, OSError) else "RESPONSE_INVALID"}
     finally:

@@ -18,7 +18,7 @@ def editor(manager,raw,revision,csrf,index=None):
     mode='inherit' if scoped and 'rotation' not in data else '1' if rotation else '0'
     scope_fields=(f'<input type="hidden" name="scope_index" value="{index}">' if scoped else '')
     modes=('<option value="inherit"'+(' selected' if mode=='inherit' else '')+'>Inherit</option>' if scoped else '')
-    modes+='<option value="0"'+(' selected' if mode=='0' else '')+'>Off</option><option value="1"'+(' selected' if mode=='1' else '')+'>On</option>' 
+    modes+='<option value="0"'+(' selected' if mode=='0' else '')+'>Off</option><option value="1"'+(' selected' if mode=='1' else '')+'>On</option>'
     roster=rotation.get('roster',[])
     allowed=sorted(set(mailer._recipients(mailer.smtp_config(manager.settings))))
     fields=[]
@@ -68,7 +68,8 @@ def proposal(manager,form):
     elif mode=='0':
         if scoped:
             target['rotation']=None
-        else:target.pop('rotation',None)
+        else:
+            target.pop('rotation',None)
     elif mode=='1':
         days=form['days'][0]
         if not days.isascii() or not days.isdigit() or len(days)>2:

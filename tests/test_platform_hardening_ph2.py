@@ -177,11 +177,8 @@ def test_core_postgres_password_prefers_secure_file(tmp_path):
     assert value == "s3cret"
     assert source == "file"
     secret.chmod(0o622)
-    try:
+    with pytest.raises(RuntimeError):     # a group/world-writable credential file must be refused
         postgres_core_password({"NETCONFIG_DB_PASSWORD_FILE": str(secret)})
-        assert False, "writable credential must fail"
-    except RuntimeError:
-        pass
 
 
 def test_postgres_params_do_not_require_or_persist_password():

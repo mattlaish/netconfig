@@ -6,7 +6,7 @@ import secrets
 import math
 import time
 import re
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from urllib.parse import urlencode
 from . import optional_features
 from .device_templates import DeviceTemplates, PRESETS, validated_review_pack, decode_saved_template
@@ -95,7 +95,7 @@ def site_outage_history_html(sensors):
           '<table><tr><th>Sensor / event ID</th><th>Failure detected UTC</th><th>First / last Down UTC</th>'
           '<th>Recovery observed UTC</th><th>Boundary / detection seconds</th></tr>')
     def stamp(v):
-        return 'Unknown' if v is None else datetime.fromtimestamp(v,timezone.utc).isoformat(timespec='microseconds')
+        return 'Unknown' if v is None else datetime.fromtimestamp(v,UTC).isoformat(timespec='microseconds')
     shown=0
     for item,result in evidence:
         for event in result['events']:
@@ -660,7 +660,7 @@ class WebOptionalMixin:
     def _site_snmp_graph_body(self, graph):
         """Render only resolved archived relationships; unknowns remain evidence rows."""
         def stamp(ts):
-            return datetime.fromtimestamp(ts,timezone.utc).isoformat(timespec="seconds") if ts is not None else "—"
+            return datetime.fromtimestamp(ts,UTC).isoformat(timespec="seconds") if ts is not None else "—"
         def receipt_link(seq):
             # Same graph epoch, existing admin-only archived detail endpoint.
             href='/site-snmp-history?'+e(urlencode(dict(site=graph['site'],generation=graph['generation'],seq=seq)))
@@ -833,7 +833,7 @@ class WebOptionalMixin:
         def link(fields):
             return "/site-snmp-history?"+e(urlencode(fields))
         def stamp(ts):
-            return datetime.fromtimestamp(ts,timezone.utc).isoformat(timespec="milliseconds")
+            return datetime.fromtimestamp(ts,UTC).isoformat(timespec="milliseconds")
         def summary(row):
             return (f'{e(stamp(row["observed_at"]))} · {e(row["device"])} · {e(row["category"])} · '
                     f'{e(row["status"])} / {e(row["disposition"])} · generation {e(row["generation"])} · '
@@ -941,7 +941,7 @@ class WebOptionalMixin:
                     if managed_id:
                         fields['managed_id']=managed_id
                     body+=f'<p><a href="{link(fields)}">Reported UUID {e(observed_uuid)} — historical observations only</a></p>'
-                body+=f'<pre>{e(json.dumps(record,ensure_ascii=True,indent=2))}</pre>' 
+                body+=f'<pre>{e(json.dumps(record,ensure_ascii=True,indent=2))}</pre>'
             if data['next_before']:
                 cursor=','.join(str(x) for x in data['next_before'])
                 body+=f'<p><a href="{link({"site":site,"device":device,"view":"permanent-ledger","ledger_before":cursor,**({"managed_id":managed_id} if managed_id else {}),**({"reported_uuid":reported_uuid} if reported_uuid else {}),**cutoff_fields})}">Older receipts</a></p>'
@@ -1067,7 +1067,7 @@ class WebOptionalMixin:
                     dt=datetime.fromisoformat(value(q,"at"))
                     if dt.tzinfo is not None:
                         raise ValueError("Expected UTC wall time")
-                    as_of=dt.replace(tzinfo=timezone.utc).timestamp()
+                    as_of=dt.replace(tzinfo=UTC).timestamp()
                 elif value(q,"as_of"):
                     as_of=float(value(q,"as_of"))
                 age=int(value(q,"max_age") or DEFAULT_AGE)
@@ -1088,7 +1088,7 @@ class WebOptionalMixin:
             except (ValueError,OverflowError,OSError):
                 return respond("<p>Invalid historical time or freshness window.</p>",400)
             body+=(f'<form method=get action="/site-snmp-history"><input type=hidden name=site value="{e(site)}"><input type=hidden name=view value=graph>'
-                   f'<label>As of (UTC)</label><input type=datetime-local name=at step=1 value="{e(datetime.fromtimestamp(as_of,timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"))}">'
+                   f'<label>As of (UTC)</label><input type=datetime-local name=at step=1 value="{e(datetime.fromtimestamp(as_of,UTC).strftime("%Y-%m-%dT%H:%M:%S"))}">'
                    f'<label>Maximum evidence age (seconds, 60–3600)</label><input type=number name=max_age min=60 max=3600 value="{age}"><button>Reconstruct</button></form>')
             body+=(f'<form method=get action="/site-snmp-history"><input type=hidden name=site value="{e(site)}"><input type=hidden name=view value=graph><input type=hidden name=as_of value="{as_of}"><input type=hidden name=max_age value="{age}">'
                    f'<label>Historical source device</label><input name=source maxlength=128 value="{e(value(q,"source"))}">'
@@ -1176,7 +1176,7 @@ class WebOptionalMixin:
                 body+=f'<p>Unknown diagnostic: {e(diagnostic["reason"])}</p>'
                 if diagnostic["reason"]=="dynamic_fdb_zero_reported":
                     proof=diagnostic["proof"]
-                    body+=f'<p>Collector-reported zero dynamic entries at two samples for FDB IDs {e(", ".join(map(str,proof["ids"])))}; not a full FDB empty proof. Diagnostic alone authorizes no canonical deletion.</p>' 
+                    body+=f'<p>Collector-reported zero dynamic entries at two samples for FDB IDs {e(", ".join(map(str,proof["ids"])))}; not a full FDB empty proof. Diagnostic alone authorizes no canonical deletion.</p>'
                 if diagnostic['reason']=='bridge_ports_zero_reported':
                     body+='<p>Collector-reported zero bridge ports in the identified bridge view at bracketed samples; not full FDB or VLAN emptiness. No canonical deletion authorized.</p>'
             if (record['category'] in {'interfaces','ip_neighbors','vlan_fdb','lldp','cdp'} and isinstance(record['body'],list) and len(record['body']) == 1

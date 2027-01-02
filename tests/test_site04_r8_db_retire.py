@@ -199,7 +199,8 @@ def owner_files(tmp_path,monkeypatch):
         assert path==c['mountpoint'];fd=os.open(mount,os.O_RDONLY|os.O_DIRECTORY)
         try:
             yield fd
-        finally:os.close(fd)
+        finally:
+            os.close(fd)
     monkeypatch.setattr(layout,'root_directory',open_mount)
     real_lstat=os.lstat
     def lstat(path,*a,**kw):

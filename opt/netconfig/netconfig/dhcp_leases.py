@@ -308,7 +308,7 @@ def evaluate(manager, *, now=None):
         if active and lease["hostname"] and lease["ip"] in ptr:
             if lease["hostname"].split(".", 1)[0] != ptr[lease["ip"]].split(".", 1)[0]:
                 add("hostname_differs", lease, f"PTR is {ptr[lease['ip']]} (latest DNS check)")
-    for hw, held in by_mac.items():
+    for held in by_mac.values():
         addresses = sorted({lease["ip"] for lease in held}, key=ipaddress.ip_address)
         if len(addresses) > 1:
             add("mac_multiple_leases", held[0], "active leases for " + ", ".join(addresses[:6])

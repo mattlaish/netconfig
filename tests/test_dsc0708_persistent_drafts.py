@@ -41,7 +41,8 @@ def test_version_restore_and_restart(local):
     other=Database(db.path)
     try:
         assert Drafts(other).snapshot('tester','pack',rev)['history']==history
-    finally: other.close()
+    finally:
+        other.close()
 
 
 @pytest.mark.parametrize('expected,value',[('1','80'),('0','101'),('0','-1'),('0','NaN'),('0','<invalid>')])
@@ -121,7 +122,8 @@ def test_concurrent_revision_cas(local):
                 return Drafts(other).save('tester','pack',rev,'1',values(pack,v))
             except ValueError:
                 return 'stale'
-        finally:other.close()
+        finally:
+            other.close()
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         result=list(pool.map(writer,['85','90']))
     assert sorted(map(str,result))==['2','stale'] and len(snap(local)['history'])==2
@@ -204,7 +206,8 @@ def test_backup_reopen_retains_draft_history(local,tmp_path):
     try:
         assert Drafts(other).snapshot('tester','pack',rev)==snap(local)
         assert other.conn.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
-    finally:other.close()
+    finally:
+        other.close()
 
 
 def test_disabled_admin_rechecked(console,local):

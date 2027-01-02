@@ -59,7 +59,8 @@ def test_shared_schema_has_receipt_overflow_but_not_local_recovery_payload(tmp_p
     try:
         assert db.conn.execute("SELECT 1 FROM sqlite_master WHERE name='monitor_receipt_overflow'").fetchone()
         assert db.conn.execute("SELECT 1 FROM sqlite_master WHERE name='monitor_snmp_staged'").fetchone()
-    finally:db.close()
+    finally:
+        db.close()
 
 
 def _budget_process(path,stamp,row,barrier,queue):
@@ -70,10 +71,12 @@ def _budget_process(path,stamp,row,barrier,queue):
             reserve_budget(db.conn,['azure','microsoft_identity'],stamp)
         except BudgetExhausted:
             budget='deferred'
-        else:budget='admitted'
+        else:
+            budget='admitted'
         admitted,_=receipts.claim_legacy(_legacy_context(db),row,stamp)
         queue.put((budget,bool(admitted)))
-    finally:db.close()
+    finally:
+        db.close()
 
 
 def test_real_sqlite_two_process_budget_and_smtp_single_admission(tmp_path):
@@ -92,7 +95,8 @@ def test_real_sqlite_two_process_budget_and_smtp_single_admission(tmp_path):
         try:
             assert {r['provider'] for r in db.conn.execute('SELECT * FROM cloud_read_budget')}=={'azure','microsoft_identity'}
             assert db.due_notifications(stamp+1)==[] and db.list_notifications()[0]['last_error']==receipts.LEGACY_ADMITTED
-        finally:db.close()
+        finally:
+            db.close()
     finally:
         for child in children:
             if child.is_alive():
@@ -120,7 +124,8 @@ def test_common_current_raw_identity_and_projection_rollback(tmp_path,monkeypatc
             monitor.persist_results(m,dev,[dict(kind='port',target='tcp/25',status='closed',value=None,observed_at=stamp+1)])
         assert m.db.latest_monitor_results('app',[('port','tcp/25')])[('port','tcp/25')]==current
         assert m.db.conn.execute('SELECT COUNT(*) AS n FROM monitor_results').fetchone()['n']==1
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_unsupported_pg_adapter_guard_remains():
@@ -159,7 +164,8 @@ def test_migration_copies_shared_summary_and_non_id_highwater(tmp_path):
         db.conn.execute("INSERT INTO cloud_budget_waiters(seq,job_id,buckets,first_ts,expires_ts) VALUES(87,'j','[]',1,2)")
         db.conn.execute('DELETE FROM cloud_budget_waiters')
         db.conn.execute('INSERT INTO monitor_receipt_overflow VALUES(1,1,2,3)');db.conn.commit()
-    finally:db.close()
+    finally:
+        db.close()
     # Recording SQL double only, never a native migration claim.
     class Target:
         def __init__(self):
@@ -202,7 +208,8 @@ def test_legacy_claim_is_durable_before_submission_and_never_replayed(tmp_path):
         assert receipts.complete_legacy(b,admitted,False,now+1)['last_error']==receipts.LEGACY_UNKNOWN
         assert receipts.complete_legacy(a,admitted,True,now+2) is None
         assert b.due_notifications(now+2)==[]
-    finally:a.close();b.close()
+    finally:
+        a.close();b.close()
 
 
 def test_legacy_claim_refuses_nested_and_migrated_fixed_transport(tmp_path):
@@ -216,7 +223,8 @@ def test_legacy_claim_refuses_nested_and_migrated_fixed_transport(tmp_path):
         admitted,terminal=receipts.claim_legacy(_legacy_context(db),row,now)
         assert admitted is None and terminal['state']=='PENDING' and terminal['attempts']==0
         assert 'Fixed transport evidence' in terminal['last_error']
-    finally:db.close()
+    finally:
+        db.close()
 
 
 def test_legacy_prior_retry_refused_and_success_only_once(tmp_path):
@@ -230,4 +238,5 @@ def test_legacy_prior_retry_refused_and_success_only_once(tmp_path):
         admitted,_=receipts.claim_legacy(_legacy_context(db),row,now)
         assert receipts.complete_legacy(db,admitted,True,now+1)['state']=='SENT'
         assert receipts.complete_legacy(db,admitted,False,now+2) is None
-    finally:db.close()
+    finally:
+        db.close()

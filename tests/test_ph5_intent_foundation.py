@@ -1,4 +1,4 @@
-from opt.netconfig.netconfig.ph5_intent import *
+from netconfig.ph5_intent import DesiredState, DesiredStateStatus, compare_desired
 
 def test_ph5_foundation():
     d=DesiredState("switch-1")

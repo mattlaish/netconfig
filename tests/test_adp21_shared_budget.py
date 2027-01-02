@@ -52,7 +52,8 @@ def test_legacy_scheduler_and_manual_budget(manager,monkeypatch):
         sched.tick()
         deferred=az.manual(manager,manager.inv.get(DEVICE))
         assert len(deferred)==1 and deferred[0]['quality']=='not_executed' and deferred[0]['retry_at']>time.time() and len(calls)==1
-    finally:sched.close()
+    finally:
+        sched.close()
     manager.db.conn.execute('UPDATE cloud_read_budget SET next_ts=0');manager.db.conn.commit()
     assert az.manual(manager,manager.inv.get(DEVICE))==[az.unknown(calls[0]['target'])] and len(calls)==2
 
@@ -70,7 +71,8 @@ def new_profile(manager,mp,provider,resource,alias):
 
 
 def test_vault_backed_resource_health(manager,monkeypatch):
-    import json,time
+    import json
+    import time
     from netconfig import monitor, service_channels, availability_reports
     from test_adp21_cloud_read import ARM, fake_http, json_response, oauth, stamp, CREDS
     j=new_profile(manager,monkeypatch,'azure-health',ARM,'H1')
@@ -101,7 +103,8 @@ def test_health_rejects_invalid_provider_evidence(manager,monkeypatch,wrong):
         report['id']='/wrong'
     elif wrong=='state':
         report['properties']['availabilityState']='Unknown'
-    else:report['properties']['reportedTime']=stamp(time.time()-700)
+    else:
+        report['properties']['reportedTime']=stamp(time.time()-700)
     fake_http(monkeypatch,[json_response(oauth()),json_response(report)])
     assert c.collect(j)==c.unknown(j['target'],{'identity':'IDENTITY_MISMATCH','state':'RESPONSE_INVALID','stale':'SAMPLE_STALE'}[wrong])
 

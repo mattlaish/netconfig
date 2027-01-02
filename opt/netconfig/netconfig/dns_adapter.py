@@ -8,11 +8,11 @@ import ipaddress
 import re
 import socket
 import time
+from .monitor_diagnostics import exception_code
 
 PREFIXES = {"dns-a=": 4, "dns-aaaa=": 6}
 
 
-from .monitor_diagnostics import exception_code
 
 def configured(dev, *, strict=False):
     """Explicit markers in the existing System monitor_ports field.

@@ -49,7 +49,7 @@ class LoginThrottle:
                 self._failures.pop(key, None)
                 self._last_seen.pop(key, None)
         while len(self._failures) >= self.max_keys:
-            oldest = min(self._last_seen, key=self._last_seen.get)
+            oldest = min(self._last_seen, key=lambda k: self._last_seen[k])
             self._failures.pop(oldest, None)
             self._last_seen.pop(oldest, None)
 

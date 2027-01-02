@@ -18,6 +18,7 @@ from . import site04_route_projection as projection, site_snmp_quality as qualit
 from .site_route_evidence import archived_scope
 from .restore_fence import pair_current
 from .topology_snapshot import atomic_read
+from . import site04_durable_components as components
 
 FLAG = 'NETCONFIG_SITE04_DURABLE_ROUTE_INVENTORY'
 VERSION_FLAG = 'NETCONFIG_SITE04_RETAINED_CHECKPOINT_VERSIONS'
@@ -31,7 +32,6 @@ MAX_SITE_BYTES = 8 * 1024 * 1024
 MAX_TOTAL_BYTES = 64 * 1024 * 1024
 MAX_DISPLAY = 128
 CATEGORIES = {'routes', 'route_neighbors'}
-from . import site04_durable_components as components
 
 
 def _postgres(conn):
@@ -485,7 +485,7 @@ def _advance(old, raw, envelope, scope, binding, now):
         if old['binding'] != binding or old['scope'] != scope:
             base['boundary'] = 'assignment_or_membership_boundary'
             old = None
-        elif uptime and old['uptime'] and any(a < b for a, b in zip(uptime, old['uptime'])):
+        elif uptime and old['uptime'] and any(a < b for a, b in zip(uptime, old['uptime'], strict=False)):
             base['boundary'] = 'uptime_discontinuity'
             old = None
         elif old['boundary'] in {'late_or_conflicting_receipt', 'retired_or_disabled', 'legacy_receipt'}:
@@ -554,7 +554,7 @@ def _advance(old, raw, envelope, scope, binding, now):
             for cell in cells:
                 cell['observed_sha256'] = fence['sha256'] if cell['value'] is not None else None
             if previous and 'metric_observations' in previous and projection._metric_signature(previous) == projection._metric_signature(resource):
-                for cell, earlier in zip(cells, previous['metric_observations']):
+                for cell, earlier in zip(cells, previous['metric_observations'], strict=False):
                     if cell['value'] is None and earlier['value'] is not None:
                         cell.update(value=earlier['value'], observed_at=earlier['observed_at'], observed_seq=earlier['observed_seq'],
                                     observed_sha256=earlier['observed_sha256'], state='retained_unknown')

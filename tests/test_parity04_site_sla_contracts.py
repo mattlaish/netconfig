@@ -217,4 +217,5 @@ def test_offline_rebuild_preserves_contract_record_and_archived_report(tmp_path)
         other.settings['optional_availability_reports']=True
         r=c.report(other,'branch',rid,now=ts[-1]+8*86400)
         assert r['definition']==obj and r['site']==before['site']
-    finally:other.close()
+    finally:
+        other.close()

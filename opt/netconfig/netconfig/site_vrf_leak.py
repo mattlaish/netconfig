@@ -107,7 +107,7 @@ def compare(graph, device, destination, ingress_context, peer_context):
     paths=[historical_path(graph,device,str(address),ctx) for ctx in (ingress_context,peer_context)]
     if any(p['candidate_coverage']=='budget_exceeded' for p in paths):
         result['state']='budget_exceeded';return result
-    result.update(state='coobserved_prefix_not_leak_proof',paths=paths,archive_scope={k:graph[k] for k in ('site','generation','instance','as_of','max_age')},observations=[dict(context_name=ctx,observed_at=v['observed_at'],seq=v.get('seq'),receipt=v.get('receipt'),rows=[r['index'] for r in rows]) for ctx,v,rows in zip((ingress_context,peer_context),views,selected)])
+    result.update(state='coobserved_prefix_not_leak_proof',paths=paths,archive_scope={k:graph[k] for k in ('site','generation','instance','as_of','max_age')},observations=[dict(context_name=ctx,observed_at=v['observed_at'],seq=v.get('seq'),receipt=v.get('receipt'),rows=[r['index'] for r in rows]) for ctx,v,rows in zip((ingress_context,peer_context),views,selected, strict=False)])
     result['reported_rt_policy_evidence']=[r for r in graph.get('route_policy_matches',[])
         if r['device']==device and any(o['receipt'] is not None and r.get('receipt')==o['receipt']
                                       and r['context_name']==o['context_name'] for o in result['observations'])]

@@ -37,12 +37,15 @@ def test_prior_checkpoint_survives_raw_eviction(setup,monkeypatch,category):
     monkeypatch.setattr(ctrl,'ARCHIVE_ROWS',1)
     if category=='routes':
         m,s,cfg,j=start(setup,monkeypatch)
-        first=positive(proof([V4])); second=positive(proof([V6])); emit_route=lambda r,n,t:send(s,cfg,samples(j,r,t,n))
+        first=positive(proof([V4])); second=positive(proof([V6]))
+        def emit_route(r,n,t):
+            return send(s,cfg,samples(j,r,t,n))
     else:
         m,s,cfg,j=configure(setup,monkeypatch)
         first=ent_report() if category=='identity' else adj_report(category,((1,1,'a'),(2,2,'b')))
         second=ent_report(up=120) if category=='identity' else adj_report(category,((1,1,'a'),),up=120)
-        emit_route=lambda r,n,t:emit(s,cfg,j[category],r,n,t)
+        def emit_route(r,n,t):
+            return emit(s,cfg,j[category],r,n,t)
     t=time.time(); emit_route(first,1,t)
     before=stored(m)[0]; advance_clock(monkeypatch,t+2); emit_route(second,2,t+1)
     assert count(m,'site_snmp_history')==1
@@ -212,7 +215,8 @@ def test_local_restore_retains_versions_but_not_admission(tmp_path,monkeypatch):
         t=time.time();emit(s,cfg,j['lldp'],adj_report('lldp'),1,t)
         advance_clock(monkeypatch,t+2);emit(s,cfg,j['lldp'],adj_report('lldp',up=120),2,t+1)
         before=stored(m);assert read(m,t,True)['versioned_scopes']==1
-    finally:m.close()
+    finally:
+        m.close()
     snap=tmp_path/'snap';assert snapshot(home,snap)['verified']
     assert restore(home,snap)['collector_repair_required']
     m=manager(home)
@@ -222,4 +226,5 @@ def test_local_restore_retains_versions_but_not_admission(tmp_path,monkeypatch):
         with pytest.raises(PermissionError):
             assignment(Sites(m),cfg)
         assert not read(m,t,True)['scopes']
-    finally:m.close()
+    finally:
+        m.close()

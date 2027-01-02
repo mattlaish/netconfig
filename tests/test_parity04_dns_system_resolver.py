@@ -178,7 +178,8 @@ def test_scheduler_drain_and_hold(console):
         stop.resume(m,"dns-test",batch,"admin")
         schedule.tick()
         assert len(calls)==2
-    finally:schedule.close()
+    finally:
+        schedule.close()
 
 
 def test_dns_scoped_stop_and_cadence_review(console):

@@ -68,7 +68,7 @@ def test_expiry_and_pairing_rotation_never_inherit_hold(console,monkeypatch):
     cfg={**cfg,**rotated};_assignment(site,cfg)
     with pytest.raises(ValueError,match='scope changed'):
         site.stop_pause('branch',5,'maintenance',digest,'tester')
-    hold=_hold(site,cfg)
+    _hold(site,cfg)
     old=_assignment(site,cfg)
     from types import SimpleNamespace
     expiry=stop.history(console.m,'branch')[0]['end_ts']

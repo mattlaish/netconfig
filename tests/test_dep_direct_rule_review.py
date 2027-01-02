@@ -1,5 +1,5 @@
 """Read-only exact UUID review of existing saved dependency rules."""
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from urllib.parse import urlencode
 
 import pytest
@@ -59,8 +59,8 @@ def test_wait_saved_deadline_not_current_recovery(console, monkeypatch):
     rules = table(read(console, {'sensor_rule_uuid': ids['c']}))
     assert rule['revision'] in rules
     assert 'WAIT · current expression' in rules and '>UNKNOWN</span>' in rules
-    assert 'Saved phase transition (UTC): ' + datetime.fromtimestamp(saved['changed_at'], timezone.utc).isoformat() in rules
-    assert 'Saved recovery deadline (UTC): ' + datetime.fromtimestamp(saved['ready_after'], timezone.utc).isoformat() in rules
+    assert 'Saved phase transition (UTC): ' + datetime.fromtimestamp(saved['changed_at'], UTC).isoformat() in rules
+    assert 'Saved recovery deadline (UTC): ' + datetime.fromtimestamp(saved['ready_after'], UTC).isoformat() in rules
     assert 'not proof of recovery or permission to alert' in rules
     assert m.sensor_dependencies.get(ids['c']) == saved and m.db.conn.total_changes == before
 

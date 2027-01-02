@@ -71,7 +71,8 @@ def test_fifo_atomic_and_stale_credential(tmp_path):
         assert isinstance(cloud.reserve_ordered(db.conn, ['azure'], 121, job, dev, scheduled=True, credential_revision='b'*64), cloud.ManualIntentGone)
         assert not db.conn.execute('SELECT * FROM cloud_budget_waiters').fetchall()
         assert db.conn.execute('SELECT next_ts FROM cloud_read_budget WHERE provider=?', ('azure',)).fetchone()['next_ts'] == before
-    finally: db.close()
+    finally:
+        db.close()
 
 
 def test_adapter_storage_replays_and_rejects_changed_device_snapshot(tmp_path):
@@ -85,7 +86,8 @@ def test_adapter_storage_replays_and_rejects_changed_device_snapshot(tmp_path):
         with pytest.raises(ValueError, match='configuration or ownership changed'):
             persistence._persist_storage(m, dev, [dict(result(t=time.time()-1),sample_token='legacy-token')])
         assert m.db.conn.execute('SELECT COUNT(*) AS n FROM monitor_results').fetchone()['n'] == 1
-    finally: m.close()
+    finally:
+        m.close()
 
 
 def test_postgres_scheduler_stale_generation_does_not_publish(monkeypatch):
@@ -177,7 +179,8 @@ def test_pg_task_mutations_return_only_own_transaction_receipt():
                 yield
                 if self.fail_commit:
                     raise RuntimeError('commit refused')
-            finally:self.depth-=1
+            finally:
+                self.depth-=1
         def execute(self,sql,params=()):
             assert self.depth==1
             self.calls.append((sql,params))
@@ -215,7 +218,8 @@ def test_cloud_clock_rewind_cannot_remove_expired_waiter(tmp_path):
         before=[dict(x) for x in db.conn.execute('SELECT * FROM cloud_budget_waiters ORDER BY seq')]
         assert isinstance(cloud.reserve_ordered(db.conn,['azure'],100,{'key':'fixture'},{'created':1,'updated':2},scheduled=True),cloud.BudgetExhausted)
         assert [dict(x) for x in db.conn.execute('SELECT * FROM cloud_budget_waiters ORDER BY seq')]==before
-    finally:db.close()
+    finally:
+        db.close()
 
 
 def test_advanced_adapter_projection_config_drift_rolls_back(tmp_path,monkeypatch):
@@ -234,7 +238,8 @@ def test_advanced_adapter_projection_config_drift_rolls_back(tmp_path,monkeypatc
         assert m.db.conn.execute('SELECT COUNT(*) AS n FROM monitor_results').fetchone()['n']==0
         assert m.inv.get('dns-test')['updated']==dev['updated']
         assert 'sample_disposition' not in row
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_pg_task_server_clock_and_atomic_enqueue():
@@ -251,7 +256,8 @@ def test_pg_task_server_clock_and_atomic_enqueue():
                 yield
                 if self.fail_commit:
                     raise RuntimeError('commit refused')
-            finally:self.depth-=1
+            finally:
+                self.depth-=1
         def execute(self,sql,params=()):
             assert self.depth==1
             self.calls.append((sql,params))
@@ -304,7 +310,8 @@ def test_pg_manual_wait_discards_active_batch_on_authority_loss(monkeypatch):
         with pytest.raises(RuntimeError,match='ownership changed'):
             monitor_schedule.manual_service_checks(manager,{'name':'fixture'},'port')
         assert stopped==launched==['tcp/25','tcp/80']
-    finally:monitor_schedule.release_check(manager,'fixture','*')
+    finally:
+        monitor_schedule.release_check(manager,'fixture','*')
 
 
 def test_pg_node_drain_and_instance_change_refuse_existing_claim(monkeypatch):
@@ -322,7 +329,8 @@ def test_pg_node_drain_and_instance_change_refuse_existing_claim(monkeypatch):
         node.update(state='ACTIVE',instance_id='new-instance')
         with pytest.raises(RuntimeError,match='node authority changed'):
             monitor_schedule.require_work_claim(manager,'fixture','*')
-    finally:monitor_schedule.release_check(manager,'fixture','*')
+    finally:
+        monitor_schedule.release_check(manager,'fixture','*')
 
 
 def test_pg_drain_retains_unconfirmed_worker_and_drains_other_slots(monkeypatch):
@@ -398,7 +406,8 @@ def test_cloud_reconcile_rewind_preserves_queue_without_replay(tmp_path):
         before=[dict(x) for x in m.db.conn.execute('SELECT * FROM cloud_budget_waiters ORDER BY seq')]
         assert cloud.reconcile_waiters(m,set(),now=100)=={}
         assert [dict(x) for x in m.db.conn.execute('SELECT * FROM cloud_budget_waiters ORDER BY seq')]==before
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_snmp_cycle_projection_credential_drift_rolls_back(tmp_path):
@@ -417,7 +426,8 @@ def test_snmp_cycle_projection_credential_drift_rolls_back(tmp_path):
         with pytest.raises(ValueError,match='credential changed'):
             persistence.complete_snmp_cycle(m,dev,'sys-a',project,credential_proof=proof)
         assert persistence.pending_snmp_cycle(m,'sw') and not m.sensors.list(sensor_type='fixture.projection')
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_legacy_smtp_completion_rejects_rewind_and_stale_receipt(tmp_path):
@@ -439,7 +449,8 @@ def test_legacy_smtp_completion_rejects_rewind_and_stale_receipt(tmp_path):
         fresh=db.enqueue_notification('REPORT',105,report_run_id=2)
         own,_=receipts.claim_legacy(lifecycle,fresh,106)
         assert receipts.complete_legacy(db,own,True,107)['state']=='SENT'
-    finally:db.close()
+    finally:
+        db.close()
 
 
 def test_pg_existing_manual_service_uses_shared_worker_without_advanced_admission(monkeypatch):
@@ -530,7 +541,8 @@ def test_recipient_completion_refuses_changed_evidence(tmp_path, drift):
                 complete()
         assert snapshot()==before
         assert not db.due_notifications(200)
-    finally:db.close()
+    finally:
+        db.close()
 
 
 def test_notification_suppression_stale_snapshot_preserves_new_decision(tmp_path):
@@ -541,7 +553,8 @@ def test_notification_suppression_stale_snapshot_preserves_new_decision(tmp_path
         live=db.defer_notification(row['id'],101,200,'newer decision')
         assert receipts.suppress(SimpleNamespace(db=db),row,102,error='stale decision')==live
         assert db.list_notifications()==[live]
-    finally:db.close()
+    finally:
+        db.close()
 
 
 @pytest.mark.parametrize('operation', ['enqueue', 'claim', 'renew', 'finish', 'recover', 'requeue'])
@@ -735,7 +748,8 @@ def test_pg_enqueue_rejects_inconsistent_snapshot(field,bad):
             except BaseException:
                 self.rolled_back=True
                 raise
-            else: self.committed=True
+            else:
+                self.committed=True
         def execute(self,sql,params=()):
             row=_pending_receipt(7,params); row[field]=bad
             return Cursor([row],[('id',)])
@@ -761,7 +775,8 @@ def test_pg_claim_rejects_inconsistent_snapshot(field,bad):
             except BaseException:
                 self.rolled_back=True
                 raise
-            else: self.committed=True
+            else:
+                self.committed=True
         def execute(self,sql,params=()):
             if 'SKIP LOCKED' in sql:
                 return Cursor([dict(self.row)],[('id',)])
@@ -801,7 +816,8 @@ def test_pg_recovery_preserves_exact_evidence(fault):
             except BaseException:
                 self.rows=before; self.rolled_back=True
                 raise
-            else: self.committed=True
+            else:
+                self.committed=True
         def execute(self,sql,params=()):
             if 'SKIP LOCKED' in sql:
                 return Cursor([dict(r) for r in self.rows.values()],[('id',)])
@@ -844,7 +860,8 @@ def test_local_recovery_rolls_back_unexpected_evidence_mutation(tmp_path,target)
         with pytest.raises(RuntimeError,match='receipt inconsistent'):
             db.recover_expired_distributed_tasks(107)
         assert db.list_distributed_tasks()==before
-    finally: db.close()
+    finally:
+        db.close()
 
 
 @pytest.mark.parametrize('table', ['monitor_current_results', 'monitor_results'])
@@ -864,7 +881,8 @@ def test_adapter_projection_refuses_changed_observation_evidence(tmp_path, monke
         for name in ('monitor_current_results','monitor_results'):
             assert not m.db.conn.execute('SELECT * FROM '+name).fetchall()
         assert 'sample_disposition' not in row
-    finally:m.close()
+    finally:
+        m.close()
 
 
 @pytest.mark.parametrize('expires', [float('inf'), 5, 10])
@@ -879,7 +897,8 @@ def test_cloud_recovery_invalid_expiry_retains_complete_queue(tmp_path,expires):
         before=snapshot()
         assert cloud.reconcile_waiters(m,set(),now=100)=={}
         assert snapshot()==before
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_cloud_recovery_cross_row_mutation_rolls_back(tmp_path):
@@ -895,7 +914,8 @@ def test_cloud_recovery_cross_row_mutation_rolls_back(tmp_path):
         with pytest.raises(ValueError,match='Cloud recovery evidence changed'):
             cloud.reconcile_waiters(m,set(),now=100)
         assert snapshot()==before
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_legacy_completion_refuses_mutated_delivery_snapshot(tmp_path):
@@ -911,7 +931,8 @@ def test_legacy_completion_refuses_mutated_delivery_snapshot(tmp_path):
             receipts.complete_legacy(db,admitted,True,103)
         assert db.list_notifications()==[admitted]
         assert not db.due_notifications(200)
-    finally:db.close()
+    finally:
+        db.close()
 
 
 @pytest.mark.parametrize('drift', ['projection','journal','delivery'])
@@ -938,7 +959,8 @@ def test_recipient_completion_refuses_post_write_drift(tmp_path,monkeypatch,drif
             receipts.complete(SimpleNamespace(db=db),admitted,[address],{address:('ACCEPTED',None)},103,5,60,3600)
         assert snapshot()==before
         assert not db.due_notifications(200)
-    finally:db.close()
+    finally:
+        db.close()
 
 
 def test_cloud_recovery_normal_expired_cleanup_commits(tmp_path):
@@ -948,7 +970,8 @@ def test_cloud_recovery_normal_expired_cleanup_commits(tmp_path):
         m.db.conn.commit()
         assert cloud.reconcile_waiters(m,set(),now=100)=={}
         assert not m.db.conn.execute('SELECT * FROM cloud_budget_waiters').fetchall()
-    finally:m.close()
+    finally:
+        m.close()
 
 
 @pytest.mark.parametrize('fault',['marker_update','marker_reinsert','device_update'])
@@ -974,7 +997,8 @@ def test_pending_cycle_exact_evidence_rollback(tmp_path,fault):
         assert dict(m.db.conn.execute('SELECT * FROM monitor_snmp_pending').fetchone())==before
         assert not m.sensors.list(sensor_type='fixture.projection')
         assert m.inv.get('sw')['updated']==dev['updated']
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_pending_cycle_insert_drift_rolls_back(tmp_path):
@@ -988,7 +1012,8 @@ def test_pending_cycle_insert_drift_rolls_back(tmp_path):
             persistence.persist_snmp_bundle(m,dev,bundle(time.time()-10),begin_cycle=True)
         assert not m.db.conn.execute('SELECT * FROM monitor_snmp_pending').fetchall()
         assert not m.db.conn.execute('SELECT * FROM monitor_skipped_receipts').fetchall()
-    finally:m.close()
+    finally:
+        m.close()
 
 
 @pytest.mark.parametrize('overflow',[False,True])
@@ -1008,7 +1033,8 @@ def test_projection_gap_written_evidence_rollback(tmp_path,monkeypatch,overflow)
         for t in ('monitor_projection_history_gaps','monitor_projection_gap_overflow','channel_sensors'):
             assert not m.db.conn.execute('SELECT * FROM '+t).fetchall()
         assert not m.sensors.list(sensor_type='fixture.aggregate')
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_notification_completion_retains_previous_attempts(tmp_path,monkeypatch):
@@ -1030,7 +1056,8 @@ def test_notification_completion_retains_previous_attempts(tmp_path,monkeypatch)
         with pytest.raises(ValueError,match='completion evidence changed'):
             receipts.complete(SimpleNamespace(db=db),admitted,[address],{address:('ACCEPTED',None)},105,5,60,3600)
         assert snap()==before
-    finally:db.close()
+    finally:
+        db.close()
 
 
 @pytest.mark.parametrize('fault',['receipt','closed_gap'])
@@ -1051,13 +1078,15 @@ def test_adapter_projection_preserves_gap_receipt(tmp_path,monkeypatch,fault):
             events=original(*args,**kwargs)
             if fault=='receipt':
                 m.db.conn.execute("UPDATE monitor_skipped_receipts SET ts=ts+1")
-            else:m.db.conn.execute("UPDATE monitor_history_gaps SET skipped=skipped+1")
+            else:
+                m.db.conn.execute("UPDATE monitor_history_gaps SET skipped=skipped+1")
             return events
         monkeypatch.setattr(monitor,'normalize_results',drift)
         with pytest.raises(ValueError,match='evidence changed'):
             persistence._persist_storage(m,dev,[result(t=stamp+1)])
         assert snap()==before
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_projection_gap_cross_row_drift_rolls_back(tmp_path,monkeypatch):
@@ -1072,7 +1101,8 @@ def test_projection_gap_cross_row_drift_rolls_back(tmp_path,monkeypatch):
             persistence.central_aggregate_projection(m,lambda:projection(m,1))
         assert not m.db.conn.execute('SELECT * FROM monitor_projection_history_gaps').fetchall()
         assert not m.sensors.list(sensor_type='fixture.aggregate')
-    finally:m.close()
+    finally:
+        m.close()
 
 @pytest.mark.parametrize('field,value',[('sysname','wrong'),('last_polled',1)])
 def test_snmp_raw_facts_atomic_integrity(tmp_path,field,value):
@@ -1088,7 +1118,8 @@ def test_snmp_raw_facts_atomic_integrity(tmp_path,field,value):
             persistence.persist_snmp_bundle(m,dev,bundle(time.time()-10))
         assert m.inv.get_facts('sw') is None
         assert not m.db.conn.execute('SELECT * FROM monitor_current_results').fetchall()
-    finally:m.close()
+    finally:
+        m.close()
 
 
 @pytest.mark.parametrize('table,column',['device_facts:sysname'.split(':'),'monitor_current_results:detail'.split(':')])
@@ -1106,7 +1137,8 @@ def test_snmp_projection_raw_evidence_rollback(tmp_path,table,column):
             persistence.complete_snmp_cycle(m,dev,'sys-a',project)
         assert [dict(r) for r in m.db.conn.execute(f'SELECT * FROM {table}')]==before
         assert persistence.pending_snmp_cycle(m,'sw')
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_notification_suppression_preserves_history(tmp_path):
@@ -1127,7 +1159,8 @@ def test_notification_suppression_preserves_history(tmp_path):
         assert receipts.suppress(SimpleNamespace(db=db),row,103,error='fixture suppression')['state']=='SUPPRESSED'
         assert db.conn.execute('SELECT state FROM notification_recipient_receipts').fetchone()[0]=='SUPPRESSED'
         assert db.conn.execute('SELECT smtp_code FROM notification_recipient_attempts').fetchone()[0]==450
-    finally:db.close()
+    finally:
+        db.close()
 
 
 def test_cloud_recovery_preserves_cooldown_evidence(tmp_path):
@@ -1140,7 +1173,8 @@ def test_cloud_recovery_preserves_cooldown_evidence(tmp_path):
             cloud.reconcile_waiters(m,set(),now=100)
         assert m.db.conn.execute('SELECT next_ts FROM cloud_read_budget').fetchone()[0]==500
         assert m.db.conn.execute('SELECT job_id FROM cloud_budget_waiters').fetchone()[0]=='old'
-    finally:m.close()
+    finally:
+        m.close()
 
 
 @pytest.mark.parametrize('category,table,column',[
@@ -1164,7 +1198,8 @@ def test_extra_raw_write_drift_rollback(tmp_path,category,table,column):
             assert not m.db.conn.execute('SELECT * FROM '+name).fetchall()
         m.db.conn.execute('DROP TRIGGER fixture_raw');m.db.conn.commit()
         assert persistence.persist_snmp_raw(m,dev,category,payload,observed_at=time.time()-9,sample_token='fixture') is True
-    finally:m.close()
+    finally:
+        m.close()
 
 
 @pytest.mark.parametrize('table,column',[('mib_values','value'),('ip_neighbors','mac'),('l2_neighbors','port_desc')])
@@ -1187,7 +1222,8 @@ def test_extra_raw_projection_drift_rollback(tmp_path,table,column):
         assert persistence.pending_snmp_cycle(m,'sw')
         persistence.complete_snmp_cycle(m,dev,'sys-a',lambda:None)
         assert not persistence.pending_snmp_cycle(m,'sw')
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_notification_suppression_refuses_older_clock(tmp_path):
@@ -1200,7 +1236,8 @@ def test_notification_suppression_refuses_older_clock(tmp_path):
             receipts.suppress(SimpleNamespace(db=db),row,104,error='fixture suppression')
         assert dict(db.conn.execute('SELECT * FROM notification_deliveries').fetchone())==row
         assert receipts.suppress(SimpleNamespace(db=db),row,106,error='fixture suppression')['state']=='SUPPRESSED'
-    finally:db.close()
+    finally:
+        db.close()
 
 
 def test_notification_suppression_rechecks_live_delivery(tmp_path,monkeypatch):
@@ -1217,7 +1254,8 @@ def test_notification_suppression_rechecks_live_delivery(tmp_path,monkeypatch):
         with pytest.raises(ValueError,match='suppression evidence changed'):
             receipts.suppress(SimpleNamespace(db=db),row,101,error='fixture suppression')
         assert dict(db.conn.execute('SELECT * FROM notification_deliveries').fetchone())==row
-    finally:db.close()
+    finally:
+        db.close()
 
 
 @pytest.mark.parametrize('phase',['later_category','pending_insert'])
@@ -1242,7 +1280,8 @@ def test_bundle_cross_category_atomic_rollback(tmp_path,phase):
         m.db.conn.execute('DROP TRIGGER fixture_bundle');m.db.conn.commit()
         assert persistence.persist_snmp_bundle(m,dev,samples,begin_cycle=True)==[True,True]
         assert persistence.persist_snmp_bundle(m,dev,samples,begin_cycle=True)==[None,None]
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_bundle_does_not_change_retained_other_category(tmp_path):
@@ -1258,7 +1297,8 @@ def test_bundle_does_not_change_retained_other_category(tmp_path):
         with pytest.raises(ValueError,match='cross-category bundle evidence changed'):
             persistence.persist_snmp_bundle(m,dev,[sample])
         assert persistence._snmp_projection_evidence(m.db.conn,'sw')==before
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_bundle_allows_existing_shared_topology_interface_scope(tmp_path):
@@ -1273,7 +1313,8 @@ def test_bundle_allows_existing_shared_topology_interface_scope(tmp_path):
         assert result[:2]==[True,True] and result[2] is not None
         assert m.db.get_topology_interfaces('sw')[0]['ifname']=='new'
         persistence.complete_snmp_cycle(m,dev,'sys-a',lambda:None)
-    finally:m.close()
+    finally:
+        m.close()
 
 
 @pytest.mark.parametrize('fault',['clock','write'])
@@ -1293,7 +1334,8 @@ def test_legacy_terminal_recovery_integrity(tmp_path,fault):
             db.conn.execute('DROP TRIGGER fixture_recovery');db.conn.commit()
         admitted,terminal=receipts.claim_legacy(lifecycle,row,106)
         assert admitted is None and terminal['state']=='FAILED' and terminal['attempts']==1 and terminal['last_error']==receipts.LEGACY_UNKNOWN
-    finally:db.close()
+    finally:
+        db.close()
 
 
 @pytest.mark.parametrize('fault',['candidate_queue','candidate_cooldown','later_retired'])
@@ -1317,7 +1359,8 @@ def test_cloud_recovery_batch_evaluation_preserves_evidence(tmp_path,monkeypatch
                 answer=original(manager)
                 if fault=='candidate_queue':
                     conn.execute("UPDATE cloud_budget_waiters SET expires_ts=3 WHERE job_id='old-b'")
-                else:conn.execute("UPDATE cloud_read_budget SET next_ts=0")
+                else:
+                    conn.execute("UPDATE cloud_read_budget SET next_ts=0")
                 return answer
             monkeypatch.setattr(site_collectors,'assigned_devices',changed)
         with pytest.raises(ValueError,match='Cloud recovery evidence changed'):
@@ -1329,7 +1372,8 @@ def test_cloud_recovery_batch_evaluation_preserves_evidence(tmp_path,monkeypatch
         assert cloud.reconcile_waiters(m,set(),now=100)=={}
         assert not conn.execute('SELECT * FROM cloud_budget_waiters').fetchall()
         assert conn.execute('SELECT next_ts FROM cloud_read_budget').fetchone()[0]==500
-    finally:m.close()
+    finally:
+        m.close()
 
 
 @pytest.mark.parametrize('branch,projection,terminal',[
@@ -1378,4 +1422,5 @@ def test_terminal_receipt_recovery_preserves_history(tmp_path,monkeypatch,branch
         assert after[2]==before[2]
         assert after[1]==([dict(before[1][0],state=projection)] if projection else [])
         assert not db.due_notifications(200)
-    finally:db.close()
+    finally:
+        db.close()

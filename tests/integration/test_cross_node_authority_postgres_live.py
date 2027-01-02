@@ -101,7 +101,8 @@ def test_scheduler_failover_fences_old_leader(isolated_schema, tmp_path, monkeyp
             sa.tick()
         except Exception:
             pass
-        count = lambda: b.db.conn.execute('SELECT COUNT(*) AS n FROM monitor_results').fetchone()['n']
+        def count():
+            return b.db.conn.execute('SELECT COUNT(*) AS n FROM monitor_results').fetchone()['n']
         assert count() == 0, 'old leader published a result after losing leadership'
         sb = monitor_schedule.MonitorSchedule(b, 60, process_factory=Worker)
         try:

@@ -52,7 +52,8 @@ def test_group_compare_and_persistence(local):
     other=Database(db.path)
     try:
         assert Associations(other).snapshot('tester','pack',local[4])==s
-    finally:other.close()
+    finally:
+        other.close()
 
 
 def test_cancel_and_reconfirm_history(local):
@@ -161,9 +162,10 @@ def test_two_connections_stale_revision(local):
                 return Associations(other).confirm(*pair[0],pair[1])
             except ValueError:
                 return 'stale'
-        finally:other.close()
+        finally:
+            other.close()
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
-        result=list(pool.map(writer,zip(requests,tokens)))
+        result=list(pool.map(writer,zip(requests,tokens, strict=False)))
     assert sorted(map(str,result))==['1','stale'] and len(snap(local)['history'])==1
 
 
@@ -200,7 +202,8 @@ def test_read_only_projection_authorizer(local):
         local[1].confirm(*a,token);before=db.conn.total_changes;s=snap(local)
         assert db.conn.total_changes==before and 'private-resource' not in str(s)
         assert reads=={'id','sensor_type','revision','definitions','limits_json'}
-    finally:raw.set_authorizer(None)
+    finally:
+        raw.set_authorizer(None)
 
 
 def test_disabled_admin(local):
@@ -244,7 +247,8 @@ def test_backup_reopen(local,tmp_path):
     other=Database(dest)
     try:
         assert Associations(other).snapshot('tester','pack',local[4])==snap(local)
-    finally:other.close()
+    finally:
+        other.close()
 
 
 def test_web_roundtrip_and_gates(console,local):

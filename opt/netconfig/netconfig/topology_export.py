@@ -173,7 +173,8 @@ _EDGE = {
 
 def drawio(model, *, generated=None):
     generated = time.time() if generated is None else generated
-    q = lambda v: sax.quoteattr(str(v))
+    def q(v):
+        return sax.quoteattr(str(v))
     index = {n["id"]: f"n{i}" for i, n in enumerate(model["nodes"], 1)}
     cells = ['<mxCell id="0"/>', '<mxCell id="1" parent="0"/>']
     stamp = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(generated))
@@ -202,7 +203,8 @@ def drawio(model, *, generated=None):
 
 
 def graphml(model):
-    q = lambda v: sax.escape(str(v))
+    def q(v):
+        return sax.escape(str(v))
     out = ['<?xml version="1.0" encoding="UTF-8"?>',
            '<graphml xmlns="http://graphml.graphdrawing.org/xmlns" '
            'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '

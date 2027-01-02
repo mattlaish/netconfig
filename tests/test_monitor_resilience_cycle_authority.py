@@ -31,7 +31,8 @@ def test_locked_vault_restart_retains_exact_manual_intent(m,monkeypatch,tmp_path
         s.tick(legacy=False);s.tick(legacy=False)
         assert FakeProcess.calls==[job['key']] and count(other,'monitor_results')==1
         assert count(other,'cloud_budget_waiters')==0
-    finally:s.close();other.close()
+    finally:
+        s.close();other.close()
 
 
 def test_queued_credential_rotation_cannot_rebind_manual_snapshot(m,monkeypatch):
@@ -110,7 +111,8 @@ def test_pending_cycle_survives_restart_and_projection_rollback(m,tmp_path):
             p.complete_snmp_cycle(other,dev,'wrong',lambda:None)
         p.complete_snmp_cycle(other,dev,'sys-a',lambda:other.sensors.upsert('fixture.projection',device='sw',value='99',status='OK'))
         assert other.sensors.list(sensor_type='fixture.projection') and not p.pending_snmp_cycle(other,'sw')
-    finally:other.close()
+    finally:
+        other.close()
 
 
 def test_cycle_completion_revalidates_acquisition_credential(m):
@@ -152,4 +154,5 @@ def test_sensor_api_three_read_paths_do_not_expose_legacy_diagnostics(m):
             status,data=_api(server,token,path)
             assert status==200 and data and 'fixture-sensitive' not in str(data)
         assert 'fixture-sensitive' in str(m.sensors.history_for(key)['observations'])
-    finally:server.shutdown();server.server_close();thread.join(timeout=5)
+    finally:
+        server.shutdown();server.server_close();thread.join(timeout=5)

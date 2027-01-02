@@ -1,5 +1,8 @@
 """Hashed, scoped bearer tokens for the read-only API."""
-import hashlib, json, secrets, time
+import hashlib
+import json
+import secrets
+import time
 
 VALID_SCOPES = {
     "inventory:read", "topology:read", "endpoint:read", "events:read", "alerts:read", "alerts:write", "reports:read", "reports:write", "drift:read", "compliance:read", "audit:read",

@@ -10,6 +10,7 @@ from netconfig import site_snmp_controller as controller
 from test_site04_resource_continuity import if_values, wire
 from test_site_snmp import job, FACTS
 from test_site_snmp_controller import setup, assignment, send, samples, result
+from test_web_ux import console, _device
 
 
 def configure(setup, monkeypatch):
@@ -46,7 +47,8 @@ def test_independent_projection_and_freshness(setup,monkeypatch,gap):
         rows['2']={snmp.IF['name']:b'orphan'}
     elif gap=='missing_counter':
         del rows['2'][snmp.IF['in_octets']]
-    else:del rows['2']
+    else:
+        del rows['2']
     partial=poll(monkeypatch,j,rows)
     assert partial[0]['status']=='observed' and partial[0]['positive_only'] is True
     assert [r['ifindex'] for r in partial[0]['evidence']]==['1']
@@ -236,7 +238,6 @@ def test_positive_rejects_failed_table_and_legacy_detail(monkeypatch):
             site.validate_result(j,bad)
 
 
-from test_web_ux import console, _device
 
 
 def test_web_and_cli_distinguish_retained_unknown(console,monkeypatch,capsys):

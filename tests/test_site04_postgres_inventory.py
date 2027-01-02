@@ -74,7 +74,7 @@ def test_inventory_guard_catalog_exactness(monkeypatch,fault):
 @pytest.mark.parametrize('flags',[(False,False),(False,True),(True,False),(True,True)])
 def test_pg_flags_and_exact_guard(monkeypatch,flags):
     conn=SimpleNamespace(dialect='postgres')
-    for name,flag in zip((inv.FLAG,'NETCONFIG_SITE04_POSITIVE_ROUTE_RESOURCES'),flags):
+    for name,flag in zip((inv.FLAG,'NETCONFIG_SITE04_POSITIVE_ROUTE_RESOURCES'),flags, strict=False):
         monkeypatch.setenv(name,'1' if flag else '0')
     monkeypatch.setattr(contract,'_guards',lambda conn:catalog(contract.CONTRACT,contract.GUARDED_TABLES))
     assert inv.enabled(conn)==all(flags)

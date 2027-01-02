@@ -8,6 +8,9 @@ from test_site04_multivrf_path import mapped, scopes
 from test_site04_route_history import V4
 from test_site_snmp import job
 from netconfig.site_agent import _validate_assignment_jobs
+from test_site_collectors import console, setup as console_setup
+from test_historical_topology import archive
+from urllib.parse import urlencode
 
 OID='.1.3.6.1.4.1.9.1.1208'
 I4='7.1.4.192.0.2.0.24.1'
@@ -123,9 +126,6 @@ def test_unassigned_proof_refused(monkeypatch):
     assert site_contract.CONTRACT=='site04-permanent-resource-ledger-v10'
 
 
-from test_site_collectors import console, setup as console_setup
-from test_historical_topology import archive
-from urllib.parse import urlencode
 
 
 def test_history_http_has_separate_cef_evidence(console,monkeypatch):

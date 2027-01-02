@@ -208,7 +208,8 @@ def action(handler, form, sess):
             403,
             headers=[("Cache-Control", "no-store")],
         )
-    g = lambda k: (form.get(k) or [""])[0].strip()
+    def g(k):
+        return (form.get(k) or [""])[0].strip()
     act = g("action")
 
     if act == "ssh_check":

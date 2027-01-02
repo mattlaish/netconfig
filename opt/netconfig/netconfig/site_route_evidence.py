@@ -255,7 +255,7 @@ def validate(evidence, expected_scope=None, *, positive_only=False):
                 states=row['metric_states']
                 if (not isinstance(states,list) or len(states)!=5 or
                         any(not isinstance(state,str) or state not in METRIC_STATES or
-                            (state=='observed')!=(value is not None) for state,value in zip(states,vector))):
+                            (state=='observed')!=(value is not None) for state,value in zip(states,vector, strict=False))):
                     raise ValueError('Invalid independent route metric evidence')
         if large and (any(v is not None for v in row.get('metrics', []))
                       or any(v != 'not_returned' for v in row.get('metric_states', []))):
@@ -412,7 +412,7 @@ def _sample_status_page(job, kwargs, cursor, *, metrics, independent_metrics):
         values=exact._exact_get(job['host'],[f'.{BASE}.{COLUMNS[k]}.{idx}' for k in names],kwargs)
         if any(type(v) is not int for v in values) or values[-1]!=status:
             raise EvidenceError('unstable_snapshot')
-        row=dict(index=idx,**parsed,**dict(zip(names,values)))
+        row=dict(index=idx,**parsed,**dict(zip(names,values, strict=False)))
         if metrics:
             row['metrics']=[None]*5
         if independent_metrics:

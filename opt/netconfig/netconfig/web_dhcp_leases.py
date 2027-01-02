@@ -92,7 +92,8 @@ def do_import(handler, form, sess):
     from .web import _can
     if not _can(sess["role"], "settings"):
         return handler._send(handler._page("DHCP leases", '<div class="err">Admin only.</div>', sess), 403)
-    g = lambda k: (form.get(k) or [""])[0]
+    def g(k):
+        return (form.get(k) or [""])[0]
     try:
         result = dhcp_leases.import_file(handler.manager, sess["username"], g("source"), g("filename").strip())
     except ValueError as exc:

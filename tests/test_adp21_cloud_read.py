@@ -1,13 +1,16 @@
 """Fixed cloud API contracts, local Vault and scheduler/persistence integration.
 No live provider credentials or requests; HTTP and provider responses controlled.
 """
-import json, os, time
-from datetime import datetime,timezone
+import json
+import os
+import time
+from datetime import datetime,timezone, UTC
 from urllib.parse import parse_qs,urlsplit
 import pytest
 from netconfig import cloud_read_adapter as c, monitor, monitor_worker, monitor_schedule, service_channels, availability_reports
 from netconfig.manager import Manager
 from test_web_ux import _device
+from test_web_ux import console
 
 TENANT='11111111-2222-3333-4444-555555555555'
 CLIENT='22222222-3333-4444-5555-666666666666'
@@ -25,7 +28,7 @@ def bind(monkeypatch,provider=None):
         monkeypatch.setenv(c.ENV,json.dumps({'profile':PROFILES[provider],'credential':CREDS[provider],'epoch':EPOCH}))
 
 def stamp(t=None):
-    return datetime.fromtimestamp(t if t is not None else time.time()-5,timezone.utc).isoformat()
+    return datetime.fromtimestamp(t if t is not None else time.time()-5,UTC).isoformat()
 def metric(value=21.5,t=None):
     return {'value':[{'id':ARM+'/providers/Microsoft.Insights/metrics/Percentage CPU','name':{'value':'Percentage CPU'},'unit':'Percent','timeseries':[{'metadatavalues':[],'data':[{'timeStamp':stamp(t),'average':value}]}]}]}
 
@@ -141,7 +144,8 @@ def manager(tmp_path):
     m=Manager(str(tmp_path/'home'));m.vault.create('fixture-master-password',iters=10000);m.unlock_vault('fixture-master-password')
     try:
         yield m
-    finally:m.close()
+    finally:
+        m.close()
 
 def setup(m,monkeypatch,provider='azure',device='cloud-vm'):
     bind(monkeypatch);j=job(provider);ident=c.identity(j['expected'])
@@ -205,12 +209,14 @@ def test_budget_persistent_across_managers(manager,monkeypatch):
                 return 'refused'
         with ThreadPoolExecutor(max_workers=2) as pool:
             assert sorted(pool.map(attempt,[manager,other]))==['admitted','refused']
-    finally:other.close()
+    finally:
+        other.close()
     reopened=Manager(os.path.dirname(manager.vault.path));reopened.unlock_vault('fixture-master-password')
     try:
         with pytest.raises(c.BudgetExhausted):
             c.reserve(reopened,j)
-    finally:reopened.close()
+    finally:
+        reopened.close()
 
 def test_budget_shared_by_provider_aliases(manager,monkeypatch):
     j=setup(manager,monkeypatch);p=j['expected'].replace('AZ1@','AZ2@',1)
@@ -255,7 +261,8 @@ def test_scheduled_and_manual_share_reservation(manager,monkeypatch):
         sched.tick()
         deferred=c.manual(manager,manager.inv.get(j['device']))
         assert len(deferred)==1 and deferred[0]['quality']=='not_executed' and deferred[0]['retry_at']>time.time() and len(calls)==1
-    finally:sched.close()
+    finally:
+        sched.close()
     manager.db.conn.execute('UPDATE cloud_read_budget SET next_ts=0');manager.db.conn.commit()
     assert c.manual(manager,manager.inv.get(j['device']))==[c.unknown(j['target'])] and len(calls)==2
 
@@ -267,7 +274,8 @@ def test_actual_child_without_projected_credential_never_calls_provider(manager,
         while not proc.done() and time.monotonic()<deadline:
             time.sleep(.02)
         assert proc.done() and proc.result()==[c.unknown(j['target'],'AUTH_FAILED')]
-    finally:proc.stop()
+    finally:
+        proc.stop()
 
 def test_dedicated_vault_entry_not_generic_device_secret(manager,monkeypatch):
     j=setup(manager,monkeypatch)
@@ -282,7 +290,6 @@ def test_dedicated_vault_entry_not_generic_device_secret(manager,monkeypatch):
     assert manager.vault.cloud_monitor_credential('cloud-monitor-AZ1',j['expected'])[0]==CREDS['azure']
 
 # Use actual loopback console auth/CSRF; no external connections.
-from test_web_ux import console
 
 def test_cloud_vault_web_authority(console,monkeypatch):
     bind(monkeypatch);m=console.m;m.vault.create('fixture-master-password',iters=10000);m.unlock_vault('fixture-master-password')

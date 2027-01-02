@@ -102,7 +102,7 @@ def collect(job, collect_quality):
                 a=identity._exact_get(job['host'],oids,kwargs)
                 b=identity._exact_get(job['host'],oids,kwargs)
                 if all(type(v) is int for v in a+b) and a==b and a[-1]==2:
-                    inactive.append(dict(index=idx,**dict(zip(names,a))))
+                    inactive.append(dict(index=idx,**dict(zip(names,a, strict=False))))
             coverage=None
             if job.get(complete_scope.FLAG) is True and not inactive:
                 try:

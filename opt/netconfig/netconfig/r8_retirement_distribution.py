@@ -135,7 +135,8 @@ def publish_manifest(fd, raw):
     f = os.open(INSTALLED,os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC,dir_fd=fd)
     try:
         os.fsync(f)
-    finally: os.close(f)
+    finally:
+        os.close(f)
     os.fsync(fd)
 
 
@@ -192,7 +193,8 @@ def main(argv=None):
     except Exception:
         print('HOLD: retirement distribution refused or interrupted',file=sys.stderr)
         return 2
-    finally: signal.alarm(0)
+    finally:
+        signal.alarm(0)
 
 
 if __name__ == '__main__':

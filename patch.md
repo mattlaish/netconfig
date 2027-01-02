@@ -1,3 +1,47 @@
+## PATCH-20270102-01 — Qualification harness and Q-1 source gate repairs
+
+- Why: running every source-level gate (Q-1, Q2 and the R60–R67.2 runners
+  in local mode) showed three harness/gate problems that made them fail
+  regardless of code quality.
+- Full-regression gate (`qualification/run_bounded_regression.py` and all
+  eleven runners):
+  - groups were limited to 60–150 s; a group of the ~6,400-test suite takes
+    5–7 min, so every group timed out. Default group limit is now 900 s and
+    each runner's full-regression gate budget is 3,600 s (suite ≈ 35 min);
+  - the summary parser expected "passed" before "failed", but pytest prints
+    "3 failed, 1159 passed"; counts are now read per keyword, collection
+    errors counted as failures;
+  - tests that start child Python processes need the source path in the
+    environment; pytest's `pythonpath` only covers the pytest process. New
+    `tests/conftest.py` exports `opt/netconfig` on PYTHONPATH for the session,
+    so plain `pytest` (CI's Pytest step, the harness, Q-1) behaves like a
+    shell with PYTHONPATH set.
+  - four test modules imported `opt.netconfig.netconfig...`, which only
+    resolves when the repository root is on the path (`python -m pytest`);
+    plain `pytest`, as in Q-1 and CI, failed to collect them. They now import
+    `netconfig...`.
+- Q-1 ruff gate (`ruff check opt/netconfig/netconfig tests`, project rules
+  E/F/W/B/UP): 2,363 findings → 0. Safe and behaviour-preserving automatic
+  fixes (unused imports, `datetime.UTC`, `TimeoutError`, `zip(strict=False)`,
+  `capture_output=True`, f-strings); single-line compound statements split at
+  ruff's colon positions; lambdas assigned to names turned into `def`s; late
+  module-level imports moved to the top; loop closures bind their loop values;
+  unused variables, `raise ... from`, a star import and `assert False`
+  resolved. Documented per-file exceptions: tests may import pytest fixtures
+  from other test modules (F401/F811), and the frozen R8 modules keep their
+  `p, l, c, o` plan/layout/cluster/owner notation (E741). The automatic
+  unused-import fix had removed the intentional `WRITE_FENCE` / `pg_fence`
+  re-exports from `site_snmp_controller`; they are restored and marked.
+- Q-1 mypy gate: mypy reported 2,102 errors, all but 10 in modules imported by
+  the 16 gated modules. `follow_imports = "silent"` keeps imported modules
+  analysed for types without reporting their legacy errors; the 10 real errors
+  in the gated modules are fixed (annotations, a `min()` key, a `None` that
+  could reach `raise`, a reused variable name). No behaviour change.
+- Not changed: each runner's release-identity gate still expects its own
+  release number (Q2 59 … R67.2 67.2) while the spec is 67.16 — selecting the
+  release identity is an owner decision. Live gates remain NOT_RUN /
+  BLOCKED_ENVIRONMENT.
+
 ## PATCH-20270101-02 — DSC-09 SSH login check; SITE-05 allowed commands run on managed devices
 
 - DSC-09 Credential check, SSH: with a password, the check now makes a real

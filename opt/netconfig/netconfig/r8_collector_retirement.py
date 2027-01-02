@@ -84,7 +84,7 @@ def policy(*, exclusive=False, required=False):
                 fd = os.open(POLICY.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent)
             except FileNotFoundError:
                 if required:
-                    raise PermissionError('Required Collector retirement policy absent')
+                    raise PermissionError('Required Collector retirement policy absent') from None
                 fd = None
             if fd is not None:
                 stack.callback(os.close, fd)

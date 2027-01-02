@@ -26,7 +26,7 @@ def build(rows, start, end, pauses):
     ordered = sorted(pauses)
     pos = 0
     runs = []
-    for (a, x), (b, y) in zip(groups, groups[1:]):
+    for (a, x), (b, y) in zip(groups, groups[1:], strict=False):
         if not start <= b < end:
             continue
         while pos < len(ordered) and ordered[pos][1] <= a:

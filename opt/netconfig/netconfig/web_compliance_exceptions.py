@@ -63,7 +63,8 @@ def action(handler, form, sess):
     from .web import _can
     if not _can(sess["role"], "approve"):
         return handler._send(handler._page("Compliance", '<div class="err">Approvers and administrators only.</div>', sess), 403)
-    g = lambda k: (form.get(k) or [""])[0]
+    def g(k):
+        return (form.get(k) or [""])[0]
     try:
         if g("action") == "revoke":
             rule = cx.revoke(handler.manager, sess["username"], int(g("id") or 0))

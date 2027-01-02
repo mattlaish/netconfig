@@ -49,7 +49,8 @@ def test_disabled_ha_with_retained_witness_refused(tmp_path,location):
     snapshot(home,snap)
     if location=='snapshot':
         (marker/'identity').unlink();marker.rmdir()
-    else:marker.mkdir();(marker/'identity').write_text('a'*64)
+    else:
+        marker.mkdir();(marker/'identity').write_text('a'*64)
     with pytest.raises(lc.LifecycleError,match='HA storage witness'):
         restore(home,snap)
     assert not fence.marker_path(home).exists()
@@ -213,4 +214,5 @@ def test_local_epoch_site_authority_requires_non_ha_scope(setup,kind,monkeypatch
         assert ctrl.authority_proof(m) is None
         with pytest.raises(ValueError,match='local recovery epoch'):
             ctrl.select_primary(m)
-    finally:m.db.dialect='sqlite'
+    finally:
+        m.db.dialect='sqlite'

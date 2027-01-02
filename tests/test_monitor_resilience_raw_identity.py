@@ -124,7 +124,8 @@ def test_legacy_manual_adapter_carries_exact_parent_claim(m,monkeypatch,module,k
     try:
         result=adapter.manual(dev,manager=m)
         assert seen==[fds] and result[0]['status']=='unknown' and 'sensitive' not in str(result)
-    finally:sched.release_check(m,'sw','*')
+    finally:
+        sched.release_check(m,'sw','*')
 
 
 def test_legacy_error_readers_mask_unclassified_detail(console):
@@ -169,7 +170,8 @@ dns_adapter.manual(dev,manager=m)
             if sched.claim_check(m,'sw','*'):
                 sched.release_check(m,'sw','*');break
             time.sleep(.05)
-        else:pytest.fail('Child exited but inherited claim did not drain')
+        else:
+            pytest.fail('Child exited but inherited claim did not drain')
     finally:
         if child.poll() is None:
             child.kill()

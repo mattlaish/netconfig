@@ -12,7 +12,7 @@ import re
 import ssl
 import time
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from urllib.parse import urlencode, quote
 from .azure_health_adapter import RESOURCE, _provider_time, SUFFIX as HEALTH_SUFFIX, API_VERSION as HEALTH_VERSION, STATES as HEALTH_STATES
 from .vcenter_adapter import ALIAS, REV, _unique
@@ -536,7 +536,7 @@ def _azure(ident,token):
     now=time.time()
     name,unit,aggregation,field,state,channel,maximum=AZURE_METRICS[ident[1]]
     def stamp(t):
-        return datetime.fromtimestamp(t,timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        return datetime.fromtimestamp(t,UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
     path=ident[2]+'/providers/Microsoft.Insights/metrics'
     query=urlencode({'api-version':'2023-10-01','metricnames':name,'metricnamespace':'Microsoft.Compute/virtualMachines','aggregation':aggregation,'interval':'PT1M','timespan':stamp(now-600)+'/'+stamp(now)})
     data=_bearer(host_for(ident),path+'?'+query,token)
@@ -646,7 +646,7 @@ def _aws_cpu(ident,creds):
     region,instance=_aws_account(ident,creds)
     now=time.time(); end=int(now//300)*300; start=end-900
     def stamp(value):
-        return datetime.fromtimestamp(value,timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        return datetime.fromtimestamp(value,UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
     root=_aws_xml(host_for(ident),region,'monitoring',{
         'Action':'GetMetricStatistics','Version':'2010-08-01','Namespace':'AWS/EC2','MetricName':'CPUUtilization',
         'Dimensions.member.1.Name':'InstanceId','Dimensions.member.1.Value':instance,

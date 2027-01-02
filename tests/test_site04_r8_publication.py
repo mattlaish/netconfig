@@ -265,7 +265,8 @@ def test_explicit_reconcile_local_commit_interruption(provision,monkeypatch,fail
                     raise OSError('fixture disk error')
                 return orig(fd,name,value)
             m.setattr(pub,'create',broken)
-        else:m.setattr(pub.os,failure,lambda *a,**k:(_ for _ in ()).throw(OSError('fixture disk error')))
+        else:
+            m.setattr(pub.os,failure,lambda *a,**k:(_ for _ in ()).throw(OSError('fixture disk error')))
         with pytest.raises(OSError):
             pub.publish(**arguments(provision))
     result=pub.reconcile_committed(**arguments(provision))

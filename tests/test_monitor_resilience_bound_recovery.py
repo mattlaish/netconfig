@@ -97,7 +97,8 @@ def stage(m,dev,rows=None,flags=FLAGS):
     assert sched.claim_check(m,dev['name'],SNMP_BUNDLE_KEY)
     try:
         return recovery.stage(m,dev,rows or snapshots(m,dev),flags,False)
-    finally:sched.release_check(m,dev['name'],SNMP_BUNDLE_KEY)
+    finally:
+        sched.release_check(m,dev['name'],SNMP_BUNDLE_KEY)
 
 
 def test_staged_actual_process_exit_resume_original_samples(m,tmp_path,monkeypatch):
@@ -145,7 +146,8 @@ def test_staged_vault_lock_and_rotation(m,tmp_path,monkeypatch):
         other.vault.set_secret('fixture-snmp',snmp_community='fixture-private-two')
         result=other.snmp_poll('sw',interfaces=False)
         assert not result['ok'] and result['reason_code']=='DEFERRED_AUTHORITY' and not count(other,'monitor_snmp_staged')
-    finally:other.close()
+    finally:
+        other.close()
 
 
 @pytest.mark.parametrize('change',['expired','payload','configuration','request'])
@@ -192,12 +194,14 @@ def test_real_sqlite_full_aborts_root_and_blocks_caught_error_writes(m):
                         conn.execute('INSERT INTO fixture_full VALUES(2,zeroblob(8388608))')
                 except sqlite3.Error as exc:
                     assert exc.sqlite_errorcode==sqlite3.SQLITE_FULL
-                else:pytest.fail('SQLite full not reproduced')
+                else:
+                    pytest.fail('SQLite full not reproduced')
                 assert not conn.in_transaction
                 with pytest.raises(RuntimeError,match='aborted'):
                     conn.execute("INSERT INTO fixture_full VALUES(3,'must not commit')")
         assert count(m,'fixture_full')==0
-    finally:conn.execute(f'PRAGMA max_page_count={prior}')
+    finally:
+        conn.execute(f'PRAGMA max_page_count={prior}')
     with conn.transaction():
         conn.execute("INSERT INTO fixture_full VALUES(4,'recovered')")
     assert count(m,'fixture_full')==1
@@ -218,7 +222,8 @@ def test_real_sqlite_full_monitor_no_saved_disposition(m):
         assert err.value.sqlite_errorcode==sqlite3.SQLITE_FULL
         assert down.get('sample_disposition')!='saved' and dict(conn.execute('SELECT * FROM monitor_current_results').fetchone())==old
         assert not m.alert_lifecycle.list()
-    finally:conn.execute(f'PRAGMA max_page_count={prior}')
+    finally:
+        conn.execute(f'PRAGMA max_page_count={prior}')
     conn.execute('DROP TRIGGER fixture_full_trigger');conn.commit()
     monitor.persist_results(m,dev,[down]);assert down['sample_disposition']=='saved'
 

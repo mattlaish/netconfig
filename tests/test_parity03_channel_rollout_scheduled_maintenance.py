@@ -2,7 +2,7 @@
 import json
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 import pytest
 from test_web_ux import console, _device
 from test_parity03_inheritance_discovery import setup, apply
@@ -73,7 +73,8 @@ def test_rollout_stale_review(console,change):
         apply(m,'device','b')
     elif change=='target-removed':
         m.inv.upsert(name='b',monitor_ports='tcp/26')
-    else:m.settings['optional_policy_inheritance']=False
+    else:
+        m.settings['optional_policy_inheritance']=False
     with pytest.raises(ValueError):
         policy.apply_channel_rollout(m,p,'tester')
     assert m.channels.get(b['id'])['primary_channel']=='state'
@@ -162,14 +163,14 @@ def test_scheduled_scope_revoked_on_authority_change(console):
 
 def test_scheduled_http_utc_preview_and_apply(console):
     m=hierarchy(console);admin=console.session()
-    start=datetime.fromtimestamp(time.time()+600,timezone.utc).strftime('%Y-%m-%dT%H:%M')
+    start=datetime.fromtimestamp(time.time()+600,UTC).strftime('%Y-%m-%dT%H:%M')
     form={'csrf':'ux-csrf','action':'group-preview','group':'root','name':'Future','minutes':'20','reason':'reviewed','start_utc':start}
     code,_,body=console.request('POST','/maintenance-add',form,token=admin)
     assert code==200 and 'Review group maintenance' in body and 'UTC' in body
     token=re.search(r'name=token value="([^"]+)"',body)[1]
     assert console.request('POST','/maintenance-add',{'csrf':'ux-csrf','action':'group-apply','token':token},token=admin)[0] in (302,303)
     rows=m.db.list_maintenance_windows()
-    assert len(rows)==2 and all(r['start_ts']==datetime.strptime(start,'%Y-%m-%dT%H:%M').replace(tzinfo=timezone.utc).timestamp() for r in rows)
+    assert len(rows)==2 and all(r['start_ts']==datetime.strptime(start,'%Y-%m-%dT%H:%M').replace(tzinfo=UTC).timestamp() for r in rows)
 
 
 def test_weekly_local_schedule_materialized_fixed_scope(console):

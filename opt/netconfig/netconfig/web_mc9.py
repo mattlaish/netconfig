@@ -203,7 +203,7 @@ class WebMC9Mixin:
                       'Changes is off. Requests are retained.')
             approval = '<div class="sensor-grid dash-kpis">' + card("warn" if pending_total else "ok", "Waiting for approval", pending_total, detail) + '</div>'
         if show_alerts or show_incidents:
-            alert_detail = ((f'<a href="/alerts?view=active">open alerts</a>' if show_alerts else "")
+            alert_detail = (('<a href="/alerts?view=active">open alerts</a>' if show_alerts else "")
                             + (" · " if show_alerts and show_incidents else "")
                             + (f'<a href="/incidents">{int(data.get("active_incident_count") or 0)} active incident(s)</a>'
                                if show_incidents else ""))

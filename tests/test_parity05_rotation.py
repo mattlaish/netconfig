@@ -1,5 +1,7 @@
 """Original NTF-05 calendar rotation and delegated graphical editor."""
-import html,json,re
+import html
+import json
+import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 import pytest

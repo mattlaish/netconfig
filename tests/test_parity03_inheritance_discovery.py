@@ -93,7 +93,8 @@ def test_scheduler_consumes_effective_interval(console):
         assert sorted(s.due.values())==[60,180]
         m.settings['monitor_poll_interval']=0;s.tick()
         assert not s.due and not s.active
-    finally:s.close()
+    finally:
+        s.close()
 
 
 def test_rename_retains_selected_policy(console):

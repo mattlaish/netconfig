@@ -13,7 +13,7 @@ STATES = ('UP', 'DOWN')
 
 def build(groups, start, end):
     runs = []
-    for (a, x), (b, y) in zip(groups, groups[1:]):
+    for (a, x), (b, y) in zip(groups, groups[1:], strict=False):
         if (not start <= b < end or not detail._linked(a, x, b, y) or
                 x['site_scope'] != y['site_scope'] or
                 x['state'] not in STATES or y['state'] not in STATES):

@@ -4,6 +4,11 @@ The existing inventory fields remain the execution authority. Preserve legacy
 identity and parser behavior. No network or credential I/O is performed here.
 """
 from . import appmon, portmon
+import hashlib
+import json
+import re
+import time
+import uuid
 
 
 def advanced_checks(dev, *, strict=False):
@@ -39,11 +44,6 @@ def saved_targets(dev, types):
 
 # Configuration storage only. No dispatch, credential resolution or network I/O.
 # The legacy fields remain the execution authority until separately qualified.
-import hashlib
-import json
-import re
-import time
-import uuid
 
 _STORAGE_KEY = 'monitor_checks_config_migration'
 _STORAGE_VALUE = 'legacy-config-v1'

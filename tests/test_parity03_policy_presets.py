@@ -218,7 +218,8 @@ def test_legacy_sqlite_additive_policy_migration(tmp_path):
         assert r['interval_seconds']==120 and r['link_delay_seconds'] is None
         w=db.active_maintenance_window('x',50)
         assert w['name']=='legacy' and w['policy_batch']==''
-    finally:db.close()
+    finally:
+        db.close()
 
 
 @pytest.mark.parametrize('preset',list(PRESETS))

@@ -8,6 +8,7 @@ from urllib.parse import urlencode
 import pytest
 from netconfig.db import Database
 from netconfig import web_traffic_health as review
+from test_web_ux import console
 
 NOW = datetime.fromisoformat('2026-12-13T12:30:00+08:00').timestamp()
 HOUR = '2026-12-13T11:00'
@@ -79,7 +80,8 @@ def test_projection_and_read_only_snapshot(local):
     c._c.set_authorizer(authorizer)
     try:
         assert review.compare(local,'a','1',HOUR,now=NOW)[0]['health_count']==1
-    finally:c._c.set_authorizer(None)
+    finally:
+        c._c.set_authorizer(None)
     assert tuple(c._c.iterdump())==before
 
 
@@ -132,7 +134,6 @@ def test_real_existing_http_route(console):
     assert 'no-store' in headers.get('Cache-Control','') and 'http/200: 1' in body and '10 (1/1 numeric)' in body
     assert 'private-target' not in body
 
-from test_web_ux import console
 
 
 def test_exact_cap_and_hour_crossing_midnight(local,monkeypatch):

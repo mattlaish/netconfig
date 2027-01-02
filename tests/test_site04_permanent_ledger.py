@@ -276,12 +276,14 @@ def test_snapshot_restore_historical_not_pairing_authority(tmp_path,monkeypatch)
         emit(s,cfg,j['lldp'],adj_report('lldp',((1,1,'a'),(2,2,'b'))))
         emit(s,cfg,j['lldp'],adj_report('lldp',((1,1,'a'),),up=120),2)
         before=records(m);assert len(before)==1
-    finally:m.close()
+    finally:
+        m.close()
     snap=tmp_path/'snap';assert snapshot(home,snap)['verified']
     m=manager(home)
     try:
         assert records(m)==before
-    finally:m.close()
+    finally:
+        m.close()
     assert restore(home,snap)['collector_repair_required']
     m=manager(home)
     try:
@@ -289,7 +291,8 @@ def test_snapshot_restore_historical_not_pairing_authority(tmp_path,monkeypatch)
         m.unlock_vault(PW)
         with pytest.raises(PermissionError):
             assignment(Sites(m),cfg)
-    finally:m.close()
+    finally:
+        m.close()
 
 
 @pytest.mark.parametrize('case',['epoch','mode','stale'])

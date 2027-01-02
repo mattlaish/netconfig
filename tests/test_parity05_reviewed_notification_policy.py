@@ -1,5 +1,7 @@
 """Reviewed DB authority, scope inheritance, and linked automatic recovery."""
-import html,json,re
+import html
+import json
+import re
 import pytest
 from netconfig import notification_policy as np
 from test_parity05_notification_policy import active_case,config,transport,A,B,E
@@ -266,7 +268,8 @@ def test_persisted_authority_and_receipts_survive_offline_rebuild(tmp_path,monke
     reopened=Database(str(target))
     try:
         assert np.route(np.read(settings,reopened.conn),'ALERT_OPEN',100)[0]==[B]
-    finally:reopened.close()
+    finally:
+        reopened.close()
 
 
 def test_permanent_refusal_and_retry_exhaustion(console,monkeypatch):
@@ -281,7 +284,8 @@ def test_permanent_refusal_and_retry_exhaustion(console,monkeypatch):
 
 
 def test_actual_loopback_smtp_partial_and_retry_envelope():
-    import socketserver,threading
+    import socketserver
+    import threading
     from netconfig import mailer
     accepted=[]
     class SMTPFixture(socketserver.StreamRequestHandler):
@@ -301,7 +305,8 @@ def test_actual_loopback_smtp_partial_and_retry_envelope():
                 elif upper.startswith('RCPT TO:'):
                     if B in line and not accepted:
                         response=b'450 temporary refusal\r\n'
-                    else:response=b'250 recipient\r\n';current.append(B if B in line else A)
+                    else:
+                        response=b'250 recipient\r\n';current.append(B if B in line else A)
                 elif upper=='DATA':
                     self.wfile.write(b'354 finish with dot\r\n');self.wfile.flush()
                     while True:
@@ -313,7 +318,8 @@ def test_actual_loopback_smtp_partial_and_retry_envelope():
                     accepted.append(current[:]);response=b'250 queued\r\n'
                 elif upper=='QUIT':
                     self.wfile.write(b'221 bye\r\n');self.wfile.flush();return
-                else:response=b'250 ok\r\n'
+                else:
+                    response=b'250 ok\r\n'
                 self.wfile.write(response);self.wfile.flush()
     with socketserver.TCPServer(('127.0.0.1',0),SMTPFixture) as server:
         thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
@@ -322,4 +328,5 @@ def test_actual_loopback_smtp_partial_and_retry_envelope():
             assert mailer.send_mail_receipts(settings,'fixture','body')=={A:('ACCEPTED',None),B:('RETRY',450)}
             assert mailer.send_mail_receipts(dict(settings,smtp_to=B),'fixture','body')=={B:('ACCEPTED',None)}
             assert accepted==[[A],[B]]
-        finally:server.shutdown();thread.join(timeout=5)
+        finally:
+            server.shutdown();thread.join(timeout=5)

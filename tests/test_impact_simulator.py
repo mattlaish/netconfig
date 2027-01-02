@@ -1,4 +1,5 @@
-import os, sys
+import os
+import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'opt', 'netconfig'))
 from netconfig.analytics.impact import ImpactSimulator
 

@@ -4,7 +4,12 @@ debug.py -- Diagnostic and support bundle framework.
 Creates redacted, deterministic support bundles. Secrets are never copied.
 """
 from __future__ import annotations
-import hashlib, json, os, tarfile, tempfile, shutil
+import hashlib
+import json
+import os
+import tarfile
+import tempfile
+import shutil
 from datetime import datetime, UTC
 from pathlib import Path
 

@@ -6,6 +6,7 @@ from netconfig import site_snmp as site, site_snmp_controller as controller, sit
 from netconfig import site04_vendor_identity as vi
 from test_site_snmp import job
 from test_site_snmp_controller import setup, assignment, send, samples, result, facts, CPU
+from test_web_ux import console, _device
 
 ROOTS=[{'root':'1.3.6.1.4.1.9','max_values':2},{'root':'1.3.6.1.4.1.10','max_values':2}]
 
@@ -196,7 +197,6 @@ def test_duplicate_typed_mapping_and_oid_provenance(setup):
     assert vi.unique_specs([spec,{**spec,'evidence_oids':('1.3.6.9',)}])==[]
 
 
-from test_web_ux import console, _device
 
 
 def test_raw_identity_history_admin_http(console,monkeypatch):

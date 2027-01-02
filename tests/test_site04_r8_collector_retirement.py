@@ -106,7 +106,8 @@ def test_partial_or_unsafe_marker_always_denies(protected, kind):
         path.write_bytes(b'not-json')
     elif kind == 'symlink':
         path.symlink_to('missing')
-    else: path.mkdir()
+    else:
+        path.mkdir()
     with pytest.raises(PermissionError):
         admitted()
     with pytest.raises((OSError, ValueError)):
@@ -127,7 +128,8 @@ def test_invalid_enrollment_fails_closed(protected, kind):
         path.chmod(0o666)
     elif kind == 'hardlink':
         os.link(path,policy/'alias')
-    else: path.unlink(); path.mkdir()
+    else:
+        path.unlink(); path.mkdir()
     with pytest.raises(PermissionError):
         admitted()
 
@@ -304,7 +306,8 @@ def test_snapshot_restore_cannot_reenable_retired_site(protected,tmp_path):
     m,s,cfg=create_fixture(home)
     try:
         assert s.assignment(cfg['site'],cfg['token'],cfg['instance'])['jobs']
-    finally: m.close()
+    finally:
+        m.close()
     assert snapshot(home,snap)['verified']
     retire(protected)
     assert restore(home,snap)['restored']
@@ -317,7 +320,8 @@ def test_snapshot_restore_cannot_reenable_retired_site(protected,tmp_path):
             s.configure('branch','Branch',['sw'],'test')
         assert s.all()[0]['status']=='Retirement HOLD'
         assert assigned_devices(m)=={'sw'}
-    finally: m.close()
+    finally:
+        m.close()
 
 
 def test_actual_snmp_credential_dispatch_retired(snmp_setup, protected, monkeypatch):
@@ -367,4 +371,5 @@ def test_enrolled_agent_without_site_fails_closed(protected, tmp_path):
     a=Agent({'generation':'generation'},spool,transport=unexpected,process_factory=unexpected)
     try:
         assert a.tick()['state']=='Collector retirement HOLD'
-    finally: a.close(); spool.close()
+    finally:
+        a.close(); spool.close()

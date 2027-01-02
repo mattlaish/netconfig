@@ -20,7 +20,7 @@ _NOISE_PREFIXES = (
 class Node:
     text: str
     indent: int = 0
-    children: list["Node"] = field(default_factory=list)
+    children: list[Node] = field(default_factory=list)
 
 
 def clean_lines(text):

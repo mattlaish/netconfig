@@ -6,7 +6,6 @@ No live execution, boot integration, re-enable or fencing authority implied.
 """
 import argparse
 import os
-from pathlib import Path
 import signal
 import socket
 import subprocess
@@ -48,8 +47,7 @@ def batch(pin, interfaces):
 
 
 def nft(*args, data=None):
-    result = subprocess.run([NFT,'-j',*args],input=data,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
-                            env={'PATH':'/usr/sbin:/usr/bin','LANG':'C','LC_ALL':'C'},timeout=10,check=True)
+    result = subprocess.run([NFT,'-j',*args],input=data,capture_output=True,env={'PATH':'/usr/sbin:/usr/bin','LANG':'C','LC_ALL':'C'},timeout=10,check=True)
     if len(result.stdout)>LIMIT or len(result.stderr)>LIMIT:
         raise ValueError('Firewall response outside budget')
     return result.stdout
@@ -166,7 +164,8 @@ def main(argv=None):
     except Exception:
         print('HOLD: gateway retirement refused or interrupted',file=sys.stderr)
         return 2
-    finally: signal.alarm(0)
+    finally:
+        signal.alarm(0)
 
 
 if __name__=='__main__':

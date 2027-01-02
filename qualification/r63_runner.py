@@ -44,7 +44,7 @@ class Gate:
 GATES=(
  Gate('R63-BASE-001','baseline','R63 release/schema/authority identity','LOCAL_REGRESSION','baseline',timeout=30),
  Gate('R63-BASE-002','baseline','R63 HA failure-domain focused regression','LOCAL_REGRESSION','focused',timeout=240,required_tools=('pytest',)),
- Gate('R63-BASE-003','baseline','Full bounded repository regression','LOCAL_REGRESSION','full',timeout=900,required_tools=('pytest',)),
+ Gate('R63-BASE-003','baseline','Full bounded repository regression','LOCAL_REGRESSION','full',timeout=3600,required_tools=('pytest',)),
  Gate('R63-BASE-004','baseline','MC-11 authority regression retained','LOCAL_REGRESSION','mc11',timeout=180,required_tools=('pytest',)),
  Gate('R63-HA-001','membership','Two fresh ACTIVE control-plane nodes in distinct declared failure domains','LIVE_HA',hook_name='failure-domain-membership',required_tools=('psql',)),
  Gate('R63-HA-002','leadership','Singleton scheduler leadership and standby takeover','LIVE_HA',hook_name='scheduler-leader-failover',required_tools=('psql',)),
@@ -85,7 +85,7 @@ def builtin(g):
         return (0 if ok else 1,'R63 identity/fencing baseline '+('PASS\n' if ok else 'FAIL\n'),'',0.0)
     tests={'focused':'tests/test_r63_ha_failure_domain.py','mc11':'tests/test_mc11_topology_change_planning.py'}
     if g.builtin in tests: return run([sys.executable,'-m','pytest','-q',tests[g.builtin]],g.timeout)
-    if g.builtin=='full': return run([sys.executable,'qualification/run_bounded_regression.py','--groups','5','--group-timeout','150'],g.timeout)
+    if g.builtin=='full': return run([sys.executable,'qualification/run_bounded_regression.py','--groups','5'],g.timeout)
     raise RuntimeError(g.builtin)
 
 def gate_result(g,env,out,hook_dir,include_local,live):

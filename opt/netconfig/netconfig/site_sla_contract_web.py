@@ -1,5 +1,5 @@
 """Existing admin/CSRF-protected console for prospective Site SLA contracts."""
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import time
 from .history_rollup import day_start
 from urllib.parse import urlencode
@@ -12,7 +12,7 @@ DEFAULTS={'days':'30','shifts':'09:00-17:00','weekdays':'1,2,3,4,5','holidays':'
 
 
 def _time(stamp):
-    return datetime.fromtimestamp(stamp,timezone.utc).isoformat(timespec='seconds')
+    return datetime.fromtimestamp(stamp,UTC).isoformat(timespec='seconds')
 
 
 def _pct(v):

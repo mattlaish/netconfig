@@ -35,7 +35,8 @@ def lab(setup, tmp_path, monkeypatch, request):
         fd=os.open(path,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
         try:
             yield fd
-        finally: os.close(fd)
+        finally:
+            os.close(fd)
     monkeypatch.setattr(l,'SECRET_DIR',secrets)
     monkeypatch.setattr(l,'root_directory',scratch_parent)
     monkeypatch.setattr(q,'host_mountinfo',lambda:MOUNT)

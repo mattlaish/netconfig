@@ -101,7 +101,7 @@ def test_actual_collector_uuid_bracket(monkeypatch,mode):
         if e.identity.ENGINE_ID in oids:
             ids.append(1);boot=2 if mode=='epoch' and len(ids)>1 else 1
             kw['v3']._engines[(host,161)]=(engine,boot,100)
-            return list(zip(oids,[engine,boot,100+len(ids)]))
+            return list(zip(oids,[engine,boot,100+len(ids)], strict=False))
         if oids==[e.LAST_CHANGE]:
             return [(e.LAST_CHANGE,20)]
         return [('.'+o,v) for o,v in r['evidence']['local']]
@@ -137,7 +137,8 @@ def enabled_setup(setup,monkeypatch,*,capture=True):
     old=j['identity'];monkeypatch.setenv(e.UUID_ENV,'1')
     if capture:
         monkeypatch.setenv(ledger.FLAG,'1')
-    else:monkeypatch.delenv(ledger.FLAG,raising=False)
+    else:
+        monkeypatch.delenv(ledger.FLAG,raising=False)
     assert 'identity' not in assignment(s,cfg,allow_entity_lifecycle=True)
     j=assignment(s,cfg,allow_entity_lifecycle=True,allow_entity_uuid=True)['identity']
     assert j[e.UUID_FLAG] and j['key']!=old['key']

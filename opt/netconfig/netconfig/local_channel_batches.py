@@ -3,7 +3,7 @@
 No device operations. Store only policy values and identity digests, never
 resource targets, connection settings, observations or credential material.
 """
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import json
 import re
@@ -52,7 +52,7 @@ def initialize(db):
     with db.conn.transaction():
         if not _schema(db.conn):
             db.conn.execute(_DDL)
-            db.conn.execute('INSERT INTO storage_meta(key,value,updated_ts) VALUES(?,?,?)', (_KEY, '1', datetime.now(timezone.utc).timestamp()))
+            db.conn.execute('INSERT INTO storage_meta(key,value,updated_ts) VALUES(?,?,?)', (_KEY, '1', datetime.now(UTC).timestamp()))
 
 
 def migrate(source, target):
@@ -78,7 +78,7 @@ def authorize(manager, actor):
 
 
 def _id(value, length=32):
-    return isinstance(value, str) and re.fullmatch('[0-9a-f]{%d}' % length, value) is not None
+    return isinstance(value, str) and re.fullmatch(f'[0-9a-f]{{{length}}}', value) is not None
 
 
 def _policy(primary, limits, revision):
@@ -122,7 +122,7 @@ def _validate_payload(payload):
 def _append(manager, actor, batch, payload, restored_from=None):
     _validate_payload(payload)
     row = dict(id=batch, restored_from=restored_from, actor=actor,
-               saved_at=datetime.now(timezone.utc).isoformat(), payload=_json(payload))
+               saved_at=datetime.now(UTC).isoformat(), payload=_json(payload))
     manager.db.conn.execute('INSERT INTO '+_TABLE+'(id,restored_from,actor,saved_at,payload) VALUES(?,?,?,?,?)', tuple(row.values()))
     manager.db.audit(actor, _ACTION, batch, _detail(row))
     if restored_from:
@@ -175,7 +175,7 @@ def _history_item(conn, batch):
         actual = row['payload']['targets']
         if len(expected) != len(actual):
             raise ValueError('Invalid Channel batch restore lineage.')
-        for a,b in zip(expected,actual):
+        for a,b in zip(expected,actual, strict=False):
             if any(a[k] != b[k] for k in ('id','device','identity','definitions')) or b['before'] != a['after'] or any(b['after'][k] != a['before'][k] for k in ('primary','limits')):
                 raise ValueError('Invalid Channel batch restore lineage.')
     child = conn.execute('SELECT id FROM '+_TABLE+' WHERE restored_from=?', (batch,)).fetchone()

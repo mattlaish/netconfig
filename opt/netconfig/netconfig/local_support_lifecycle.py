@@ -3,7 +3,7 @@ import hashlib
 import json
 import math
 import re
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
 from .local_storage import copy_rows, is_postgres, pg_initialize, pg_verify, serialize, supported
 from .support_lifecycle_review import review, MAX_ROWS, PRODUCT_HEADER, REFERENCE_HEADER
@@ -68,7 +68,7 @@ def initialize(db):
             if not _schema(db.conn):
                 db.conn.execute(_DDL)
                 db.conn.execute('INSERT INTO storage_meta(key,value,updated_ts) VALUES(?,?,?)',
-                                (_KEY, '1', datetime.now(timezone.utc).timestamp()))
+                                (_KEY, '1', datetime.now(UTC).timestamp()))
 
 
 def contains_local_data(conn):
@@ -164,7 +164,7 @@ class Lifecycle:
                 raise ValueError('Lifecycle history or audit mismatch.')
             try:
                 at = datetime.fromisoformat(row['saved_at'])
-                if at.utcoffset() != timezone.utc.utcoffset(None) or at.isoformat() != row['saved_at']:
+                if at.utcoffset() != UTC.utcoffset(None) or at.isoformat() != row['saved_at']:
                     raise ValueError
             except (ValueError, TypeError):
                 raise ValueError('Invalid lifecycle history time.') from None
@@ -209,7 +209,7 @@ class Lifecycle:
         with self.conn.read_transaction():
             self._authorize(actor)
             rows = self._history(); state = self._state(rows)
-            report = _report(state, datetime.now(timezone.utc).date())
+            report = _report(state, datetime.now(UTC).date())
             links = []
             for name, link in sorted(state['links'].items()):
                 try:
@@ -227,7 +227,7 @@ class Lifecycle:
             self._authorize(actor); rows = self._history()
             if _rev(expected) != len(rows):
                 raise ValueError('Lifecycle revision changed; reopen review.')
-            state = self._state(rows); keys = _keys(_report(state, datetime.now(timezone.utc).date()))
+            state = self._state(rows); keys = _keys(_report(state, datetime.now(UTC).date()))
             i = _rev(index)
             if i >= len(keys):
                 raise ValueError('Choose an exact catalog product.')
@@ -240,7 +240,7 @@ class Lifecycle:
             if _rev(expected) != len(rows):
                 raise ValueError('Lifecycle revision changed; reopen review.')
             state = self._state(rows); before = _json(state); n = len(rows) + 1
-            now = datetime.now(timezone.utc); restored = None
+            now = datetime.now(UTC); restored = None
             if operation == 'catalog':
                 state.update(products=products, references=references, catalog_revision=n)
                 if rows and all(state[k] == rows[-1]['state'][k] for k in ('products','references')):

@@ -98,7 +98,7 @@ def validate(row):
     expected=ROOTS if count else (TABLE,*ROOTS)*2
     if not isinstance(boundaries,list) or len(boundaries)!=len(expected):
         raise ValueError('Missing explicit boundaries')
-    for root, successor in zip(expected,boundaries):
+    for root, successor in zip(expected,boundaries, strict=False):
         if count:
             _outside(root,root+'.'+rows[-1]['index'],successor)
         else:
@@ -113,7 +113,7 @@ def _next_many(job,kwargs,cursors):
     if len(pairs)!=len(cursors):
         raise ValueError('Incomplete successor')
     out=[]
-    for cursor,(oid,val) in zip(cursors,pairs):
+    for cursor,(oid,val) in zip(cursors,pairs, strict=False):
         if not isinstance(oid,str) or val is None:
             raise ValueError('Exception successor is not a boundary')
         oid=oid.lstrip('.')
@@ -142,14 +142,14 @@ def probe(job,kwargs,row,count):
         for item in rows:
             pairs=_next_many(job,kwargs,cursors)
             expected=[root+'.'+item['index'] for root in ROOTS]
-            if [oid for oid,_ in pairs]!=expected or any(type(val) is not int or val!=item[name] for (oid,val),name in zip(pairs,route.COLUMNS)):
+            if [oid for oid,_ in pairs]!=expected or any(type(val) is not int or val!=item[name] for (oid,val),name in zip(pairs,route.COLUMNS, strict=False)):
                 raise ValueError('Repeated core scan differs')
             cursors=expected
-        for root,cursor,(oid,_) in zip(ROOTS,cursors,_next_many(job,kwargs,cursors)):
+        for root,cursor,(oid,_) in zip(ROOTS,cursors,_next_many(job,kwargs,cursors), strict=False):
             _outside(root,cursor,oid)
             boundaries.append(oid)
     else:
-        for name,root in zip(route.COLUMNS,ROOTS):
+        for name,root in zip(route.COLUMNS,ROOTS, strict=False):
             cursor=root
             for item in rows:
                 oid,val=_next(job,kwargs,cursor)

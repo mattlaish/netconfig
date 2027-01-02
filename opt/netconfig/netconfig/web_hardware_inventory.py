@@ -59,7 +59,7 @@ def export_rows(manager):
             continue
         facts = manager.inv.get_facts(dev["name"]) or {}
         for i in device_inventory(manager, dev["name"]):
-            seen = (dt.datetime.fromtimestamp(i["observed_at"], dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            seen = (dt.datetime.fromtimestamp(i["observed_at"], dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
                     if i["observed_at"] else "")
             yield {"device": dev["name"], "host": dev["host"], "class": i["class"], "index": i["index"],
                    "name": i["name"], "description": i["descr"], "model": i["model"], "serial": i["serial"],

@@ -6,6 +6,7 @@ from netconfig import site04_entity as e, site_snmp as site, snmp, topology
 from netconfig import site_snmp_controller as ctrl
 from test_site_snmp import job
 from test_site_snmp_controller import setup, assignment, send, samples
+from test_site_collectors import console
 
 
 def component(cls,parent,pos,serial,model=b'model',manufacturer=b'Acme'):
@@ -144,7 +145,7 @@ def test_actual_collect(monkeypatch,mode):
     def get(host,oids,**kw):
         if e.identity.ENGINE_ID in oids:
             ids.append(1);boot=2 if mode=='epoch' and len(ids)>1 else 1;kw['v3']._engines[(host,161)]=(engine,boot,100)
-            return list(zip(oids,[engine,boot,100+len(ids)]))
+            return list(zip(oids,[engine,boot,100+len(ids)], strict=False))
         if oids==[e.LAST_CHANGE]:
             changes.append(1);return [(e.LAST_CHANGE,20+len(changes) if mode=='last_change' else 20)]
         return [('.'+o,v) for o,v in r['evidence']['local']]
@@ -199,7 +200,6 @@ def test_controller_history(setup,monkeypatch,scenario):
     assert any(x['state']=='reported_identity_changed_at_slot' for x in v['events'])==(scenario=='replacement')
     assert v['prior_seq']==(1 if scenario=='replacement' else None)
 
-from test_site_collectors import console
 
 
 def test_admin_history_view(console,monkeypatch):

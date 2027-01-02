@@ -1374,7 +1374,7 @@ class Manager:
         if resumed is not None:
             snapshots,saved=resumed
             try:
-                samples=next((value for snapshot,value in zip(snapshots,saved) if snapshot[0]=="interfaces"),None)
+                samples=next((value for snapshot,value in zip(snapshots,saved, strict=False) if snapshot[0]=="interfaces"),None)
                 if samples:
                     backend=self._history_backend()
                     if backend is not None:
@@ -1520,7 +1520,7 @@ class Manager:
             # External feeds and noncanonical metrics are best-effort and
             # strictly after the root commit. No remote success is inferred.
             try:
-                samples=next((value for snapshot,value in zip(batch,saved) if snapshot[0]=="interfaces"),None)
+                samples=next((value for snapshot,value in zip(batch,saved, strict=False) if snapshot[0]=="interfaces"),None)
                 if samples:
                     backend=self._history_backend()
                     if backend is not None:

@@ -135,7 +135,8 @@ def test_fdb_negative_hint_parity(monkeypatch,change):
         diagnostic['resources']=sorted(diagnostic['resources']+[['q_bridge_fdb',INDEX,'missing_join']])
     elif change=='missing_table':
         diagnostic['tables'].pop('bridge_fdb')
-    else:diagnostic['resources_truncated']=True
+    else:
+        diagnostic['resources_truncated']=True
     r[0]['detail']=q.encode_resources(diagnostic['reason'],diagnostic['tables'],diagnostic['resources'],diagnostic.get('resources_truncated',False))
     assert not d.invalid_fdb_scopes(j,{},r[0]) and d.archived('vlan_fdb',r[0]) is None
     with pytest.raises(ValueError):

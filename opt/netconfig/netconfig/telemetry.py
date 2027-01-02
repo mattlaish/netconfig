@@ -262,7 +262,7 @@ class TelemetryService:
 
     @staticmethod
     def _flatten_scalars(value, prefix="$", *, limit=_MAX_POINTS_PER_RECORD):
-        points = []
+        points: list[tuple[str, str, float | None, str]] = []
 
         def walk(node, path):
             if len(points) >= limit:
@@ -485,7 +485,7 @@ class TelemetryService:
 
     def daily(self, sid, value_path=None):
         from .history_rollup import read_daily
-        identity = {"subscription_id": int(sid)}
+        identity: dict[str, object] = {"subscription_id": int(sid)}
         if value_path:
             identity["value_path"] = str(value_path)
         return read_daily(self.conn, "telemetry_points", identity=identity)

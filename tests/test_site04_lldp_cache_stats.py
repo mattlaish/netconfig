@@ -79,7 +79,8 @@ def test_collect_stats_bracket(monkeypatch,mode):
     assert (a.FIELD in rows[0])==(mode in {'stable','empty'})
     if mode in {'stable','empty'}:
         assert rows==[expected] and len(calls)==2
-    else:assert rows==[base]
+    else:
+        assert rows==[base]
 
 
 def configure(m,monkeypatch):
@@ -118,7 +119,8 @@ def test_admission_and_history(setup,monkeypatch,mode):
     if mode in {'increase','unchanged'}:
         assert stats['prior_seq']==1 and stats['comparison']=='nondecreasing_reported_samples'
         assert stats['observed_difference']['ageouts']==(1 if mode=='increase' else 0)
-    else:assert stats['prior_seq'] is None and stats['observed_difference'] is None
+    else:
+        assert stats['prior_seq'] is None and stats['observed_difference'] is None
     assert m.db.get_neighbors('sw')==original
 
 
@@ -207,15 +209,15 @@ def test_full_collector_wire(monkeypatch):
     def get(host,oids,**kw):
         if a.identity.ENGINE_ID in oids:
             epochs.append(1);kw['v3']._engines[(host,j['port'])]=(engine,1,100)
-            return list(zip(oids,[engine,1,99+len(epochs)]))
+            return list(zip(oids,[engine,1,99+len(epochs)], strict=False))
         if oids==list(a.STATS_OIDS.values()):
-            scalar_reads.append(1);return list(zip(oids,values().values()))
+            scalar_reads.append(1);return list(zip(oids,values().values(), strict=False))
         if oids==[a.PORT_AGEOUT_ROOT+'.1',a.PORT_AGEOUT_ROOT+'.2']:
-            port_reads.append(1);return list(zip(oids,[2,1]))
+            port_reads.append(1);return list(zip(oids,[2,1], strict=False))
         if oids[0]==a.topology.LLDP_LOCAL_IDENTITY['chassis_id_subtype']:
-            return list(zip(oids,[7,b'sw']))
+            return list(zip(oids,[7,b'sw'], strict=False))
         idx=oids[0].rsplit('.',1)[1]
-        return list(zip(oids,[5,('Gi'+idx).encode()]))
+        return list(zip(oids,[5,('Gi'+idx).encode()], strict=False))
     def next_(host,params,oids,*args):
         cursor=oids[0].lstrip('.');root=a.TABLE['lldp'] if cursor.startswith(a.TABLE['lldp']) else a.PORT_ROOT['lldp']
         pool=remote if root==a.TABLE['lldp'] else configs

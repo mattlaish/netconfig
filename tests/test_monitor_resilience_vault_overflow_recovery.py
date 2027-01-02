@@ -101,7 +101,8 @@ def test_legacy_vault_waiter_restart_and_rotation(m,monkeypatch,tmp_path):
         assert count(other,'cloud_budget_waiters')==0
         assert all(r[0]==0 for r in other.db.conn.execute('SELECT next_ts FROM cloud_read_budget'))
         assert json.loads(az.reserve(other,job))['profile']==VAULT_PROFILE
-    finally:other.close()
+    finally:
+        other.close()
 
 
 def test_legacy_vault_waiter_bucket_mismatch_refused(m,monkeypatch):
@@ -142,7 +143,8 @@ def test_legacy_vault_manual_waiter_resumes_after_unlock(m,monkeypatch,tmp_path)
         s.tick(legacy=False);s.tick(legacy=False)
         assert calls==[job['key']] and count(other,'monitor_results')==1
         assert count(other,'cloud_budget_waiters')==0
-    finally:s.close();other.close()
+    finally:
+        s.close();other.close()
 
 
 def test_pending_old_credential_cannot_be_replaced_by_fresh_proof(m):
@@ -178,7 +180,7 @@ def test_projection_overflow_summary_accumulates_and_expires(console,monkeypatch
     monkeypatch.setattr(p,'MAX_PROJECTION_GAPS',1)
     before=(count(m,'sensor_observations'),count(m,'sensor_channel_samples'))
     for value in (1,2):
-        p.central_aggregate_projection(m,lambda:projection(m,value))
+        p.central_aggregate_projection(m,lambda value=value:projection(m,value))
     assert before==(count(m,'sensor_observations'),count(m,'sensor_channel_samples'))
     assert len(projection_gaps(m))==1
     row=dict(m.db.conn.execute('SELECT * FROM monitor_projection_gap_overflow').fetchone())
@@ -267,7 +269,8 @@ def test_atomic_full_snmp_manager_acquisition_and_postcommit_feed(m,monkeypatch)
 
 
 def test_atomic_full_cycle_process_death_preserves_old_snapshot(m,tmp_path):
-    import subprocess,sys
+    import subprocess
+    import sys
     from pathlib import Path
     _device(m,'sw','192.0.2.1',snmp_version='v2c');dev=m.inv.get('sw')
     old=bundle(time.time()-20)
@@ -315,7 +318,8 @@ def test_legacy_sensor_event_public_api_cli_export_preserves_evidence(m,capsys):
         assert len(exported['events'])==1 and exported['events'][0]['id']==event['id']
         assert 'fixture-legacy-private' not in str(exported)
         assert m.events.get(event['id'])==original and 'fixture-legacy-private' in str(original)
-    finally:server.shutdown();server.server_close();thread.join(timeout=5)
+    finally:
+        server.shutdown();server.server_close();thread.join(timeout=5)
 
 
 def test_new_device_facts_transition_never_bridges_raw_diagnostic(m):

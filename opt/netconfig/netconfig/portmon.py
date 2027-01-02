@@ -64,7 +64,7 @@ def check_tcp(host, port, timeout=1.5):
     try:
         s.connect((host, port))
         return {"state": "open", "ms": round((time.time() - t0) * 1000)}
-    except socket.timeout:
+    except TimeoutError:
         return {"state": "filtered", "ms": None}
     except ConnectionRefusedError:
         return {"state": "closed", "ms": round((time.time() - t0) * 1000)}
@@ -93,10 +93,12 @@ def check_udp(host, port, timeout=1.5):
         packet, state = probe.build(addr[0]) if probe else (b"\x00", None)
         any_port = bool(probe and probe.reply_from_any_port)
         if any_port:
-            send = lambda: s.sendto(packet, addr)
+            def send():
+                return s.sendto(packet, addr)
         else:
             s.connect(addr)
-            send = lambda: s.send(packet)
+            def send():
+                return s.send(packet)
         start = time.monotonic()
         deadline, resend = start + timeout, start + timeout / 2
         send()
@@ -117,7 +119,7 @@ def check_udp(host, port, timeout=1.5):
                         continue            # only the device itself may answer
                 else:
                     data = s.recv(4096)
-            except socket.timeout:
+            except TimeoutError:
                 continue
             ms = round((time.monotonic() - start) * 1000)
             if probe is None:

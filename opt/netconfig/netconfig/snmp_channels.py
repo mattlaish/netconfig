@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import math
 import re
 import time
 from dataclasses import asdict

@@ -6,6 +6,7 @@ from netconfig import site04_adjacency as a, site_snmp as site, snmp, site_snmp_
 from netconfig import site_snmp_controller as ctrl
 from test_site_snmp import job
 from test_site_snmp_controller import setup, assignment, send, samples
+from test_site_collectors import console
 
 IDENT={'engine':'a'*64,'boots':1}
 
@@ -122,14 +123,14 @@ def test_actual_collect(monkeypatch,cat,mode):
     def get(host,oids,**kw):
         if a.identity.ENGINE_ID in oids:
             ids.append(1);boot=2 if mode=='epoch' and len(ids)>1 else 1;kw['v3']._engines[(host,j['port'])]=(engine,boot,100)
-            return list(zip(oids,[engine,boot,100+len(ids)]))
+            return list(zip(oids,[engine,boot,100+len(ids)], strict=False))
         if mode=='port_denied':
             raise snmp.SNMPAccessError('fixture')
         if cat=='lldp' and oids[0]==a.topology.LLDP_LOCAL_IDENTITY['chassis_id_subtype']:
-            return list(zip(oids,[7,b'sw']))
+            return list(zip(oids,[7,b'sw'], strict=False))
         if cat=='cdp' and oids==[a.CDP_GLOBAL,a.CDP_DEVICE_ID]:
-            return list(zip(oids,[1,b'sw']))
-        idx=oids[0].rsplit('.',1)[1]; return list(zip(oids,[5,('Gi'+idx).encode()] if cat=='lldp' else [('Gi'+idx).encode()]))
+            return list(zip(oids,[1,b'sw'], strict=False))
+        idx=oids[0].rsplit('.',1)[1]; return list(zip(oids,[5,('Gi'+idx).encode()] if cat=='lldp' else [('Gi'+idx).encode()], strict=False))
     def next_(host,params,oids,*args):
         cursor=oids[0].lstrip('.');root=a.TABLE[cat] if cursor.startswith(a.TABLE[cat]) else a.PORT_ROOT[cat]
         if cursor==a.TABLE[cat]:
@@ -221,7 +222,6 @@ def test_partial_sibling_only(cat):
     prior=report(cat,((1,1,'remote'),(2,2,'other')));current=report(cat,((2,2,'other'),),up=110)
     assert {e['port']:e['state'] for e in a.compare(cat,prior,current)}=={'1':'not_reobserved_in_complete_view','2':'reobserved'}
 
-from test_site_collectors import console
 
 def test_admin_history_view(console,monkeypatch):
     from netconfig.site_collectors import Sites

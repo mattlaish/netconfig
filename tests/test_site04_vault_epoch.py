@@ -170,7 +170,8 @@ def test_old_job_not_resurrected_and_history_retained(setup,mode):
         m.vault.delete_secret('branch-snmp')
     if mode=='master':
         m.vault.change_master('new-password',iters=1000)
-    else: m.vault.set_secret('branch-snmp',**previous)
+    else:
+        m.vault.set_secret('branch-snmp',**previous)
     assert site.system_state(m,'sw')=='unknown'
     new=assignment(s,cfg)['system']; assert original['key']!=new['key']
     assert send(s,cfg,samples(original,result('system',facts()),t+1,2))=={'ack':2}
@@ -265,7 +266,8 @@ def test_projection_holds_vault_lock_through_db_commit(setup,monkeypatch):
             attempted.set(); other.set_secret('branch-snmp',community='rotated')
         except Exception as exc:
             errors.append(exc)
-        finally: completed.set()
+        finally:
+            completed.set()
     def checked(*args):
         th=threading.Thread(target=writer); threads.append(th); th.start()
         assert attempted.wait(2)

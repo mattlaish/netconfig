@@ -616,7 +616,7 @@ class MonitorSchedule:
                          if job["device"] in devices and waiter_identity(job,devices[job["device"]])==job["manual_intent"]}
             manual_keys=set(manual_jobs)
             # Preserve an admitted manual-only worker until its result is saved.
-            for key,(job,process,started) in self.active.items():
+            for key,(job,_process,_started) in self.active.items():
                 if key in periodic or not job.get("manual_intent"):
                     continue
                 dev=devices.get(job["device"])

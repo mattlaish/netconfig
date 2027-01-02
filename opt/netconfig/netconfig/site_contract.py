@@ -5,6 +5,8 @@ the same contract. An explicitly installed PostgreSQL trigger barrier also
 rejects legacy writes to the scoped tables. Old binaries must be stopped
 before activation; this is not isolation against a malicious database owner.
 """
+from .site04_durable_inventory import TABLE as INVENTORY_TABLE
+from .site04_permanent_ledger import TABLE as LEDGER_TABLE
 LEGACY_CONTRACT = 'site04-vault-epoch-v6'
 PREVIOUS_CONTRACT = 'site04-offline-restore-v7'
 ROUTE_INVENTORY_CONTRACT = 'site04-durable-route-inventory-v8'
@@ -54,9 +56,7 @@ PREVIOUS_GUARDED_TABLES = (
     'site_snmp_history','site_snmp_history_stats','site_snmp_authority_witness',
     'site_roster_ids','site_roster_checkpoints',
 )
-from .site04_durable_inventory import TABLE as INVENTORY_TABLE
 
-from .site04_permanent_ledger import TABLE as LEDGER_TABLE
 
 INVENTORY_GUARDED_TABLES = PREVIOUS_GUARDED_TABLES + (INVENTORY_TABLE,)
 GUARDED_TABLES = INVENTORY_GUARDED_TABLES + (LEDGER_TABLE,)

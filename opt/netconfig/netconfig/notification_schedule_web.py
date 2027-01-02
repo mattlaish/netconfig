@@ -77,7 +77,8 @@ def proposal(manager, form):
             i=len(shifts)
         elif index.isascii() and index.isdigit() and len(index)<=2 and int(index)<len(shifts):
             i=int(index)
-        else: raise ValueError('Invalid shift identity.')
+        else:
+            raise ValueError('Invalid shift identity.')
         if op=='weekly_delete':
             del shifts[i]
         else:
@@ -91,7 +92,8 @@ def proposal(manager, form):
             if day not in holidays:
                 raise ValueError('Unknown holiday.')
             del holidays[day]
-        else: holidays[day]=recipients
+        else:
+            holidays[day]=recipients
     else:
         first,second=one('first'),one('second'); holidays=data.setdefault('holidays',{})
         rotation=data.get('rotation')

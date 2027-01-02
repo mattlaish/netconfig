@@ -8,6 +8,7 @@ import urllib.parse
 
 from .optional_features import enabled
 from .users import can
+from datetime import UTC
 
 
 def _previous_gap_notices(previous,current):
@@ -738,7 +739,7 @@ class WebChannelsMixin:
             body+='<h3>Central monitoring Stop-check</h3><p>Local SQLite admission hold: affected existing checks must finish before activation. Covered Ping/Service jobs and the shared SNMP poll are refused; no remote or cross-process guarantee. SNMP System/Interface/Vendor and derived topology collection share a bundle; individual SNMP Sensor stops are not offered. A hold is not proven SLA exclusion. A replacement host or new device incarnation does not inherit the hold; Device scope remains device-wide. Sensor/Group scope holds only reviewed saved acquisition keys and inventory bindings; HTTP/TLS share one job. The all-Service manual check is refused if any covered job is held.</p>'
             try:
                 reviewed=stop_checks.preview(self.manager,target) if scope=='device' else stop_checks.scoped_preview(self.manager,scope,target)
-                body+=f'<p>{len(reviewed["jobs"])} current saved monitoring job(s); HTTP/TLS and SNMP bundles are indivisible acquisitions. Review the affected jobs below.</p>' 
+                body+=f'<p>{len(reviewed["jobs"])} current saved monitoring job(s); HTTP/TLS and SNMP bundles are indivisible acquisitions. Review the affected jobs below.</p>'
                 body+='<ul>'+''.join('<li>'+e(j.get('device',target))+' · '+e(j['kind'])+' · '+e(j['target'])+'</li>' for j in reviewed['jobs'])+'</ul>'
                 if sess['role']=='admin':
                     token=secrets.token_urlsafe(24)
@@ -795,7 +796,8 @@ class WebChannelsMixin:
                     stop_checks.scoped_resume(self.manager,scope,target,field(form,'batch'),sess['username'])
                 else:
                     raise ValueError('Choose the exact scope.')
-            else:raise ValueError('Unknown pause action.')
+            else:
+                raise ValueError('Unknown pause action.')
         except ValueError as exc:
             return self._notification_pause_page(form,sess,error=str(exc),status=409)
         return self._redirect('/notification-pause?'+urllib.parse.urlencode({'scope':scope,'target':target}))
@@ -808,7 +810,7 @@ class WebChannelsMixin:
             return self._send(self._page("Availability", "<p>Availability reports are off.</p>", sess),403)
         now=time.time()
         def utc(ts):
-            return datetime.fromtimestamp(ts,timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+            return datetime.fromtimestamp(ts,UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
         def pct(value):
             return "Unknown" if value is None else f"{value:.2f}%"
         def secs(value):
@@ -872,13 +874,13 @@ class WebChannelsMixin:
                     body+='<p>Showing first 200 of '+e(len(outages['intervals']))+' intervals.</p>'
                 metrics=result['reliability']
                 body+='<h3>Period reliability estimates</h3><p>Completed failures: '+e(metrics['completed_failures'])+' · MTTR: '+e(secs(metrics['mttr_seconds']) if metrics['mttr_seconds'] is not None else 'Unknown')+' · Completed operating intervals: '+e(metrics['completed_operating_intervals'])+' · MTBF: '+e(secs(metrics['mtbf_seconds']) if metrics['mtbf_seconds'] is not None else 'Unknown')+'</p>'
-                body+='<p>Missing reliability fragment days: '+e(metrics['missing_fragment_days'])+' of '+e(len(result['daily']))+'. Legacy summaries, missing evidence and interrupted chains cannot reconstruct episodes. Only linked fully bracketed detection-to-detection estimates are counted; not exact downtime boundaries.</p>' 
+                body+='<p>Missing reliability fragment days: '+e(metrics['missing_fragment_days'])+' of '+e(len(result['daily']))+'. Legacy summaries, missing evidence and interrupted chains cannot reconstruct episodes. Only linked fully bracketed detection-to-detection estimates are counted; not exact downtime boundaries.</p>'
                 return self._send(self._page('Availability',body+'</div>',sess),headers=[('Cache-Control','no-store')])
             start_text,end_text=field(query,'start'),field(query,'end')
             if start_text or end_text:
                 if not start_text or not end_text:
                     raise ValueError('Provide both fixed UTC bounds.')
-                start,end=(datetime.strptime(v,'%Y-%m-%dT%H:%M').replace(tzinfo=timezone.utc).timestamp() for v in (start_text,end_text))
+                start,end=(datetime.strptime(v,'%Y-%m-%dT%H:%M').replace(tzinfo=UTC).timestamp() for v in (start_text,end_text))
             else:
                 hours=int(field(query,"hours","24"))
                 if not 1<=hours<=168:

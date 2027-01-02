@@ -49,7 +49,8 @@ def test_real_full_sqlite_vault_restore_retires_old_and_new_tokens(tmp_path):
         jobs=assignment(s,cfg); old=jobs['system']; t=time.time()-2
         assert send(s,cfg,samples(old,result('system',facts()),t))=={'ack':1}
         assert snmp.system_state(m,'sw')=='up'
-    finally: m.close()
+    finally:
+        m.close()
     assert snapshot(home,snap)['verified']
     # Prove the exact old database and ciphertext survive the restore.
     previous_blob=(home/'credentials.vault').read_bytes()
@@ -58,7 +59,8 @@ def test_real_full_sqlite_vault_restore_retires_old_and_new_tokens(tmp_path):
         m.unlock_vault(PW);m.vault.set_secret('ref',community='rotated')
         recent=Sites(m).configure('branch','Branch',['sw'],'test');recent['instance']='b'*32
         assert assignment(Sites(m),recent)['system']['key']!=old['key']
-    finally: m.close()
+    finally:
+        m.close()
     out=restore(home,snap);assert out['collector_repair_required']
     assert (home/'credentials.vault').read_bytes()==previous_blob
     assert lc.verify_live_state(str(snap),home=str(home))['verified']
@@ -78,7 +80,8 @@ def test_real_full_sqlite_vault_restore_retires_old_and_new_tokens(tmp_path):
         jobs=assignment(s,fresh);assert jobs['system']['key']!=old['key']
         assert jobs['system']['credential']['community']=='fixture-original'
         assert send(s,fresh,samples(jobs['system'],result('system',facts()),time.time()))=={'ack':1}
-    finally: m.close()
+    finally:
+        m.close()
     assert restore(home,snap)['restored'];assert fence.current(home)!=first
     m=manager(home)
     try:
@@ -86,7 +89,8 @@ def test_real_full_sqlite_vault_restore_retires_old_and_new_tokens(tmp_path):
         for retired in (cfg,recent,fresh):
             with pytest.raises(PermissionError):
                 assignment(s,retired)
-    finally: m.close()
+    finally:
+        m.close()
 
 
 def test_restore_after_fence_already_in_use(tmp_path):
@@ -96,7 +100,8 @@ def test_restore_after_fence_already_in_use(tmp_path):
     m,s,cfg=create_fixture(home)
     try:
         old=assignment(s,cfg)['system']['key']
-    finally: m.close()
+    finally:
+        m.close()
     snap=tmp_path/'snap';snapshot(home,snap)
     assert not any('site-restore-epoch' in x['path'] for x in json.loads((snap/'manifest.json').read_text())['files'])
     old_epoch=fence.current(home);restore(home,snap);assert fence.current(home)!=old_epoch
@@ -107,7 +112,8 @@ def test_restore_after_fence_already_in_use(tmp_path):
             assignment(s,cfg)
         new=s.configure('branch','Branch',['sw'],'test');new['instance']='b'*32
         assert assignment(s,new)['system']['key']!=old
-    finally: m.close()
+    finally:
+        m.close()
 
 
 def test_restore_requires_offline_attestation_before_mutation(tmp_path):
@@ -154,7 +160,7 @@ def test_process_death_after_pending_is_fail_closed(tmp_path):
 def test_refuse_concurrent_offline_or_active_vault(tmp_path):
     home=tmp_path/'home';home.mkdir();v=Vault(home/'credentials.vault');v.create(PW,iters=1000)
     with v.guard():
-        with pytest.raises(RuntimeError,match='Active Vault'): 
+        with pytest.raises(RuntimeError,match='Active Vault'):
             with fence.offline_recovery(home,CONF):
                 pytest.fail('active writer')
     assert not fence.marker_path(home).exists()
@@ -276,7 +282,8 @@ def test_service_only_pair_rejected_during_recovery_and_after_epoch(tmp_path):
             assignment(s,cfg)
         fresh=s.configure('branch','Branch',['sw'],'test');fresh['instance']='b'*32
         assert assignment(s,fresh)
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_mismatched_snapshot_config_refused(tmp_path):

@@ -5,6 +5,7 @@ from netconfig import site_snmp_quality as quality, site04_vendor_identity as vi
 from test_site_snmp_controller import setup, send, samples
 from test_site04_resource_projection import configure, poll, saved
 from test_site04_resource_continuity import if_values
+from test_web_ux import console, _device
 
 
 def report(s, cfg, **kw):
@@ -21,7 +22,8 @@ def test_dispatch_reason(setup, case, reason):
         m.inv.upsert(name='sw',snmp_ref='missing-reference-fixture')
     elif case=='disabled':
         m.settings['optional_site_snmp']=False
-    else: kw['allow_snmp']=False
+    else:
+        kw['allow_snmp']=False
     response=report(s,cfg,**kw)
     assert not any(j['kind']=='snmp' for j in response['jobs'])
     d=response['snmp_assignment']
@@ -51,7 +53,8 @@ def test_interface_history_exact_resource_reason(setup,monkeypatch,gap,expected)
         rows['2']={snmp.IF['name']:b'orphan'}
     elif gap=='missing_counter':
         del rows['2'][snmp.IF['in_octets']]
-    else: del rows['2']
+    else:
+        del rows['2']
     partial=poll(monkeypatch,j,rows)
     assert send(s,cfg,samples(j,partial,t+3,3))=={'ack':3}
     assert saved(m)['2']==before['2']
@@ -138,7 +141,6 @@ def test_interface_hints_are_not_borrowed_or_inferred_from_truncation():
     assert quality.omitted_interface_reason(dict(row,detail='invalid'),'2')=='resource_not_observed'
 
 
-from test_web_ux import console, _device
 
 
 def test_authenticated_http_diagnostic_and_legacy_agent(console):

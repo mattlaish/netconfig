@@ -18,7 +18,8 @@ def configure(setup, monkeypatch, enable=True):
         monkeypatch.setenv(k,'1')
     if enable:
         monkeypatch.setenv(dc.FLAG,'1')
-    else: monkeypatch.delenv(dc.FLAG,raising=False)
+    else:
+        monkeypatch.delenv(dc.FLAG,raising=False)
     jobs=assignment(s,cfg,allow_adjacency_lifecycle=True,allow_entity_lifecycle=True)
     return m,s,cfg,jobs
 
@@ -198,17 +199,20 @@ def test_reopen_and_restore(tmp_path,monkeypatch):
     try:
         m,s,cfg,j=configure((m,s,cfg),monkeypatch);t=time.time();emit(s,cfg,j['identity'],ent_report(),ts=t)
         later=t+8*86400;monkeypatch.setattr(inv.time,'time',lambda:later);ctrl.prune_history(m,later)
-    finally:m.close()
+    finally:
+        m.close()
     snap=tmp_path/'snap';assert snapshot(home,snap)['verified'];m=manager(home)
     try:
         assert view(m)['count']==0 # locked Vault cannot verify current assignment
         m.unlock_vault(PW)
         assert all(r['observed_at']==t for r in scope(m,'identity')['resources']) and count(m,'site_snmp_history')==0
-    finally:m.close()
+    finally:
+        m.close()
     assert restore(home,snap)['collector_repair_required'];m=manager(home)
     try:
         assert view(m)['state']=='outside_pairing'
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_web_permission_and_escaping(console,monkeypatch):

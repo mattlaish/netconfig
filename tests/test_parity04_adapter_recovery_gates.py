@@ -7,6 +7,9 @@ from netconfig import service_channels, site_stop_checks, stop_checks
 from netconfig import availability_policy_time as policy, availability_daily as daily
 from test_parity04_availability_cadence import setup as central_setup, check
 from test_parity04_observed_policy_time import _jobs
+from test_site_snmp_controller import setup as snmp_setup, assignment, result, send, samples, facts
+from test_interface_channels import row
+from netconfig import site_snmp_controller as snmp_controller
 
 
 def test_site_ping_and_service_pending_ack_resume(console):
@@ -78,9 +81,6 @@ def test_central_stop_recovery_wait_is_independent_not_exclusion(console):
     assert daily.report(m,item['id'],1,now=base+23)['observed_policy_adjusted']['recovery_wait_observed']['STOP_RECOVERY_WAIT']==10
 
 
-from test_site_snmp_controller import setup as snmp_setup, assignment, result, send, samples, facts
-from test_interface_channels import row
-from netconfig import site_snmp_controller as snmp_controller
 
 
 def test_site_snmp_vendor_interface_recovery(snmp_setup):

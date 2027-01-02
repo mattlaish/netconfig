@@ -12,7 +12,7 @@ import re
 import time
 import uuid
 
-from . import portmon, appmon, mailer
+from . import mailer
 from .workspaces import enabled as workspace_enabled
 from .adapter_kinds import ADAPTER_KINDS
 
@@ -240,7 +240,6 @@ def _run_device_checks(manager, dev):
     Returns a list of result dicts: {kind, target, status, value}."""
     out = []
     types = _types(dev)
-    host = dev["host"]
     if "system" in types and (dev.get("monitor_ports") or "").strip():
         # Existing admitted Port checks share the bounded child lifecycle.
         # No advanced PostgreSQL adapter admission is granted here.

@@ -333,7 +333,8 @@ class PostgresDatabase(Database):
         self._transaction_budget = threading.BoundedSemaphore(self._max_concurrent_transactions)
         raw = self._connect_raw()
         self._lock = threading.RLock()
-        self.conn = PostgresConn(raw, reconnect=self._connect_raw)
+        # PostgresConn offers the same interface as the SQLite _LockedConn it replaces here.
+        self.conn = PostgresConn(raw, reconnect=self._connect_raw)  # type: ignore[assignment]
         # As with SQLite, migrate additive columns before creating indexes that
         # may reference those newer columns. This is essential for upgrades.
         for stmt in postgres_schema_statements(indexes=False):
@@ -413,6 +414,8 @@ class PostgresDatabase(Database):
                         raw.close()
                     except Exception:
                         pass
+            if last is None:
+                raise RuntimeError("PostgreSQL transaction failed without a recorded error")
             raise last
         finally:
             self._transaction_budget.release()
@@ -715,7 +718,7 @@ class PostgresDatabase(Database):
             generation = self.conn.session_generation
             receipt = (name, generation, self._claim_token())
             if not hasattr(self, "_monitor_device_receipts"):
-                self._monitor_device_receipts = {}
+                self._monitor_device_receipts: dict = {}
             # Retire obsolete local receipts when a new session is admitted.
             self._monitor_device_receipts = {n:r for n,r in self._monitor_device_receipts.items()
                                              if r[1] == generation}
@@ -874,7 +877,7 @@ def check_retired_source(raw, params, source_database, *, expected=None, cutover
             cur = raw.execute(_FENCE_QUERY, (source_database,))
             row = cur.fetchone()
             if row is not None and not isinstance(row, dict):
-                row = dict(zip([c.name for c in cur.description], row))
+                row = dict(zip([c.name for c in cur.description], row, strict=False))
             if row is None or cur.fetchone() is not None:
                 raise ValueError('Missing or ambiguous catalog identity')
     except Exception:
@@ -959,7 +962,7 @@ def preflight_core_postgres(settings, password=None, driver=None, *, home=None):
         return {"ok": True, "stage": "ready",
                 "schema_revision": status.get("schema_revision", ""),
                 "backend": "postgres"}
-    except ModuleNotFoundError as exc:
+    except ModuleNotFoundError:
         return {"ok": False, "stage": "driver",
                 "error": "psycopg 3 driver is not installed for the NetConfig Python runtime"}
     except Exception as exc:
@@ -1051,8 +1054,8 @@ def migrate_sqlite_to_postgres(sqlite_path, target, *, allow_nonempty=False):
         for table, key in SERIAL_KEYS.items():
             if table not in tables:
                 continue
-            cols = {r[1] for r in source.execute(f"PRAGMA table_info({table})")}
-            if key not in cols:
+            source_cols = {r[1] for r in source.execute(f"PRAGMA table_info({table})")}
+            if key not in source_cols:
                 continue
             # AUTOINCREMENT high-water can exceed retained MAX after deletion.
             # Keep policy/queue sequence identities monotonic on empty-target migration.

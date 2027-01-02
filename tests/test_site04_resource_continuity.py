@@ -49,7 +49,8 @@ def test_bad_interface_resource_does_not_replace_any_valid_row(setup,monkeypatch
         rows['2']={snmp.IF['name']:b'new-orphan'}
     elif gap=='no_admin':
         del rows['2'][snmp.IF['admin']]
-    else:del rows['2'][snmp.IF['in_octets']]
+    else:
+        del rows['2'][snmp.IF['in_octets']]
     wire(monkeypatch,rows)
     bad=site.collect(j);d=q.decode(bad[0]['detail'])
     assert bad[0]['status']=='unknown' and 'evidence' not in bad[0] and expected in d['resources']

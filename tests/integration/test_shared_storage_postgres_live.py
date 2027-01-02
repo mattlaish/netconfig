@@ -28,10 +28,12 @@ def _compete(params,schema,stamp,row,barrier,queue):
             reserve_budget(db.conn,['azure','microsoft_identity'],stamp)
         except BudgetExhausted:
             budget='deferred'
-        else:budget='admitted'
+        else:
+            budget='admitted'
         admitted,_=claim_legacy(SimpleNamespace(db=db,manager=SimpleNamespace(settings={})),row,stamp)
         queue.put((budget,bool(admitted)))
-    finally:raw.close()
+    finally:
+        raw.close()
 
 
 def test_two_native_processes_budget_and_legacy_smtp_claim(isolated_schema):
@@ -68,7 +70,8 @@ def test_two_native_processes_budget_and_legacy_smtp_claim(isolated_schema):
             assert any(r['id']==task['id'] and r['state']=='RECOVERY_REQUIRED' for r in recovered)
             with pytest.raises(ValueError):
                 db.finish_distributed_task(task['id'],'a',stamp+7,claim_token=claim['claim_token'],claim_generation=claim['claim_generation'])
-        finally:peer.close()
+        finally:
+            peer.close()
     finally:
         for p in children:
             if p.is_alive():
@@ -115,7 +118,8 @@ def test_native_central_current_raw_and_rollback(isolated_schema,tmp_path,monkey
         assert m.channels.for_device('dns-test','application.dns_answer','dns/a')['values']['availability']=='up'
         from netconfig import service_channels
         assert service_channels.current(m,'dns-test','application.dns_answer','dns/a')['state']=='up'
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_migration_non_id_sequence_and_overflow(isolated_schema,tmp_path):
@@ -128,7 +132,8 @@ def test_native_migration_non_id_sequence_and_overflow(isolated_schema,tmp_path)
         source.conn.execute("INSERT INTO cloud_budget_waiters(seq,job_id,buckets,first_ts,expires_ts) VALUES(87,'j','[]',1,2)")
         source.conn.execute('DELETE FROM cloud_budget_waiters')
         source.conn.execute('INSERT INTO monitor_receipt_overflow VALUES(1,1,2,3)');source.conn.commit()
-    finally:source.close()
+    finally:
+        source.close()
     db=_db_in_schema(*isolated_schema)
     try:
         result=migrate_sqlite_to_postgres(path,db)
@@ -137,7 +142,8 @@ def test_native_migration_non_id_sequence_and_overflow(isolated_schema,tmp_path)
         revision=db.conn.execute("INSERT INTO notification_policy_revisions(seed_digest,body,body_digest,actor,created_ts) VALUES('s','{}','b','fixture',1)").lastrowid
         seq=db.conn.execute("INSERT INTO cloud_budget_waiters(job_id,buckets,first_ts,expires_ts) VALUES('j','[]',1,2)").lastrowid
         assert revision>99 and seq>87
-    finally:db.close()
+    finally:
+        db.close()
 
 
 def test_native_legacy_delivery_interrupted_after_admission(isolated_schema,tmp_path,monkeypatch):
@@ -177,7 +183,8 @@ def test_native_legacy_delivery_interrupted_after_admission(isolated_schema,tmp_
         with pytest.raises(ValueError,match='review changed'):
             policy.save(m,body,stamp,'fixture')
         assert policy.read(m.settings,m.db.conn)==policy.parse(m.settings,body)
-    finally:m.close()
+    finally:
+        m.close()
 
 
 @pytest.mark.parametrize('kind',['dns','ntp','sql_health','vcenter','hyperv','azure_health','mail','ldap','script','k8s','radius','http_content'])
@@ -240,13 +247,15 @@ def test_native_verified_adapter_saves_replays_and_goes_down(isolated_schema,tmp
         assert up['sample_disposition']=='saved'
         assert service_channels.current(m,name,parent,target)['state']=='up'
         assert monitor.persist_results(m,dev,[copy.deepcopy(up)])==[]
-        raw=lambda: m.db.conn.execute('SELECT COUNT(*) AS n FROM monitor_results WHERE device=?',(name,)).fetchone()['n']
+        def raw():
+            return m.db.conn.execute('SELECT COUNT(*) AS n FROM monitor_results WHERE device=?',(name,)).fetchone()['n']
         assert raw()==1
         monitor.persist_results(m,dev,[down])
         assert down['sample_disposition']=='saved' and raw()==2
         assert service_channels.current(m,name,parent,target)['state']=='down'
         assert m.db.latest_monitor_results(name,[(kind,target)])[(kind,target)]['status']==down['status']
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_scheduler_dispatches_and_saves_verified_adapter(isolated_schema,tmp_path,monkeypatch):
@@ -280,9 +289,11 @@ def test_native_scheduler_dispatches_and_saves_verified_adapter(isolated_schema,
             next(iter(schedule.active.values()))[1].finished=True
             schedule.tick()
             assert schedule.status['completed']==1, schedule.status
-        finally:schedule.close()
+        finally:
+            schedule.close()
         assert service_channels.current(m,'dns-test',fx.KIND,fx.TARGET)['state']=='up'
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_cloud_manual_intent_survives_restart_and_runs_once(isolated_schema,tmp_path,monkeypatch):
@@ -293,13 +304,15 @@ def test_native_cloud_manual_intent_survives_restart_and_runs_once(isolated_sche
     params,schema=isolated_schema
     monkeypatch.setattr('netconfig.postgres_core.build_core_database',lambda *a,**k:_db_in_schema(params,schema))
     monkeypatch.setenv('NETCONFIG_NODE_ID','cloud-intent-fixture')
-    count=lambda mgr,table: mgr.db.conn.execute('SELECT COUNT(*) AS n FROM '+table).fetchone()['n']
+    def count(mgr,table):
+        return mgr.db.conn.execute('SELECT COUNT(*) AS n FROM '+table).fetchone()['n']
     m=Manager(str(tmp_path/'home'))
     try:
         job=configured(m,monkeypatch); cloud.reserve(m,job); queue(m,job)
         row=m.db.conn.execute('SELECT * FROM cloud_budget_waiters').fetchone()
         assert row['manual_requested']==1
-    finally:m.close()
+    finally:
+        m.close()
     other=Manager(str(tmp_path/'home'));other.unlock_vault('fixture-master-password')
     other.settings['monitor_poll_interval']=0;open_budget(other)
     FakeProcess.calls=[]
@@ -310,7 +323,8 @@ def test_native_cloud_manual_intent_survives_restart_and_runs_once(isolated_sche
         s.tick(legacy=False);assert FakeProcess.calls==[job['key']], s.status
         s.tick(legacy=False);assert count(other,'monitor_results')==1 and not s.active, s.status
         s.tick(legacy=False);assert FakeProcess.calls==[job['key']] and count(other,'cloud_budget_waiters')==0
-    finally:s.close();other.close()
+    finally:
+        s.close();other.close()
 
 
 def test_native_cloud_expired_intent_is_cancelled(isolated_schema,tmp_path,monkeypatch):
@@ -327,7 +341,8 @@ def test_native_cloud_expired_intent_is_cancelled(isolated_schema,tmp_path,monke
         assert cloud.reconcile_waiters(m,set(),now=row['expires_ts']+1)=={}
         assert m.db.conn.execute('SELECT COUNT(*) AS n FROM cloud_budget_waiters').fetchone()['n']==0
         assert m.db.conn.execute('SELECT COUNT(*) AS n FROM monitor_results').fetchone()['n']==0
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def _policy_save_race(params,schema,seed,body,settings,stamp,barrier,queue):
@@ -346,7 +361,8 @@ def _policy_save_race(params,schema,seed,body,settings,stamp,barrier,queue):
             queue.put(('saved',policy.save(SimpleNamespace(db=db,settings=settings),body,stamp,'racer')))
         except ValueError as exc:
             queue.put(('refused',str(exc)))
-    finally:conn.close()
+    finally:
+        conn.close()
 
 
 def test_native_policy_two_processes_same_review_one_save(isolated_schema,monkeypatch):
@@ -358,7 +374,8 @@ def test_native_policy_two_processes_same_review_one_save(isolated_schema,monkey
     db=_db_in_schema(params,schema)
     try:
         body,stamp,*_=policy.review(SimpleNamespace(db=db,settings=settings),raw)
-    finally:db.close()
+    finally:
+        db.close()
     ctx=mp.get_context('spawn'); barrier=ctx.Barrier(2); queue=ctx.Queue()
     procs=[ctx.Process(target=_policy_save_race,args=(params,schema,raw,body,settings,stamp,barrier,queue)) for _ in range(2)]
     for p in procs:
@@ -371,7 +388,8 @@ def test_native_policy_two_processes_same_review_one_save(isolated_schema,monkey
     db=_db_in_schema(params,schema)
     try:
         assert db.conn.execute('SELECT COUNT(*) AS n FROM notification_policy_revisions').fetchone()['n']==1
-    finally:db.close()
+    finally:
+        db.close()
 
 
 def test_native_policy_revisions_pruned_past_window(isolated_schema,monkeypatch):
@@ -391,7 +409,8 @@ def test_native_policy_revisions_pruned_past_window(isolated_schema,monkeypatch)
         assert n<=policy.REVISION_WINDOW, n
         assert db.conn.execute("SELECT COUNT(*) AS n FROM audit WHERE action='notification_policy_prune'").fetchone()['n']>=1
         assert policy.read(settings,db.conn)['repeat_seconds']==60+policy.REVISION_WINDOW+2
-    finally:db.close()
+    finally:
+        db.close()
 
 
 def test_native_policy_routed_reminder_escalation_and_ack(isolated_schema,tmp_path,monkeypatch):
@@ -438,7 +457,8 @@ def test_native_policy_routed_reminder_escalation_and_ack(isolated_schema,tmp_pa
         assert all(json.loads(i['detail'])['attempt']==1 for i in intents)
         from netconfig import notification_policy as policy
         assert policy._retention_references(m.db.conn)==set()
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_policy_change_before_admission_is_not_sent(isolated_schema,tmp_path,monkeypatch):
@@ -467,7 +487,8 @@ def test_native_policy_change_before_admission_is_not_sent(isolated_schema,tmp_p
         assert calls==[]
         assert m.db.conn.execute("SELECT COUNT(*) AS n FROM audit WHERE action='notification_legacy_route_intent'").fetchone()['n']==0
         assert m.db.conn.execute("SELECT state,attempts FROM notification_deliveries WHERE kind='ALERT_OPEN'").fetchone()['attempts']==0
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def _retry_case(isolated_schema,tmp_path,monkeypatch,outcomes,max_attempts=5):
@@ -500,7 +521,8 @@ def _retry_case(isolated_schema,tmp_path,monkeypatch,outcomes,max_attempts=5):
     def tick(offset):
         clock[0]=t+offset
         return m.alert_lifecycle.process_notifications(now=t+offset)
-    row=lambda: dict(m.db.conn.execute("SELECT state,attempts,next_attempt_ts,last_error FROM notification_deliveries WHERE kind='ALERT_OPEN'").fetchone())
+    def row():
+        return dict(m.db.conn.execute("SELECT state,attempts,next_attempt_ts,last_error FROM notification_deliveries WHERE kind='ALERT_OPEN'").fetchone())
     return m,t,tick,row,sent
 
 
@@ -521,7 +543,8 @@ def test_native_not_submitted_email_is_retried_then_sent(isolated_schema,tmp_pat
         assert intents==[1,2]
         from netconfig import notification_policy as policy
         assert policy._retention_references(m.db.conn)==set()
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_unknown_outcome_is_never_retried(isolated_schema,tmp_path,monkeypatch):
@@ -531,7 +554,8 @@ def test_native_unknown_outcome_is_never_retried(isolated_schema,tmp_path,monkey
         tick(1)
         r=row(); assert r['state']=='FAILED' and r['attempts']==1 and r['last_error']==receipts.LEGACY_UNKNOWN, r
         assert not tick(600) and len(sent)==1
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_not_submitted_retries_stop_at_limit(isolated_schema,tmp_path,monkeypatch):
@@ -542,7 +566,8 @@ def test_native_not_submitted_retries_stop_at_limit(isolated_schema,tmp_path,mon
         tick(1); tick(61)
         r=row(); assert r['state']=='FAILED' and r['attempts']==2 and 'exhausted' in r['last_error'], r
         assert not tick(1000) and len(sent)==2
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def _pg_receipt_case(isolated_schema,tmp_path,monkeypatch):
@@ -583,7 +608,8 @@ def test_native_receipts_retry_only_transient_recipient(isolated_schema,tmp_path
         assert [(r['recipient'],r['attempt'],r['state'],r['smtp_code']) for r in attempts]==[(fx.B,1,'RETRY',450),(fx.A,1,'ACCEPTED',None),(fx.B,2,'ACCEPTED',None)]
         from netconfig import notification_policy as policy
         assert policy._retention_references(m.db.conn)==set()
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_receipts_uncertain_envelope_terminal(isolated_schema,tmp_path,monkeypatch):
@@ -596,7 +622,8 @@ def test_native_receipts_uncertain_envelope_terminal(isolated_schema,tmp_path,mo
         assert row['state']=='FAILED'
         assert [r['state'] for r in nr.records(m.db.conn,row['id'])]==['UNKNOWN','SUPPRESSED']
         assert not m.alert_lifecycle.process_notifications(now=t+300) and len(calls)==1
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_receipts_route_change_never_retargets(isolated_schema,tmp_path,monkeypatch):
@@ -610,7 +637,8 @@ def test_native_receipts_route_change_never_retargets(isolated_schema,tmp_path,m
         row=m.alert_lifecycle.process_notifications(now=t+61)[0]
         assert row['state']=='FAILED' and len(calls)==1
         assert [r['state'] for r in nr.records(m.db.conn,row['id'])]==['ACCEPTED','SUPPRESSED']
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_receipts_crash_after_claim_not_replayed(isolated_schema,tmp_path,monkeypatch):
@@ -625,7 +653,8 @@ def test_native_receipts_crash_after_claim_not_replayed(isolated_schema,tmp_path
         __import__('pg_mail').route_outcome_through_send_mail(monkeypatch)
         assert not m.alert_lifecycle.process_notifications(now=t+300) and not calls
         assert [r['state'] for r in nr.records(m.db.conn,row['id'])]==['UNKNOWN','UNKNOWN']
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def _pg_https_case(isolated_schema,tmp_path,monkeypatch,aliases=('S',),actions=False):
@@ -643,7 +672,7 @@ def _pg_https_case(isolated_schema,tmp_path,monkeypatch,aliases=('S',),actions=F
         az.setup(m,monkeypatch)
         fx.config(m,monkeypatch,recipient_receipts=True,max_repeats=0,escalation_seconds=0,escalation_recipients=[])
         t=time.time()-300
-        az.record(m,t=t-10); alert_item=az.record(m,'Unavailable',t)
+        az.record(m,t=t-10); az.record(m,'Unavailable',t)
         m.vault.create('fixture-master-password',iters=10000);m.unlock_vault('fixture-master-password')
         monkeypatch.setenv(nh.ENV,json.dumps({a:ROUTES[a] for a in aliases}))
         for a in aliases:
@@ -674,7 +703,8 @@ def test_native_https_companion_sent_once(isolated_schema,tmp_path,monkeypatch):
         assert {r['state'] for r in _https_rows(m)}=={'ACCEPTED'}
         m.alert_lifecycle.process_notifications(now=t+2)
         assert len(calls)==2
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_https_unknown_never_replayed(isolated_schema,tmp_path,monkeypatch):
@@ -687,7 +717,8 @@ def test_native_https_unknown_never_replayed(isolated_schema,tmp_path,monkeypatc
         assert _https_rows(m)[0]['state']=='UNKNOWN'
         m.alert_lifecycle.process_notifications(now=t+120)
         assert len(calls)==1
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_https_independent_route_without_smtp(isolated_schema,tmp_path,monkeypatch):
@@ -706,7 +737,8 @@ def test_native_https_independent_route_without_smtp(isolated_schema,tmp_path,mo
         assert not policy._tracked_sent(m.db.conn,out[0])
         m.alert_lifecycle.process_notifications(now=t+2)
         assert len(calls)==1
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_email_action_ack_once_and_revoke(isolated_schema,tmp_path,monkeypatch):
@@ -729,7 +761,8 @@ def test_native_email_action_ack_once_and_revoke(isolated_schema,tmp_path,monkey
         delivery=m.db.conn.execute("SELECT delivery_id FROM notification_email_actions LIMIT 1").fetchone()['delivery_id']
         ea.revoke(m,delivery,sess)
         assert m.db.conn.execute('SELECT COUNT(*) AS n FROM notification_email_actions WHERE revoked_ts IS NULL AND consumed_ts IS NULL').fetchone()['n']==0
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_email_action_pause_exact_sensor(isolated_schema,tmp_path,monkeypatch):
@@ -744,7 +777,8 @@ def test_native_email_action_pause_exact_sensor(isolated_schema,tmp_path,monkeyp
         row=m.db.conn.execute('SELECT sensor_key,start_ts,end_ts FROM monitor_notification_pauses').fetchone()
         assert row['sensor_key']==alert['correlation_key'][7:] and row['end_ts']-row['start_ts']==300
         assert m.alert_lifecycle.get(alert['id'])['state']=='OPEN'
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def _pg_stop_case(isolated_schema,tmp_path,monkeypatch):
@@ -790,8 +824,10 @@ def test_native_scheduler_skips_held_device(isolated_schema,tmp_path,monkeypatch
                 p.finished=True
             s.tick(); s.tick()
             assert 'a' in {j['device'] for j in launched}
-        finally:s.close()
-    finally:m.close()
+        finally:
+            s.close()
+    finally:
+        m.close()
 
 
 def test_native_snmp_poll_respects_hold(isolated_schema,tmp_path,monkeypatch):
@@ -805,7 +841,8 @@ def test_native_snmp_poll_respects_hold(isolated_schema,tmp_path,monkeypatch):
         result=m.snmp_poll('a')
         assert result.get('skipped')=='monitor-admission', result
         stop.resume(m,'a',batch,'admin')
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_scoped_sensor_hold(isolated_schema,tmp_path,monkeypatch):
@@ -819,7 +856,8 @@ def test_native_scoped_sensor_hold(isolated_schema,tmp_path,monkeypatch):
         assert stop.blocked_keys(m,'a',[j['key'] for j in approved['jobs']])=={j['key'] for j in approved['jobs']}
         stop.scoped_resume(m,'sensor',item['id'],batch,'admin')
         assert svc.current(m,'a','service.port_state','tcp/25')['state']=='unknown'
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_site_stop_check_lease_receipt_resume(isolated_schema,tmp_path,monkeypatch):
@@ -839,9 +877,11 @@ def test_native_site_stop_check_lease_receipt_resume(isolated_schema,tmp_path,mo
         _device(m,'remote','127.0.0.1',device_type='system',monitor_ports='tcp/25')
         site=Sites(m)
         cfg={**site.configure('branch','Branch',['remote'],'tester'),'instance':'a'*32,'controller':'http://127.0.0.1'}
-        assignment=lambda: site.assignment(cfg['site'],cfg['token'],cfg['instance'])
-        ack=lambda receipt: site.ingest(cfg['site'],cfg['token'],cfg['instance'],
-                                        {'generation':cfg['generation'],'samples':[],'stop_check_ack':receipt})
+        def assignment():
+            return site.assignment(cfg['site'],cfg['token'],cfg['instance'])
+        def ack(receipt):
+            return site.ingest(cfg['site'],cfg['token'],cfg['instance'],
+                               {'generation':cfg['generation'],'samples':[],'stop_check_ack':receipt})
         assert len(assignment()['jobs'])==1
         _,digest=site.stop_preview('branch',5,'maintenance')
         hold=site.stop_pause('branch',5,'maintenance',digest,'tester')
@@ -865,7 +905,8 @@ def test_native_site_stop_check_lease_receipt_resume(isolated_schema,tmp_path,mo
         assert stop.current_gate(m,'remote',time.time()-1)['state']=='unknown'   # needs a fresh post-hold sample
         with pytest.raises(ValueError,match='Stale or unissued'):
             ack(second['stop_check'])
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def _pg_manager(isolated_schema,tmp_path,monkeypatch,node,*,site_fence=False):
@@ -896,7 +937,8 @@ def test_native_pause_central_vendor_and_interface(isolated_schema,tmp_path,monk
         assert p.active(m,'sensor:interface.errors|fg|1','fg',t+3) is None
         p.resume(m,batch,'tester',now=t+4)
         assert p.active(m,'sensor:vendor.fortigate.cpu|fg|','fg',t+5) is None
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_pause_site_sensors_ends_on_repair(isolated_schema,tmp_path,monkeypatch):
@@ -923,7 +965,8 @@ def test_native_pause_site_sensors_ends_on_repair(isolated_schema,tmp_path,monke
         new={**cfg,**site.configure('branch','Branch',['remote'],'tester')}
         assert site.assignment(new['site'],new['token'],new['instance'])['jobs']
         assert p.active(m,'sensor:network.ping|remote|icmp','remote',time.time()) is None
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_observed_policy_time_from_leader_scheduler(isolated_schema,tmp_path,monkeypatch):
@@ -964,8 +1007,10 @@ def test_native_observed_policy_time_from_leader_scheduler(isolated_schema,tmp_p
             stop.resume(m,'a',batch,'admin',now=base+21)
             jobs={j['key']:j for d in m.inv.all(only_enabled=True) for j in monitor_schedule.jobs_for(d)}
             assert policy.capture(m,jobs,set(jobs),s._policy_time_observation,now=base+30,monotonic=130)[2]=={}
-        finally:s.close()
-    finally:m.close()
+        finally:
+            s.close()
+    finally:
+        m.close()
 
 
 def _snmp_snapshots(m,dev,stamp):
@@ -999,7 +1044,8 @@ def test_native_snmp_cycle_commit_replay_and_order(isolated_schema,tmp_path,monk
         with pytest.raises(ValueError,match='Older'):
             mp.persist_complete_snmp_cycle(m,dev,older,lambda:pytest.fail('stale projection'))
         assert m.inv.get_facts('sw')['last_polled']==new[0][2]
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_snmp_cycle_projection_failure_rolls_back(isolated_schema,tmp_path,monkeypatch):
@@ -1010,7 +1056,8 @@ def test_native_snmp_cycle_projection_failure_rolls_back(isolated_schema,tmp_pat
         _device(m,'sw','192.0.2.1',snmp_version='v2c'); dev=m.inv.get('sw')
         first=_snmp_snapshots(m,dev,time.time()-10)
         mp.persist_complete_snmp_cycle(m,dev,first,lambda:None)
-        count=lambda: m.db.conn.execute('SELECT COUNT(*) AS n FROM monitor_skipped_receipts').fetchone()['n']
+        def count():
+            return m.db.conn.execute('SELECT COUNT(*) AS n FROM monitor_skipped_receipts').fetchone()['n']
         before=(m.inv.get_facts('sw')['last_polled'],count())
         second=_snmp_snapshots(m,dev,time.time()-1)
         def fail():
@@ -1021,7 +1068,8 @@ def test_native_snmp_cycle_projection_failure_rolls_back(isolated_schema,tmp_pat
         assert mp.pending_snmp_cycle(m,'sw') is None                       # no half-written marker
         mp.persist_complete_snmp_cycle(m,dev,second,lambda:None)            # a fresh attempt commits
         assert m.inv.get_facts('sw')['last_polled']==second[0][2]
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_snmp_cycle_with_interfaces(isolated_schema,tmp_path,monkeypatch):
@@ -1040,7 +1088,8 @@ def test_native_snmp_cycle_with_interfaces(isolated_schema,tmp_path,monkeypatch)
         assert all(r is not None for r in result), result
         assert m.db.conn.execute("SELECT COUNT(*) AS n FROM interface_counter_state WHERE device='sw'").fetchone()['n']==1
         assert mp.pending_snmp_cycle(m,'sw') is None
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def _pg_snmp_device(isolated_schema,tmp_path,monkeypatch,node):
@@ -1074,7 +1123,8 @@ def test_native_live_snmp_poll_uses_durable_cycle(isolated_schema,tmp_path,monke
         assert mp.pending_snmp_cycle(m,'sw') is None
         assert m.db.conn.execute("SELECT COUNT(*) AS n FROM monitor_skipped_receipts").fetchone()['n']>=2   # durable receipts
         assert m.interface_channels.current('sw','interface.status','1') is not None
-    finally:m.close()
+    finally:
+        m.close()
 
 
 @pytest.mark.parametrize('failure',['raw_topology','projection'])
@@ -1083,7 +1133,8 @@ def test_native_live_snmp_poll_failure_rolls_back(isolated_schema,tmp_path,monke
     m,calls=_pg_snmp_device(isolated_schema,tmp_path,monkeypatch,'snmp-fail-fixture')
     try:
         previous=m.inv.get_facts('sw')
-        count=lambda t: m.db.conn.execute('SELECT COUNT(*) AS n FROM '+t).fetchone()['n']
+        def count(t):
+            return m.db.conn.execute('SELECT COUNT(*) AS n FROM '+t).fetchone()['n']
         receipts=count('monitor_skipped_receipts')
         def fail(*a,**kw):
             raise RuntimeError('injected transaction error')
@@ -1096,7 +1147,8 @@ def test_native_live_snmp_poll_failure_rolls_back(isolated_schema,tmp_path,monke
         assert m.inv.get_facts('sw')==previous and not m.inv.get_interfaces('sw')
         assert count('monitor_skipped_receipts')==receipts
         assert mp.pending_snmp_cycle(m,'sw') is None
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_routing_neighbors_poll_save_and_alert(isolated_schema,tmp_path,monkeypatch):
@@ -1127,7 +1179,8 @@ def test_native_routing_neighbors_poll_save_and_alert(isolated_schema,tmp_path,m
         state['peer']='established'
         assert m.snmp_poll('core')['ok']
         assert m.db.list_operational_alerts(state='OPEN')==[]
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_ip_conflict_history_alert_and_cleanup(isolated_schema,tmp_path,monkeypatch):
@@ -1165,7 +1218,8 @@ def test_native_ip_conflict_history_alert_and_cleanup(isolated_schema,tmp_path,m
         assert len(m.db.ip_mac_changes(0))==3
         m.inv.delete('core2')
         assert m.db.ip_mac_changes(0)==[] and m.db.ip_mac_history('core2','192.0.2.10')==[]
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_endpoint_history_sightings_moves_and_rename(isolated_schema,tmp_path,monkeypatch):
@@ -1185,7 +1239,8 @@ def test_native_endpoint_history_sightings_moves_and_rename(isolated_schema,tmp_
         assert eh.recent_moves(m.db,since=0)[0]['from_device']=='access-1'
         eh.record(m,now=t+40*86400,rows=[])
         assert eh.sightings(m.db,[MAC])=={} and eh.recent_moves(m.db,since=0)==[]
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_firmware_catalog_and_readiness_plan(isolated_schema,tmp_path,monkeypatch):
@@ -1206,7 +1261,8 @@ def test_native_firmware_catalog_and_readiness_plan(isolated_schema,tmp_path,mon
         assert not ready and firmware.plans(m)[0]['id']==plan_id and checks[0]['state']=='pass'
         m.inv.rename('sw','sw-renamed')
         assert firmware.plans(m)[0]['device']=='sw-renamed'
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_advisory_import_replace_and_match(isolated_schema,tmp_path,monkeypatch):
@@ -1236,7 +1292,8 @@ def test_native_advisory_import_replace_and_match(isolated_schema,tmp_path,monke
         assert r['lifecycle'][0]['state']=='soon'
         advisories.delete_source(m,'admin',source_id)
         assert m.db.conn.execute("SELECT COUNT(*) AS n FROM advisory_entries").fetchone()['n']==0
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_discovery_range_background_scan(isolated_schema,tmp_path,monkeypatch):
@@ -1263,7 +1320,8 @@ def test_native_discovery_range_background_scan(isolated_schema,tmp_path,monkeyp
         assert run['state']=='PENDING_REVIEW' and len(run['results'])==13
         ranges.revoke(m,'admin',rid)
         assert ranges.active(m)==[] and ranges.listing(m)[0]['revoked_by']=='admin'
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_dns_reconcile_runs_and_pruning(isolated_schema,tmp_path,monkeypatch):
@@ -1281,7 +1339,8 @@ def test_native_dns_reconcile_runs_and_pruning(isolated_schema,tmp_path,monkeypa
         for _ in range(dr.KEEP+2):
             dr.run(m,'oper')
         assert len(dr.runs(m,limit=100))==dr.KEEP and dr.runs(m)[-1]['id']>first
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_dhcp_lease_import_replace_and_findings(isolated_schema,tmp_path,monkeypatch):
@@ -1303,7 +1362,8 @@ def test_native_dhcp_lease_import_replace_and_findings(isolated_schema,tmp_path,
         assert dl.leases(m,'00-11-22-33-44-20')[0]['ip']=='192.0.2.20'
         dl.delete_source(m,'admin',dl.sources(m)[0]['id'])
         assert dl.leases(m)==[]
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_topology_layout_save_apply_and_clear(isolated_schema,tmp_path,monkeypatch):
@@ -1320,7 +1380,8 @@ def test_native_topology_layout_save_apply_and_clear(isolated_schema,tmp_path,mo
         model=tx.diagram(m,'physical',{'show_unconnected':['1']})
         assert model['positions']['a']==(11.0,21.0) and 'b' in model['positions']
         assert tx.clear_layout(m,'admin','physical')==1 and tx.saved_positions(m,'physical')=={}
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_compliance_exception_applied_renamed_and_revoked(isolated_schema,tmp_path,monkeypatch):
@@ -1343,7 +1404,8 @@ def test_native_compliance_exception_applied_renamed_and_revoked(isolated_schema
         assert cx.active(m)[0]['device']=='sw2' and cx.active(m)[0]['id']==exc
         m.inv.delete('sw2')
         assert cx.active(m)==[]
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_siem_forward_cursor_and_resend(isolated_schema,tmp_path,monkeypatch):
@@ -1384,7 +1446,8 @@ def test_native_device_merge_and_undo(isolated_schema,tmp_path,monkeypatch):
         assert polled==['a']
         dm.undo(m,'appr',merge_id)
         assert m.inv.get('b')['enabled']==1
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_site_outbox_and_wireless_observations(isolated_schema,tmp_path,monkeypatch):
@@ -1405,7 +1468,8 @@ def test_native_site_outbox_and_wireless_observations(isolated_schema,tmp_path,m
         m.db.conn.commit()
         obs,=ww._list_observations(m.db.conn)
         assert obs['ap_name']=='ap-lobby' and obs['channel']==36 and obs['client_mac']=='00:11:22:33:44:55'
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_native_path_traces_save_history_and_cooldown(isolated_schema,tmp_path,monkeypatch):
@@ -1418,7 +1482,8 @@ def test_native_path_traces_save_history_and_cooldown(isolated_schema,tmp_path,m
         clock=[time.time()]
         monkeypatch.setattr(path_probe.time,'time',lambda: clock[0])
         paths=[['192.0.2.1','198.51.100.7','203.0.113.9'],['192.0.2.1','198.51.100.99','203.0.113.9']]
-        run=lambda host: {'hops':[{'hop':n+1,'addresses':[a],'rtt_ms':1.0} for n,a in enumerate(paths.pop(0))],'reached':True,'error':''}
+        def run(host):
+            return {'hops':[{'hop':n+1,'addresses':[a],'rtt_ms':1.0} for n,a in enumerate(paths.pop(0))],'reached':True,'error':''}
         first=path_probe.start(m,'srv','tester',runner=run,background=False)
         with pytest.raises(ValueError,match='less than a minute'):
             path_probe.start(m,'srv','tester',runner=run,background=False)
@@ -1427,4 +1492,5 @@ def test_native_path_traces_save_history_and_cooldown(isolated_schema,tmp_path,m
         assert second>first
         latest,older=path_probe.history(m,'srv')
         assert latest['id']==second and latest['changed_hops']==[2] and latest['hops'][0]['devices']==['edge']
-    finally:m.close()
+    finally:
+        m.close()

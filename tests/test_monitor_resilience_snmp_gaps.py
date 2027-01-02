@@ -61,7 +61,8 @@ def test_long_provider_hold_order_survives_restart(m,tmp_path):
         assert reserve(other,'manual',now+3600,False) is not None
         assert reserve(other,'first',now+3600) is None
         assert reserve(m,'second',now+3615) is None
-    finally:other.close()
+    finally:
+        other.close()
 
 
 def test_central_snmp_low_space_current_and_alarm(console,monkeypatch):
@@ -141,8 +142,10 @@ def test_manual_waiter_is_durable_and_scheduler_picks_up_before_periodic_due(m,m
             s.tick();assert calls==[job['key']] and s.due[job['key']]==60
             s.tick();assert count(other,'monitor_results')==1 and count(other,'cloud_budget_waiters')==0
             assert s.due[job['key']]==60 and calls==[job['key']]
-        finally:s.close()
-    finally:other.close()
+        finally:
+            s.close()
+    finally:
+        other.close()
 
 
 @pytest.mark.parametrize('name,target', [('dns','dns/test'),('ntp','ntp/offset'),('sql_health','sql/health'),('vcenter','vm/example'),('hyperv','vm/example')])

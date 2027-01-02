@@ -1,5 +1,6 @@
 """Scheduled compliance/drift digest built from existing archive and mailer."""
-import json, time
+import json
+import time
 from . import compliance, mailer
 
 

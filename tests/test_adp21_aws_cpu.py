@@ -1,5 +1,7 @@
 """AWS CloudWatch fixed account/instance CPU observations; no live calls."""
-import json,time,xml.etree.ElementTree as ET
+import json
+import time
+import xml.etree.ElementTree as ET
 import pytest
 from netconfig import cloud_read_adapter as c, monitor_schedule, monitor, availability_reports
 from test_adp21_cloud_read import manager,CREDS,PROFILES,STS,EPOCH,stamp
@@ -35,7 +37,8 @@ def test_cpu_contract(monkeypatch,bad):
     row=c.collect(j)
     if bad:
         assert row==c.unknown(j['target'],{'account':'IDENTITY_MISMATCH','expiry':'AUTH_FAILED'}.get(bad,'RESPONSE_INVALID'))
-    else:assert c.validate(row,PROFILE)['cpu_percent']==21.5 and len(seen)==2
+    else:
+        assert c.validate(row,PROFILE)['cpu_percent']==21.5 and len(seen)==2
     if bad=='account':
         assert len(seen)==1
     if bad=='expiry':

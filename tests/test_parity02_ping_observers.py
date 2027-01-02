@@ -44,7 +44,7 @@ def samples(m):
 def test_two_sites_independent_history_never_changes_authority(console):
     site,m,item,owner,peers=fleet(console);before=counts(m)
     jobs=[observer(site,c) for c in peers];assert jobs[0]['key']!=jobs[1]['key']
-    for cfg,job in zip(peers,jobs):
+    for cfg,job in zip(peers,jobs, strict=False):
         assert not any(j.get('observer_grant') for j in assignment(site,cfg,False))
         assert _validate_assignment_jobs([job],site=cfg['site'],generation=cfg['generation'])[job['key']]==job
         data=ping_sample(job,text='4 packets transmitted, 0 received, 100% packet loss, time 3000ms',code=1)

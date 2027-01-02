@@ -27,7 +27,8 @@ def configure(setup, monkeypatch):
     for k in old:
         if k in d.CATEGORIES:
             assert jobs[k][d.FLAG] is True and jobs[k]['key']!=old[k]['key']
-        else: assert jobs[k]==old[k]
+        else:
+            assert jobs[k]==old[k]
     return m,s,cfg,jobs,time.time()-20
 
 def wire(monkeypatch, values, *, ticks=1000, boots=3, engine=ENGINE, bridge=BRIDGE, exact_override=None, fail_walk=False):

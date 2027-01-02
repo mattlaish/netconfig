@@ -10,16 +10,16 @@ import time
 
 import pytest
 from test_postgres_core_live import isolated_schema, _db_in_schema  # noqa: F401
-
-pytestmark=pytest.mark.skipif(os.environ.get('NETCONFIG_SITE04_DURABLE_INVENTORY_LIVE_POSTGRES')!='1',
-    reason='explicit disposable PostgreSQL V10 qualification required')
-
 from netconfig import site04_durable_inventory as inv, site_contract as contract
 from netconfig import site_snmp_controller as controller, site_route_evidence as route
 from netconfig import optional_features, site_snmp, restore_fence
 from netconfig.manager import Manager
 from netconfig.site_collectors import Sites
 from netconfig.postgres_core import PostgresConn
+
+pytestmark=pytest.mark.skipif(os.environ.get('NETCONFIG_SITE04_DURABLE_INVENTORY_LIVE_POSTGRES')!='1',
+    reason='explicit disposable PostgreSQL V10 qualification required')
+
 
 V4='1.4.192.0.2.0.24.2.0.0.1.4.192.0.2.1'
 V6='2.16.32.1.13.184.0.0.0.0.0.0.0.0.0.0.0.0.64.2.0.0.0.0'
@@ -428,4 +428,5 @@ def test_native_v10_ledger_capture_capacity_retry_and_no_retention_delete(primar
                 other.execute('SELECT set_config(?,?,true)',(contract.SETTING,contract.COMPONENT_INVENTORY_CONTRACT))
                 other.execute(f'DELETE FROM {ledger.TABLE} WHERE FALSE')
         assert getattr(failure.value,'sqlstate',None)=='55000'
-    finally: other.close()
+    finally:
+        other.close()

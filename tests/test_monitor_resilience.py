@@ -8,13 +8,15 @@ from netconfig import monitor, monitor_persistence, monitor_schedule, cloud_read
 from netconfig.manager import Manager
 from test_web_ux import _device
 from test_adp21_cloud_read import setup, bind, job, fake_http, json_response, oauth
+from test_web_ux import console
 
 @pytest.fixture
 def m(tmp_path):
     x=Manager(str(tmp_path/'home'))
     try:
         yield x
-    finally: x.close()
+    finally:
+        x.close()
 
 def count(m,table):
     return m.db.conn.execute('SELECT COUNT(*) AS n FROM '+table).fetchone()['n']
@@ -76,7 +78,7 @@ def test_ten_quota_jobs_fair_without_unknown(m,monkeypatch):
     bind(monkeypatch)
     for i in range(10):
         setup(m,monkeypatch,'aws',device=f'aws-{i}')
-    calls=[];saved=[];clock=[0.0];wall=time.time()
+    calls=[];clock=[0.0];wall=time.time()
     monkeypatch.setattr(c,'time',SimpleNamespace(time=lambda:wall+clock[0]))
     monkeypatch.setattr(monitor_schedule,'time',SimpleNamespace(time=lambda:wall+clock[0],monotonic=lambda:clock[0]))
     class Process:
@@ -101,7 +103,8 @@ def test_ten_quota_jobs_fair_without_unknown(m,monkeypatch):
         assert s.status['failed']==0 and s.status['completed']==10
         assert count(m,'monitor_results')==10
         assert count(m,'monitor_current_results')==10
-    finally:s.close()
+    finally:
+        s.close()
 
 def test_shared_budget_returns_latest_wait_and_does_not_consume(m):
     now=time.time()
@@ -139,7 +142,6 @@ def test_manual_quota_not_executed_without_persistence(m,monkeypatch):
     assert count(m,'monitor_results')==count(m,'monitor_current_results')==0
 
 
-from test_web_ux import console
 
 def test_current_gap_and_safe_diagnostic_in_console(console,monkeypatch):
     m=console.m

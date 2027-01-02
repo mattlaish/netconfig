@@ -203,17 +203,15 @@ class ExternalEvidenceService:
                 (stype, name, token["id"], int(bool(enabled)), max_bytes, rate, _text(actor, 128), now,
                  "CONFIGURED" if enabled else "DISABLED", existing["id"]),
             )
-            source_id = existing["id"]
             action = "external_source_update"
         else:
-            cur = self.conn.execute(
+            self.conn.execute(
                 "INSERT INTO external_sources(tenant_id,source_key,source_type,display_name,ingest_token_id,enabled,"
                 "auth_mode,schema_version,max_payload_bytes,rate_limit_per_minute,created_by,created_ts,updated_by,updated_ts) "
                 "VALUES(?,?,?,?,?,?, 'BEARER','1',?,?,?,?,?,?)",
                 (tenant, key, stype, name, token["id"], int(bool(enabled)), max_bytes, rate,
                  _text(actor, 128), now, _text(actor, 128), now),
             )
-            source_id = cur.lastrowid
             action = "external_source_create"
         self.conn.commit()
         self.db.audit(actor, action, key, f"type={stype} token_id={token['id']}")
@@ -366,7 +364,7 @@ class ExternalEvidenceService:
             raise ExternalEvidenceError("WORKSPACE_OFF", "external evidence intake is off", 403)
         raw_key = envelope.get("idempotency_key") if isinstance(envelope, dict) else ""
         identity = hashlib.sha256(
-            f"{_text(source_key,128)}:{_text(raw_key,256)}".encode("utf-8")
+            f"{_text(source_key,128)}:{_text(raw_key,256)}".encode()
         ).hexdigest()
         with self._ingest_lock_guard:
             local = self._ingest_locks.setdefault(identity, threading.RLock())

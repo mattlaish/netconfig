@@ -56,7 +56,7 @@ def test_exact_rank_and_scope(monkeypatch, view, key, fields):
     body = render(monkeypatch, data, view, 'https', 'fixture')
     rows = decoded(body)
     assert len(rows) == len(data['analysis'][key])
-    for i, (row, actual) in enumerate(zip(rows, data['analysis'][key]), 1):
+    for i, (row, actual) in enumerate(zip(rows, data['analysis'][key], strict=False), 1):
         assert row['row_kind'] == 'rank' and row['rank'] == str(i)
         assert all(row[field] == str(actual[field]) for field in fields)
         assert row['filter'] == 'https' and row['exporter_filter'] == 'fixture'

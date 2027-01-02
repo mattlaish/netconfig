@@ -53,7 +53,7 @@ def spans(rows, start, end):
 
 def _spans(groups, start, end):
     out = []
-    for (a, x), (b, y) in zip(groups, groups[1:]):
+    for (a, x), (b, y) in zip(groups, groups[1:], strict=False):
         left, right = max(a, start), min(b, end)
         if (left >= right or not detail._linked(a, x, b, y) or
                 x['site_scope'] != y['site_scope'] or x['state'] != y['state'] or

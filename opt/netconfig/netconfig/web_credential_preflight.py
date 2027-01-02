@@ -69,7 +69,8 @@ def action(handler, form, sess):
             403,
             headers=[("Cache-Control", "no-store")],
         )
-    g = lambda k: (form.get(k) or [""])[0]
+    def g(k):
+        return (form.get(k) or [""])[0]
     creds = {
         "username": g("username"),
         "password": g("password"),

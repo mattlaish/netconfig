@@ -399,7 +399,7 @@ class SensorEngine:
             item=dict(row)
             # Do not replace legacy scalar fields used by explicit rules,
             # historical charts and per-metric alert identities.
-            def selected_primary(current):
+            def selected_primary(current, item=item):
                 if current and current.get("item") and current["item"]["sensor_type"] == item["sensor_type"]:
                     from .sensor_channels import primary_result
                     item["primary_result"] = primary_result(current["item"], current=current.get("bundle_availability", current["state"]) in {"up", "down"})

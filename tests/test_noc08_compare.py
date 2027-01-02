@@ -31,7 +31,8 @@ def test_shared_grid_averages_and_gaps(two):
     grid = result['grid']
     assert result['bucket'] == 60 and grid[-1] == NOW and len(grid) == 60
     a, b_in, b_out = result['series']
-    tail = lambda s: s['values'][-6:]
+    def tail(s):
+        return s['values'][-6:]
     assert tail(a) == [200.0, None, None, None, 500.0, None]
     assert tail(b_in) == [1000.0, 2000.0, None, None, None, None]
     assert b_out['values'] == [None] * 60 and b_out['avg'] is None and b_out['coverage'] == 0

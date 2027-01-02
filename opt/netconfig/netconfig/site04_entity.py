@@ -49,7 +49,7 @@ def _rows(columns):
     if not isinstance(columns,dict) or set(columns)!=set(COLUMNS):
         raise ValueError('Incomplete ENTITY columns')
     out={}; indices=None
-    for name,base in COLUMNS.items():
+    for name in COLUMNS:
         values=columns[name]
         if not isinstance(values,list) or not 1<=len(values)<=LIMIT:
             raise ValueError('Missing or oversized ENTITY column')
@@ -127,7 +127,8 @@ def validate(row):
     if (not isinstance(ident,dict) or set(ident)!={'engine','boots'} or not isinstance(ident['engine'],str)
             or not re.fullmatch('[0-9a-f]{64}',ident['engine']) or type(ident['boots']) is not int or not 1<=ident['boots']<2147483647
             or not all(quality.uint(p[k]) for k in ('uptime_before','uptime_after','last_change'))
-            or not p['last_change']<=p['uptime_before']<=p['uptime_after']): raise ValueError('Invalid ENTITY epoch bracket')
+            or not p['last_change']<=p['uptime_before']<=p['uptime_after']):
+        raise ValueError('Invalid ENTITY epoch bracket')
     rows=_rows(p['columns']); bs=p['boundaries']
     if UUID_FIELD in p:
         _uuid_values(p[UUID_FIELD], rows)
@@ -140,7 +141,8 @@ def validate(row):
     # LLDP scalar gaps do not by themselves invalidate an independent ENTITY view.
     diag=quality.decode(row['detail']); tables=diag.get('tables',{})
     if (diag.get('resources_truncated') or any(x[0]=='entity_physical' for x in diag.get('resources',[]))
-            or (tables and tables.get('entity_physical')!='walk_values_returned')): raise ValueError('Incomplete base ENTITY coverage')
+            or (tables and tables.get('entity_physical')!='walk_values_returned')):
+        raise ValueError('Incomplete base ENTITY coverage')
     formatted=[[base.lstrip('.')+'.'+idx,snmp._fmt_value(r[name])] for idx,r in rows.items() for name,base in topology.ENTITY_COLUMNS.items()]
     if sorted(formatted)!=sorted(row['evidence']['entity']):
         raise ValueError('ENTITY view differs from admitted base')
@@ -159,7 +161,8 @@ def _sample(job,kwargs):
                 raise ValueError('ENTITY scan budget exceeded')
             typed=['int',value] if name=='position' and type(value) is int else shared._typed(value)
             values.append([oid[len(root)+1:],typed]); cursor=oid
-        else: raise ValueError('ENTITY scan incomplete')
+        else:
+            raise ValueError('ENTITY scan incomplete')
         cols[name]=values
     _rows(cols)
     return cols,ends
@@ -273,11 +276,13 @@ def compare(prior,current):
                 state='reported_identity_reobserved' if idx==dest else 'reported_identity_reindexed'
             elif slot is not None and slot==ns[dest]:
                 state='reported_identity_reobserved' if idx==dest else 'reported_identity_reindexed'
-            else: state='reported_identity_location_changed_or_unknown'
+            else:
+                state='reported_identity_location_changed_or_unknown'
         elif slot is not None and slot in new_slots:
             dest=new_slots[slot]; other=nt[dest]
             state='reported_identity_changed_at_slot' if other is not None and other not in old_reported and key not in new_reported else 'slot_identity_changed_or_unknown'
-        else: state='not_reobserved_identity_unknown'
+        else:
+            state='not_reobserved_identity_unknown'
         events.append(dict(prior_index=idx,current_index=dest,component_class=r['class'],state=state))
     return events
 

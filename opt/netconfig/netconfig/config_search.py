@@ -130,7 +130,7 @@ def search(manager, role, query, *, device='', since='', until='', history=False
             shown = redacted_lines(lines)
             haystack = lines if reveal else shown
             hits = 0
-            for number, (line, display) in enumerate(zip(haystack, shown), 1):
+            for number, (line, display) in enumerate(zip(haystack, shown, strict=False), 1):
                 if needle in (line if case_sensitive else line.lower()):
                     if hits >= MAX_PER_FILE or len(results) >= MAX_RESULTS:
                         truncated = True
@@ -165,6 +165,6 @@ def viewable_diff(role, diff):
     body = [i for i, line in enumerate(lines)
             if not line.startswith(('--- ', '+++ ', '@@')) and line[:1] in (' ', '+', '-')]
     masked = redacted_lines([lines[i][1:] for i in body])
-    for i, text in zip(body, masked):
+    for i, text in zip(body, masked, strict=False):
         lines[i] = lines[i][:1] + text
     return '\n'.join(lines) + ('\n' if diff.endswith('\n') else '')

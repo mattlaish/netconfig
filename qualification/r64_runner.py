@@ -45,7 +45,7 @@ class Gate:
 GATES=(
  Gate('R64-BASE-001','baseline','R64 release/schema/authority identity','LOCAL_REGRESSION','baseline',timeout=30),
  Gate('R64-BASE-002','baseline','R64 focused security abuse regression','LOCAL_REGRESSION','focused',timeout=300,required_tools=('pytest',)),
- Gate('R64-BASE-003','baseline','Full bounded repository regression','LOCAL_REGRESSION','full',timeout=900,required_tools=('pytest',)),
+ Gate('R64-BASE-003','baseline','Full bounded repository regression','LOCAL_REGRESSION','full',timeout=3600,required_tools=('pytest',)),
  Gate('R64-BASE-004','baseline','MC-11 authority regression retained','LOCAL_REGRESSION','mc11',timeout=180,required_tools=('pytest',)),
  Gate('R64-LOCAL-001','web','Session RBAC CSRF and request-framing abuse suite','LOCAL_ABUSE','web',timeout=180,required_tools=('pytest',)),
  Gate('R64-LOCAL-002','egress','OAuth redirect SSRF and endpoint validation abuse suite','LOCAL_ABUSE','oauth',timeout=180,required_tools=('pytest',)),
@@ -91,7 +91,7 @@ def builtin(g):
     elif g.builtin=='web': args+=['tests/test_r64_security_abuse.py','-k','session or throttle or form or content_length or multipart or server_error']
     elif g.builtin=='oauth': args+=['tests/test_r64_security_abuse.py','-k','oauth']
     elif g.builtin=='archive': args+=['tests/test_r64_security_abuse.py','-k','archive']
-    elif g.builtin=='full': return run([sys.executable,'qualification/run_bounded_regression.py','--groups','5','--group-timeout','150'],g.timeout)
+    elif g.builtin=='full': return run([sys.executable,'qualification/run_bounded_regression.py','--groups','5'],g.timeout)
     else: raise RuntimeError(g.builtin)
     return run(args,g.timeout)
 

@@ -41,12 +41,14 @@ def test_archived_down_intervals_and_restart(tmp_path):
         result=w.down_intervals(r)
         assert {'start':day+DAY-10,'end':day+DAY+20,'seconds':30,'incomplete':True} in result['intervals']
         assert daily._saved(m.db.conn,ident,day)['state_intervals']
-    finally:m.close()
+    finally:
+        m.close()
     m=Manager(path)
     try:
         m.settings['optional_availability_reports']=True
         assert w.down_intervals(daily.report(m,ident,30,now=now))==result
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_legacy_and_budget_not_reinterpreted(monkeypatch):
@@ -75,7 +77,7 @@ def test_notification_hold_real_queue_and_resume(console,monkeypatch):
 
 
 def test_pause_snapshot_drift_expiry_and_restart(tmp_path):
-    path=str(tmp_path/'instance');m=setup(Manager(path));t=time.time();item=check(m,t-1);key='sensor:service.port_state|a|tcp/25'
+    path=str(tmp_path/'instance');m=setup(Manager(path));t=time.time();check(m,t-1);key='sensor:service.port_state|a|tcp/25'
     try:
         m.inv.add_group('g');m.inv.set_group_members('g',['a']);old=p.preview(m,'group','g')
         check(m,t-1,target='tcp/26')
@@ -83,7 +85,8 @@ def test_pause_snapshot_drift_expiry_and_restart(tmp_path):
             p.pause(m,old,60,'reason','admin',now=t)
         reviewed=p.preview(m,'group','g');batch=p.pause(m,reviewed,60,'reason','admin',now=t)
         assert len(reviewed['members'])==2
-    finally:m.close()
+    finally:
+        m.close()
     m=Manager(path)
     try:
         assert p.active(m,key,'a',t+10)['batch']==batch
@@ -92,7 +95,8 @@ def test_pause_snapshot_drift_expiry_and_restart(tmp_path):
         assert p.history(m,'group','g')[0]['members']==2
         m.db.conn.execute('UPDATE devices SET availability_epoch=? WHERE name=?',(str(t+20)+':new','a'));m.db.conn.commit()
         assert p.active(m,key,'a',t+30) is None
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_pause_web_permissions_and_csrf(console):
@@ -137,7 +141,8 @@ def test_sqlite_upgrade_and_postgres_ddl(tmp_path):
     db=Database(path)
     try:
         assert db.conn.execute('SELECT COUNT(*) AS n FROM monitor_notification_pauses').fetchone()['n']==0
-    finally:db.close()
+    finally:
+        db.close()
     sql='\n'.join(postgres_schema_statements())
     assert 'CREATE TABLE IF NOT EXISTS monitor_notification_pauses' in sql
     assert 'idx_notification_pause_sensor' in sql

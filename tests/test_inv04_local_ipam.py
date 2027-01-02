@@ -181,7 +181,8 @@ def test_two_connections_one_reservation(local):
             results=list(pool.map(attempt,[svc,ipam.LocalIPAM(second)]))
         assert results.count('conflict')==1
         assert len(svc.snapshot('admin',sid)['records'])==1
-    finally:second.close()
+    finally:
+        second.close()
 
 
 def test_capacity_no_auto_purge_and_paging(local,monkeypatch):
@@ -207,13 +208,15 @@ def test_backup_restore_disposable_database(local,tmp_path):
     src=sqlite3.connect(db.path);dst=sqlite3.connect(target)
     try:
         src.backup(dst);assert dst.execute('PRAGMA integrity_check').fetchone()[0]=='ok';assert dst.execute('PRAGMA foreign_key_check').fetchall()==[]
-    finally:dst.close();src.close()
+    finally:
+        dst.close();src.close()
     restored=Database(target)
     try:
         actual=ipam.LocalIPAM(restored).snapshot('admin',sid)
         assert {k:v for k,v in actual.items() if k!='now'}=={k:v for k,v in before.items() if k!='now'}
         assert restored.recent_audit()==db.recent_audit()
-    finally:restored.close()
+    finally:
+        restored.close()
 
 
 def test_bootstrap_idempotence_and_missing_constraint_refused(local):
@@ -286,7 +289,8 @@ def test_registry_stays_available_on_pending_backend_switch(console):
     console.m.settings['core_db_backend']='postgres'
     try:
         assert console.request('GET','/ipam',token=token)[0]!=403
-    finally:console.m.settings['core_db_backend']='sqlite'
+    finally:
+        console.m.settings['core_db_backend']='sqlite'
 
 
 def test_exact_lookup_unknown_and_no_scope_expansion(local):

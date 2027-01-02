@@ -24,7 +24,8 @@ def test_sensor_admission_and_freshness(console):
     s,_=schedule(console)
     try:
         s.tick(); assert {job['target'] for job,_,_ in s.active.values()}=={'tcp/26'}
-    finally:s.close()
+    finally:
+        s.close()
     stop.scoped_resume(m,'sensor',a['id'],batch,'admin',now=t+3)
     assert service_channels.current(m,'a','service.port_state','tcp/25',t+4)['state']=='unknown'
     check(m,t+5,'open'); check(m,t+6,'open'); check(m,t+6,'open',target='tcp/26')
@@ -44,7 +45,8 @@ def test_group_atomic_drain_and_snapshot(console):
         with pytest.raises(ValueError,match='drained'):
             stop.scoped_pause(m,preview,5,'change','admin')
         assert stop.scoped_history(m,'group','g')==[]
-    finally:release_check(m,'b','*')
+    finally:
+        release_check(m,'b','*')
     m.inv.set_group_members('g',['a','b','c'])
     with pytest.raises(ValueError,match='Scope changed'):
         stop.scoped_pause(m,preview,5,'change','admin')
@@ -69,7 +71,8 @@ def test_restart_binding_and_expiry(tmp_path):
         assert stop.active(m,'a',now+300,key=key) is None
         m.inv.upsert(name='a',host='192.0.2.2')
         assert stop.active(m,'a',now+1,key=key) is None
-    finally:m.close()
+    finally:
+        m.close()
 
 
 def test_actual_web_scope_and_resume(console):
@@ -101,7 +104,8 @@ def test_http_tls_pair_is_one_job_and_both_current_states_pause(console):
     try:
         s.tick()
         assert s.active and all(job['kind']=='port' for job,_,_ in s.active.values())
-    finally:s.close()
+    finally:
+        s.close()
     stop.scoped_resume(m,'sensor',tls['id'],batch,'admin')
     assert service_channels.current(m,'app','application.http_status','https://example.com/')['state']=='unknown'
 
@@ -140,5 +144,6 @@ def test_additive_scoped_schema_upgrade_and_postgres_contract(tmp_path):
     db=Database(path)
     try:
         assert db.conn.execute('SELECT COUNT(*) FROM monitor_scoped_stop_holds').fetchone()[0]==0
-    finally:db.close()
+    finally:
+        db.close()
     assert 'CREATE TABLE IF NOT EXISTS monitor_scoped_stop_holds' in '\n'.join(postgres_schema_statements())

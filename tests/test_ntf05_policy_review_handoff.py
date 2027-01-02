@@ -68,7 +68,8 @@ def test_no_ticket_for_blocked_or_no_change(console,monkeypatch,mode):
         ctx=bridge.form_context(m,'tester'); form.update(revision=str(ctx['revision']),base=ctx['base'])
     elif mode=='missing':
         form['end']='2026-12-19'
-    else: form={k:v for k,v in form.items() if not k.startswith('map_')}
+    else:
+        form={k:v for k,v in form.items() if not k.startswith('map_')}
     forbid_publication(monkeypatch)
     ticket,page=preview(console,sid,form)
     assert ticket is None and 'Open formal policy review (no save)' not in page
@@ -90,7 +91,8 @@ def test_drift_after_preview_refused(console,monkeypatch,mode):
         monkeypatch.delenv(policy.WEB_ENV)
     elif mode=='workspace':
         m.settings['workspace_alerts']='off'
-    else: m.users.set_disabled('tester',True)
+    else:
+        m.users.set_disabled('tester',True)
     forbid_publication(monkeypatch)
     assert post(console,sid,ticket)[0] in (303,400,403)
     assert not web._SESSIONS.get(sid,{}).get('notification_policy_review')

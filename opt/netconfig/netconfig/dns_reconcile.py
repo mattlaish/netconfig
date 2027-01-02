@@ -200,7 +200,8 @@ def runs(manager, limit=KEEP):
 
 def changes(newer, older):
     """Rows whose state or PTR changed between two runs (by device and address)."""
-    key = lambda r: (r["device"], r["address"] or r["host"])
+    def key(r):
+        return (r["device"], r["address"] or r["host"])
     before = {key(r): r for r in older["results"]}
     out = []
     for row in newer["results"]:

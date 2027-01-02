@@ -1,5 +1,5 @@
 """Non-executable proposal journal (SQLite or PostgreSQL); never a configuration source."""
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import json
 import re
@@ -65,7 +65,7 @@ def initialize(db):
     with db.conn.transaction():
         if not _schema(db.conn):
             db.conn.execute(_DDL)
-            db.conn.execute('INSERT INTO storage_meta(key,value,updated_ts) VALUES(?,?,?)',(_KEY,'1',datetime.now(timezone.utc).timestamp()))
+            db.conn.execute('INSERT INTO storage_meta(key,value,updated_ts) VALUES(?,?,?)',(_KEY,'1',datetime.now(UTC).timestamp()))
 
 
 def migrate(source, target):
@@ -206,7 +206,7 @@ class Drafts:
             if rows and rows[-1]['payload']==payload:
                 raise ValueError('No draft change.')
             row=dict(pack_name=name,pack_revision=pack_revision,revision=len(rows)+1,actor=actor,
-                     saved_at=datetime.now(timezone.utc).isoformat(),restored_from=origin,payload=payload)
+                     saved_at=datetime.now(UTC).isoformat(),restored_from=origin,payload=payload)
             self.conn.execute('INSERT INTO local_policy_draft_revisions(pack_name,pack_revision,revision,actor,saved_at,restored_from,payload) VALUES(?,?,?,?,?,?,?)',tuple(row.values()))
             self.db.audit(actor,_ACTION,_identity(name,pack_revision,row['revision']),_detail(row))
             confirmed = self._history(name,pack_revision)

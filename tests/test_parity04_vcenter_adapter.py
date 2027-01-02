@@ -208,7 +208,8 @@ def test_manual_scheduler_admission(console,monkeypatch):
         stop.resume(m,"vc-test",batch,"admin")
         schedule.tick()
         assert len(calls)==2
-    finally:schedule.close()
+    finally:
+        schedule.close()
 
 def test_web_channels(console,monkeypatch):
     m=setup(console.m,monkeypatch);item=record(m)

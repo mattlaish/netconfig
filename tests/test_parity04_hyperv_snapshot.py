@@ -213,7 +213,8 @@ def test_scheduler_hold_and_resume(console,monkeypatch,tmp_path):
         stop.resume(m,"hv-test",batch,"admin")
         schedule.tick()
         assert len(calls)==2
-    finally:schedule.close()
+    finally:
+        schedule.close()
 
 def test_untrusted_directory(monkeypatch,tmp_path):
     real=tmp_path/"real";real.mkdir(mode=0o700)

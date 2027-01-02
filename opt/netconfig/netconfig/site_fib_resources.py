@@ -61,7 +61,7 @@ def validate(proof, expected_vendor=None):
     if not isinstance(tables,list) or len(tables)!=len(VENDORS[v]):
         raise ValueError('Invalid FIB resource table set')
     observed=False
-    for adapter, table in zip(VENDORS[v], tables):
+    for adapter, table in zip(VENDORS[v], tables, strict=False):
         if not isinstance(table,dict) or set(table)!={'adapter','state','rows'} or table['adapter']!=adapter:
             raise ValueError('Invalid resource table')
         rows=table['rows']

@@ -168,8 +168,7 @@ def run_psql(l, script):
         f"/usr/pgsql-{l['postgres_major']}/bin/psql",'-X','-qAt','--no-password',
         '--set=ON_ERROR_STOP=1','--host='+layout.SOCKET_DIR,'--port='+str(l['port']),
         '--username=postgres','--dbname='+l['dbname'],'--file=-'],
-        input=script.encode('ascii'),stdout=subprocess.PIPE,stderr=subprocess.PIPE,
-        env={'PATH':'/usr/sbin:/usr/bin','LANG':'C','LC_ALL':'C','PGCONNECT_TIMEOUT':'5'},
+        input=script.encode('ascii'),capture_output=True,env={'PATH':'/usr/sbin:/usr/bin','LANG':'C','LC_ALL':'C','PGCONNECT_TIMEOUT':'5'},
         timeout=30,check=True)
     if len(result.stdout)>4096 or len(result.stderr)>4096:
         raise ValueError('Unexpected PostgreSQL output')

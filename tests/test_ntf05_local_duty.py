@@ -186,7 +186,8 @@ def test_storage_backup_and_reopen(local,tmp_path):
     restored=Database(tmp_path/'backup.sqlite')
     try:
         assert duty.LocalDutyPlanning(restored).snapshot('admin')==original
-    finally: restored.close()
+    finally:
+        restored.close()
 
 
 def test_pg_switch_carries_plan_and_partial_schema(local,tmp_path,monkeypatch):
@@ -240,7 +241,8 @@ def test_web_workspace_off_and_pending_backend(console):
     m.settings['workspace_alerts']='on';m.settings['core_db_backend']='postgres'
     try:
         assert console.request('GET','/duty-planning',token=token)[0]==200
-    finally:m.settings['core_db_backend']='sqlite'
+    finally:
+        m.settings['core_db_backend']='sqlite'
 
 
 def test_web_historical_read_only(console):
@@ -265,7 +267,8 @@ def test_separate_connections_revision_conflict(local):
             results=list(pool.map(run,[(s,'One'),(svc,'Two')]))
         assert sorted(results,key=lambda x:x is None)==[1,None]
         assert len(state(s)['teams'])==1
-    finally:other.close()
+    finally:
+        other.close()
 
 
 def test_disabled_actor(local):
