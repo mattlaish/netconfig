@@ -188,3 +188,126 @@ def plans(manager, limit=50):
         item["checks"] = json.loads(item["checks"])
         out.append(item)
     return out
+
+
+_APPROVER_ROLES = frozenset({"admin", "approver"})
+
+
+def _rollback_plan(device, image_version, filename):
+    return {
+        "device": str(device),
+        "target_version": str(image_version),
+        "filename": str(filename),
+        "steps": [
+            "Confirm recent configuration backup is readable before starting.",
+            "Verify transferred image SHA-256 on device flash before changing boot variables.",
+            "Abort without reboot if checksum or free-space check fails.",
+            "Retain previous boot image until post-upgrade health checks pass.",
+        ],
+    }
+
+
+REQUIRED_APPROVALS = 2
+
+
+def approval_status(manager, plan_id):
+    """Stored sign-offs for one plan and whether they satisfy the two-person rule."""
+    row = manager.db.conn.execute(
+        "SELECT p.*, i.version, i.filename, i.sha256 FROM firmware_plans p "
+        "JOIN firmware_images i ON i.id=p.image_id WHERE p.id=?",
+        (int(plan_id),),
+    ).fetchone()
+    if row is None:
+        raise ValueError(f"Firmware plan {plan_id} was not found.")
+    item = dict(row)
+    rows = manager.db.conn.execute(
+        "SELECT approver, role, approved_ts FROM firmware_plan_approvals WHERE plan_id=? ORDER BY approved_ts, id",
+        (int(item["id"]),),
+    ).fetchall()
+    approvers = [dict(r) for r in rows]
+    names = sorted({a["approver"].lower() for a in approvers})
+    digest_input = f"{item['id']}:{item['device']}:{item['image_id']}:{item['sha256']}:{','.join(names)}"
+    return {
+        "approval_id": hashlib.sha256(digest_input.encode("utf-8")).hexdigest()[:24],
+        "plan_id": int(item["id"]),
+        "device": item["device"],
+        "image_id": int(item["image_id"]),
+        "version": item["version"],
+        "filename": item["filename"],
+        "sha256": item["sha256"],
+        "created_by": item.get("created_by") or "",
+        "ready": bool(item.get("ready")),
+        "approvers": approvers,
+        "approved": bool(item.get("ready")) and len(names) >= REQUIRED_APPROVALS,
+        "rollback_plan": _rollback_plan(item["device"], item["version"], item["filename"]),
+    }
+
+
+def approve_plan(manager, actor, plan_id, *, approver_role, now=None):
+    """Record one sign-off by the signed-in ``actor``; two different people are required.
+
+    Each approver signs off from their own session, so the second approval is an
+    authenticated user, never a name typed by the first. The plan creator cannot
+    approve their own plan, and the plan must have passed every readiness check.
+    """
+    now = time.time() if now is None else float(now)
+    role = str(approver_role or "").strip().lower()
+    if role not in _APPROVER_ROLES:
+        raise ValueError("Approval requires role 'admin' or 'approver'.")
+    actor_s = _text(actor, "Approver", 128)
+    status = approval_status(manager, plan_id)
+    if not status["ready"]:
+        raise ValueError("Cannot approve a firmware plan until every readiness check passes.")
+    if status["created_by"] and actor_s.lower() == status["created_by"].lower():
+        raise ValueError("The plan creator cannot approve their own plan; approvers must be independent.")
+    if any(a["approver"].lower() == actor_s.lower() for a in status["approvers"]):
+        raise ValueError("You have already approved this plan; a different person must give the second approval.")
+    manager.db.conn.execute(
+        "INSERT INTO firmware_plan_approvals (plan_id, approver, role, approved_ts) VALUES (?,?,?,?)",
+        (status["plan_id"], actor_s, role, now),
+    )
+    manager.db.conn.commit()
+    status = approval_status(manager, plan_id)
+    manager.db.audit(
+        actor_s,
+        "firmware_plan_approve",
+        status["device"],
+        json.dumps({"plan": status["plan_id"], "approvals": len(status["approvers"]),
+                    "approved": status["approved"], "approval_id": status["approval_id"]}),
+    )
+    return status
+
+
+def execute_plan(manager, plan_id, *, transport=None, now=None):
+    """Dispatch an approved plan; returns unsupported while no live transport is attached.
+
+    Approval and readiness are re-read from the database at execution time, so a
+    caller cannot pass in its own approval, and a device whose readiness has since
+    changed (backup age, reachability, version) is refused.
+    """
+    status = approval_status(manager, plan_id)
+    if not status["approved"]:
+        raise ValueError("Refusing to execute an unapproved firmware plan: two independent approvals are required.")
+    _, checks, ready = readiness(manager, status["device"], status["image_id"], now=now)
+    if not ready:
+        failed = [c["label"] for c in checks if c["state"] != "pass"]
+        raise ValueError("Refusing to execute: readiness no longer passes (" + "; ".join(failed) + ").")
+    if transport is None:
+        return {
+            "status": "unsupported",
+            "executed": False,
+            "approval_id": status["approval_id"],
+            "error": "No live firmware transfer/install transport is attached.",
+            "rollback_plan": status["rollback_plan"],
+        }
+    result = transport(status)
+    manager.db.audit("system", "firmware_plan_execute", status["device"],
+                     json.dumps({"plan": status["plan_id"], "approval_id": status["approval_id"],
+                                 "status": str((result or {}).get("status") or "ok")}))
+    return {
+        "status": str((result or {}).get("status") or "ok"),
+        "executed": bool((result or {}).get("executed", True)),
+        "approval_id": status["approval_id"],
+        "detail": result,
+        "rollback_plan": status["rollback_plan"],
+    }

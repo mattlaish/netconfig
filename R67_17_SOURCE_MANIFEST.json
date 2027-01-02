@@ -36,8 +36,8 @@
     {
       "mode": "0644",
       "path": "AI_HANDOFF.md",
-      "sha256": "c79a22892cb7de23bc1e096c6b7ab6960be7832f0b167a594b621b7687c3e7c2",
-      "size": 793986
+      "sha256": "c64a2b343cf1f147aa9327c36959c9379ba47f5ef052f218d78d0f5d0dbbb215",
+      "size": 795550
     },
     {
       "mode": "0644",
@@ -317,6 +317,12 @@
     },
     {
       "mode": "0644",
+      "path": "PATCH-20270101-01.md",
+      "sha256": "75a4193fe8ce6c1064f0078b4bf50cd2f1a89351aa320250b234da8fb5e86456",
+      "size": 3279
+    },
+    {
+      "mode": "0644",
       "path": "PH6_COMPLETION.md",
       "sha256": "5bc9966ad6890093042cf98a38f96b053c806b8ba9aeb14b53944e229cddd4de",
       "size": 1763
@@ -330,14 +336,14 @@
     {
       "mode": "0644",
       "path": "PRODUCT_CAPABILITIES.json",
-      "sha256": "f58288761caa5e15c8ba8dacf115d00063abf9175304e0877294bba4d2370e64",
-      "size": 102637
+      "sha256": "d67879a4cf649a6fa81117227ebb9829f215fb4d65e162439dddb1548994004d",
+      "size": 103435
     },
     {
       "mode": "0644",
       "path": "PRODUCT_CAPABILITIES.md",
-      "sha256": "0d9f4bed7480f9d5f4287be07f6f9418edadf88fea318a5c791a0deffaf1de97",
-      "size": 57959
+      "sha256": "4146a340dbee619c414851a9e321eec9b57effb03715f5514067b8158d185a86",
+      "size": 58808
     },
     {
       "mode": "0644",
@@ -1002,8 +1008,8 @@
     {
       "mode": "0644",
       "path": "opt/netconfig/netconfig/advisories.py",
-      "sha256": "f4ae68fb14d49406a20de97aac1ac8c70300dbbd8657d9e2033854204dcdf7fb",
-      "size": 17453
+      "sha256": "b767b9c1e2bb242e775351f8192a6c9e4fcbc0b4eccb19fe954cc17dd52a0455",
+      "size": 20822
     },
     {
       "mode": "0644",
@@ -1224,8 +1230,8 @@
     {
       "mode": "0644",
       "path": "opt/netconfig/netconfig/db.py",
-      "sha256": "489bb71ea98fb063420ca6dfdc537d6d4f4bb2e11abb6c9eaad1d7dfcd5e495d",
-      "size": 163016
+      "sha256": "870e5f8f582425c1628294c8eacc48c0f04e5b9dcfa42bb410967874811b4e98",
+      "size": 163324
     },
     {
       "mode": "0644",
@@ -1290,8 +1296,8 @@
     {
       "mode": "0644",
       "path": "opt/netconfig/netconfig/dns_reconcile.py",
-      "sha256": "4769b8633a4bef00c6f05679db8334c4af9239cdad5557c6b2a1ea387b4c1856",
-      "size": 8501
+      "sha256": "ea6bed0f3e090b652b8eabe8145ba6b6b4707031fa4dd891a177be1faef975f0",
+      "size": 11307
     },
     {
       "mode": "0644",
@@ -1344,8 +1350,8 @@
     {
       "mode": "0644",
       "path": "opt/netconfig/netconfig/firmware.py",
-      "sha256": "7aa0a597345615e514365be7322b132393bb789cbad57bcc76408d532088caa7",
-      "size": 9719
+      "sha256": "a13404c2f1c2e7c8ca3f0e9084ceb26c7f7602305e9520caa6157ff4358cfa62",
+      "size": 15357
     },
     {
       "mode": "0644",
@@ -1572,8 +1578,8 @@
     {
       "mode": "0644",
       "path": "opt/netconfig/netconfig/manual_discovery.py",
-      "sha256": "b3df37923b3de123bb63bee55447eaef9fd1376e89ab832bce778e0c6a7c8fc9",
-      "size": 27817
+      "sha256": "68303bb4e737ac0716056e6f368c352a0f2de6f4f2282d3610d65de69459a284",
+      "size": 28556
     },
     {
       "mode": "0644",
@@ -1818,8 +1824,8 @@
     {
       "mode": "0644",
       "path": "opt/netconfig/netconfig/postgres_core.py",
-      "sha256": "207e7ece00183bb39db4c123e8c9e784ca35968bf592476710b4a8aebb28cf1c",
-      "size": 56679
+      "sha256": "027e8eeb1292114bad6173f8d1575314fdcd9e949f8a9ae9732d3b19afb1ed04",
+      "size": 56706
     },
     {
       "mode": "0644",
@@ -2208,8 +2214,8 @@
     {
       "mode": "0644",
       "path": "opt/netconfig/netconfig/site_readonly_ssh.py",
-      "sha256": "4273da43cf59caaec6eb7fde6509938303d3cefadb32e8f0ff2459bb3785452d",
-      "size": 5970
+      "sha256": "286d13d3e178c393dd60cf29237cf3c629e1a4c7a48206d7fb2bcbe2bad13e82",
+      "size": 10046
     },
     {
       "mode": "0644",
@@ -2490,8 +2496,8 @@
     {
       "mode": "0644",
       "path": "opt/netconfig/netconfig/web_advisories.py",
-      "sha256": "93b1e7384c8b22f81610540f03ddb8eb8d64f0be5dccdfc1c169c6985e5737e5",
-      "size": 9329
+      "sha256": "949e2cc8dcbbba2950174aec4536c141329943fb397bca28e5b6c16a585636a2",
+      "size": 11199
     },
     {
       "mode": "0644",
@@ -2568,8 +2574,8 @@
     {
       "mode": "0644",
       "path": "opt/netconfig/netconfig/web_dns_reconcile.py",
-      "sha256": "32929ecded6a46ba90033b45c042ce721e55ad92d6e08f00ebd394a9d7c4bf99",
-      "size": 5444
+      "sha256": "06db5dc389f1d8101e579e863203431352023a150a71252dda58d61119bd7ff7",
+      "size": 7532
     },
     {
       "mode": "0644",
@@ -2604,8 +2610,8 @@
     {
       "mode": "0644",
       "path": "opt/netconfig/netconfig/web_firmware.py",
-      "sha256": "0fd6bffe0328364e1989d749edccb5a54d1549c8f95a2f0d9d7ff275e8c8f17d",
-      "size": 6857
+      "sha256": "4ec014438847ebe02efaa6cfe30eaf3847e1cfd1f55db4b668db8e0e944b6d96",
+      "size": 10063
     },
     {
       "mode": "0644",
@@ -2826,8 +2832,8 @@
     {
       "mode": "0644",
       "path": "opt/netconfig/netconfig/wireless_inventory.py",
-      "sha256": "fea3d9e194dcd30e6663a1a23ce83c8bd69efb4b39a3aaeeebf9c37692328f40",
-      "size": 3813
+      "sha256": "6ae00f9c4d8503d1212027ebde02f23d207eaca60fb7c94d925e94f092452c98",
+      "size": 6627
     },
     {
       "mode": "0644",
@@ -3024,8 +3030,8 @@
     {
       "mode": "0644",
       "path": "patch.md",
-      "sha256": "8e3314aa738faa48f454acfa08095644bb1f6bda9079a716b9453a0fab323839",
-      "size": 362549
+      "sha256": "deed254e40710bc53213b9b5ec66a058f5923de309506be8e675986024c3a661",
+      "size": 364924
     },
     {
       "mode": "0644",
@@ -4062,8 +4068,8 @@
     {
       "mode": "0644",
       "path": "tests/integration/test_shared_storage_postgres_live.py",
-      "sha256": "ca2d0b5c104061e8d4ff24dc1a647506f52ee361120a311c1243d78582be9b44",
-      "size": 79415
+      "sha256": "136dd35a8ca7f7b0847b9521d9c7a191dcddc872e954562a5e85c7c97b24eeda",
+      "size": 80294
     },
     {
       "mode": "0644",
@@ -6089,6 +6095,12 @@
     },
     {
       "mode": "0644",
+      "path": "tests/test_slices_ad_v10.py",
+      "sha256": "6a5f821a8ff9faca0927d0c175c3eeee23b1cfbf68edc92312d8219f07b13fad",
+      "size": 7093
+    },
+    {
+      "mode": "0644",
       "path": "tests/test_snmp_channels.py",
       "sha256": "20a2ba7f076d3cc1be154ed380f11c63d67d5a8ea88765def0d77fb226b7285d",
       "size": 16825
@@ -6137,9 +6149,21 @@
     },
     {
       "mode": "0644",
+      "path": "tests/test_transport_adapters_v11.py",
+      "sha256": "5c53790fe82b6477034040f1b774e38140b3d1be5c05309fb2dda85a99c0b94e",
+      "size": 5853
+    },
+    {
+      "mode": "0644",
       "path": "tests/test_ui1_web_console.py",
       "sha256": "6b309c9dcb2ea9f15731d477bb87093caadeb995d2634c6975cbc0924c7833c4",
       "size": 23972
+    },
+    {
+      "mode": "0644",
+      "path": "tests/test_v12_webui_wiring.py",
+      "sha256": "598c5b6b6f3ba3d02a9d9d2b9dfe2ae8707cace28791758dccf490ea8e5ef517",
+      "size": 6674
     },
     {
       "mode": "0644",

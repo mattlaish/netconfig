@@ -1,3 +1,36 @@
+## PATCH-20270102-04 — Merge owner's v10–v12 zip into R67.17; real two-person firmware approval
+
+- Why: the owner's merged zip (`netconfig-main-r67.17-merged-20270102.zip`)
+  contains the v10–v12 part of PATCH-20270101-01 that the v9 application had
+  left out. Compared file by file with the branch: 9 source files, 3 tests and
+  `PATCH-20270101-01.md` differ; the zip keeps every branch change except one
+  lint fix in `web_firmware.py`, restored here.
+- Merged as supplied: CFG-07 `deduplicate_advisories()` / `normalize_csv_feed()`
+  and the `/advisories` CSV conversion preview; INV-06 `build_change_draft()` /
+  `record_change_draft()` and the `/dns-check` draft (proposals only, never
+  applied, audited); DSC-10 `last_rescan_status()`; SITE-05/DSC-09
+  `parse_route_summary()`, `collect_bundle()`, `check_ssh_credential()` and
+  NET-09 `poll_controller()` — injectable adapters that return `unsupported`
+  without a runner/fetcher (the real SSH login check and device command path
+  from PATCH-20270101-02 remain the wired paths). Register entries from the zip.
+- Fixed — CFG-08 approval: the zip's "dual-person" approval took the second
+  approver as a typed name (one person could approve alone), stored nothing,
+  and `execute_plan()` trusted a caller-supplied dict. Now:
+  - new shared table `firmware_plan_approvals` (one row per approver per plan,
+    UNIQUE(plan_id, approver); PostgreSQL sequence list updated);
+  - `approve_plan()` records one sign-off by the signed-in user (admin/approver,
+    not the plan creator, not twice); approved only with two different people;
+  - `execute_plan(manager, plan_id)` re-reads approvals from the database and
+    re-runs readiness, refusing if either fails; still `unsupported` without a
+    live transport; a transport run is audited;
+  - `/firmware` shows `n/2` sign-offs and offers Approve only to eligible users.
+- Fixed — `tests/test_v12_webui_wiring.py` replaced `netconfig.web_ui` in
+  `sys.modules` at import (a Python 3.11 workaround) and broke later tests; removed.
+- Tests: zip tests adapted to stored, per-session approvals (creator refused,
+  same person twice refused, one approval cannot execute, readiness re-checked).
+  The PostgreSQL native firmware test now covers stored approvals (PG tier 123 passed).
+- Source changed, so the R67.17 candidate is re-frozen and the 67.17 RPM rebuilt.
+
 ## PATCH-20270102-03 — R67.17 candidate freeze and offline 67.17 RPM
 
 - Why: the three items left open by PATCH-20270102-02 (no RPM, no freeze,

@@ -31,7 +31,7 @@ def csv_text(run):
     return buf.getvalue()
 
 
-def page(handler, query, sess, *, flash="", status=200):
+def page(handler, query, sess, *, flash="", draft=None, status=200):
     from .web import _can
     m = handler.manager
     history = dns_reconcile.runs(m)
@@ -77,8 +77,32 @@ def page(handler, query, sess, *, flash="", status=200):
             f'<td><span class="badge {_BADGE[r["state"]]}">{_e(dns_reconcile.LABELS[r["state"]])}</span></td>'
             f'<td class="muted">{_e(r["note"])}</td></tr>' for r in latest["results"])
         scope = f' and addresses seen in {_e(latest["scope"])}' if latest["scope"] else ""
-        body = (f'<div class="panel"><h2>Latest run</h2><p>{_fmt_ts(latest["created_ts"])} by {_e(latest["actor"])}: managed '
-                f'devices{scope}. {counts} <a href="/dns-check?format=csv">Download CSV</a></p>{changed}'
+        draft_form = ""
+        if _can(sess["role"], "collect"):
+            draft_form = (
+                f'<form method=post action="/dns-check" style="margin:8px 0">{handler._csrf_field()}'
+                '<input type=hidden name=action value=draft>'
+                '<div class="row"><div><label>Default domain for change draft (optional)</label>'
+                '<input name=domain maxlength=128 placeholder="hosp.local"></div>'
+                '<div style="flex:0"><label>&nbsp;</label><button class="ghost">Build change draft</button></div></div></form>'
+            )
+        draft_html = ""
+        if draft is not None:
+            drows = "".join(
+                f'<tr><td>{_e(p["action"])}</td><td>{_e(p["record_type"])}</td>'
+                f'<td><code>{_e(p["name"])}</code></td><td><code>{_e(p["value"] or "—")}</code></td>'
+                f'<td class="muted">{_e(p["reason"])}</td></tr>'
+                for p in (draft.get("proposals") or ())
+            ) or '<tr><td colspan=5 class="muted">No change proposals needed.</td></tr>'
+            draft_html = (
+                '<div class="panel"><h3>DNS change draft (not applied)</h3>'
+                f'<p class="muted">{int(draft.get("count") or 0)} proposal(s); every item requires manual approval outside NetConfig.</p>'
+                '<table><tr><th>Action</th><th>Type</th><th>Name</th><th>Value</th><th>Reason</th></tr>'
+                f'{drows}</table></div>'
+            )
+        body = (draft_html
+                + f'<div class="panel"><h2>Latest run</h2><p>{_fmt_ts(latest["created_ts"])} by {_e(latest["actor"])}: managed '
+                f'devices{scope}. {counts} <a href="/dns-check?format=csv">Download CSV</a></p>{draft_form}{changed}'
                 '<table><tr><th>Device</th><th>Address</th><th>PTR name</th><th>Result</th><th>Note</th></tr>'
                 + rows + '</table></div>')
     note = f'<div class="flash">{_e(flash)}</div>' if flash else ""
@@ -89,6 +113,14 @@ def do_run(handler, form, sess):
     from .web import _can
     if not _can(sess["role"], "collect"):
         return handler._send(handler._page("DNS check", '<div class="err">Not permitted.</div>', sess), 403)
+    if (form.get("action") or [""])[0].strip() == "draft":
+        history = dns_reconcile.runs(handler.manager, limit=1)
+        if not history:
+            return page(handler, {}, sess, flash="No DNS check has been run.", status=400)
+        domain = (form.get("domain") or [""])[0].strip()
+        draft = dns_reconcile.record_change_draft(handler.manager, sess["username"], history[0]["results"], domain=domain)
+        return page(handler, {}, sess, draft=draft,
+                    flash=f"Built reviewable change draft ({draft['count']} proposal(s), not applied).")
     cidr = (form.get("cidr") or [""])[0].strip()
     try:
         dns_reconcile.run(handler.manager, sess["username"], cidr)

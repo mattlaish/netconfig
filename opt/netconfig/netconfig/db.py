@@ -1263,6 +1263,11 @@ CREATE TABLE IF NOT EXISTS firmware_plans (
     checks TEXT NOT NULL DEFAULT '[]'
 );
 CREATE INDEX IF NOT EXISTS idx_firmware_plans_device ON firmware_plans(device, created_ts);
+-- CFG-08 two-person approval: one row per signed-in approver per plan.
+CREATE TABLE IF NOT EXISTS firmware_plan_approvals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, plan_id INTEGER NOT NULL, approver TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT '', approved_ts REAL NOT NULL, UNIQUE(plan_id, approver)
+);
 -- CFG-07 imported vendor advisories (CVE) and end-of-support dates, with their source.
 CREATE TABLE IF NOT EXISTS advisory_sources (
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, source_url TEXT NOT NULL DEFAULT '',
