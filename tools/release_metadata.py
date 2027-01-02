@@ -8,12 +8,12 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASE = "67.16"
-VERSION = "2.0.0-67.16"
+RELEASE = "67.17"
+VERSION = "2.0.0-67.17"
 SCHEMA = "mc11-topology-change-planning-1"
 EXCLUDE_NAMES = {
     "SBOM.spdx.json", "RELEASE_MANIFEST.json", "RELEASE_MANIFEST_SHA256.txt",
-    "R67_SOURCE_MANIFEST.json", "R67_2_SOURCE_MANIFEST.json", "SHA256SUMS", "ARTIFACT_MANIFEST.json",
+    "R67_SOURCE_MANIFEST.json", "R67_2_SOURCE_MANIFEST.json", "R67_17_SOURCE_MANIFEST.json", "SHA256SUMS", "ARTIFACT_MANIFEST.json",
     "source-manifest.sha256",
 }
 EXCLUDE_PARTS = {".git", ".pytest_cache", ".mypy_cache", ".ruff_cache", "__pycache__", "dist", "build", "RPMS", "SRPMS", "SOURCES", "SPECS", "BUILD", "BUILDROOT"}
@@ -106,14 +106,22 @@ def build_release_manifest(sbom):
         "version": "2.0.0",
         "current_release": RELEASE,
         "current_package": VERSION,
-        "current_slice": "R67.16 Compact Devices and Combined Topology Corrective RPM",
-        "base_track": "Corrective packaging on R67.15; frozen MC-11 feature lineage",
+        "current_slice": "R67.17 Consolidated Corrective Source Release",
+        "base_track": "Corrective release identity on R67.16 for all later source; frozen MC-11 feature lineage",
         "status": "IMPLEMENTED_TESTING_DEFERRED",
         "schema_revision": SCHEMA,
         "feature_freeze": True,
         "mc12_defined": False,
         "monitoring_correlation_lineage": "CLOSED at R59/MC-11; do not create MC-12",
-        "authority_boundary": "Feature lineage remains frozen. R67.16 packages compact device cards and Combined topology/FortiGate route corrections, preserving R67.15 seven-day detail, thirty UTC+8-calendar-day daily summaries, bounded compaction and offline rebuild tooling. It preserves prior topology, security, Devices/Traffic and operator workflow repairs. No live deployment or release promotion is claimed.",
+        "authority_boundary": "Feature lineage remains frozen. R67.17 gives one release identity to all source changed after the 67.16 RPM (PARITY and capability slices recorded in PRODUCT_CAPABILITIES and patch.md, plus qualification-harness and Q-1 source-gate repairs); no 67.17 RPM has been built or live-qualified. R67.16 packaged compact device cards and Combined topology/FortiGate route corrections, preserving R67.15 seven-day detail, thirty UTC+8-calendar-day daily summaries, bounded compaction and offline rebuild tooling. It preserves prior topology, security, Devices/Traffic and operator workflow repairs. No live deployment or release promotion is claimed.",
+        "r67_17": {
+            "date": "2027-01-02",
+            "reason": "Shipped source changed after the 67.16 RPM; package release advances",
+            "qualification_runner": "qualification/r67_17_runner.py",
+            "source_gates": "Q-1 source gates PASS; Q2 bounded regression 6,353 passed / 0 failed; PostgreSQL integration tier 123 passed",
+            "rpm_built": False,
+            "live_qualification": "NOT_RUN: all 12 LIVE_RC gates",
+        },
         "source_update": {
             "date": "2026-12-07",
             "monitoring_history": {"detail_days": 7, "daily_calendar_days": 30, "timezone": "UTC+8"},
@@ -192,6 +200,7 @@ def build_release_manifest(sbom):
             "changes_invalidate_prior_rc_evidence": True,
             "all_required_live_rc_gates_required": True,
             "r67_2_cannot_promote_released": True,
+            "r67_17_cannot_promote_released": True,
         },
         "sbom": {
             "artifact": "SBOM.spdx.json",

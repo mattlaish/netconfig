@@ -1,3 +1,34 @@
+## PATCH-20270102-02 — Release identity 2.0.0-67.17 and R67.17 qualification runner
+
+- Why: shipped source changed after the 67.16 RPM (77 commits: recorded
+  capability/PARITY slices, v7/v9, DSC-09/SITE-05, harness and Q-1 repairs), so
+  by the project rule the package release advances. R68 is reserved for the
+  production release decision, so the corrective RC line continues at 67.17.
+- Identity: `packaging/netconfig.spec` `Release: 67.17` with changelog entry;
+  `tools/release_metadata.py` release, slice, authority boundary and an `r67_17`
+  record (RPM not built, LIVE_RC NOT_RUN); installer usage line; regenerated
+  `RELEASE_MANIFEST.json`, `RELEASE_MANIFEST_SHA256.txt`, `SBOM.spdx.json`.
+- Runner: `qualification/r67_17_runner.py` and `packaging/r67_17-qualify.sh`
+  (mode 100755), same fixed 12-gate LIVE_RC matrix and evidence rules as R67.2,
+  bound to 67.17; upgrade hook `r67_16-r67_17-upgrade`. Its identity gate
+  (R67.17-BASE-001) passes. The Q2/R60–R67.2 runners still check their own
+  historical releases by design; they were not changed.
+- Local run of the R67.17 runner (`--include-local`): 7/7 local gates PASS
+  (identity, focused, full bounded regression, MC-11, metadata, offline RPM
+  builder tests, hygiene); 12 LIVE_RC BLOCKED_ENVIRONMENT (not requested, no
+  live environment).
+- Tests: new `tests/test_r67_17_release_identity.py` (identity sync, runner
+  matrix, local baseline PASS without release claim, live gate not a PASS,
+  harness summary parsing, regression budgets, child-process source path,
+  executable/CI contract). Repo hygiene lists the new executables; CI compiles
+  and mode-checks them.
+- Documents: the single "Canonical project state" line is replaced in the 54
+  documents that carried it (tests require it in 18); ROADMAP has an R67.17
+  entry. 67.16 remains the last packaged RPM.
+- Not done: no RPM build (no rpmbuild here; CI builds it), no candidate freeze /
+  `R67_17_SOURCE_MANIFEST.json`, no live gate; status stays
+  IMPLEMENTED_TESTING_DEFERRED, production NO-GO.
+
 ## PATCH-20270102-01 — Qualification harness and Q-1 source gate repairs
 
 - Why: running every source-level gate (Q-1, Q2 and the R60–R67.2 runners
@@ -3637,7 +3668,7 @@ Generated manifests, SBOM and artifact hashes remain pending regeneration for th
 Additional completed local checks: legacy selftest **ALL PASS** (including Application-only isolation and System-only regression), six changed runtime modules compile, and the existing canonical-state, compound-statement and PH-1 structure checks **3/3 PASS**. Selftest uses the same fail-closed Windows PTY import harness; this is not live SSH evidence.
 
 <!-- documentation-sync: 2026-11-05 -->
-> **Canonical project state — 2026-12-02:** **CURRENT IMPLEMENTATION BASELINE** = **Release 67.16 / Compact Devices and Combined Topology Corrective RPM** (`2.0.0-67.16`, `IMPLEMENTED_TESTING_DEFERRED`). Release 67.16 packages compact device cards, connected networks in Combined device details, always-visible resolved Combined next-hop lines and FortiGate VRF/static-route parser repairs. It preserves Release 67.15 seven-day detail / thirty UTC+8-calendar-day daily monitoring history and prior security, Traffic and workflow repairs. **MC-11 Topology-Aware Change Planning** remains the final feature slice; **NI-7 L3/VRF Path & Route Dependency Intelligence** and schema `mc11-topology-change-planning-1` remain. **Do not create MC-12.** Offline artifact checks do not replace live AlmaLinux/device qualification or promote production status. Git stays user-managed.
+> **Canonical project state — 2027-01-02:** **CURRENT IMPLEMENTATION BASELINE** = **Release 67.17 / Consolidated Corrective Source Release** (`2.0.0-67.17`, `IMPLEMENTED_TESTING_DEFERRED`). Release 67.17 gives one release identity to all source changed after the 67.16 RPM (recorded capability and PARITY slices plus qualification-harness and Q-1 source-gate repairs) and adds the R67.17 qualification runner; no 67.17 RPM has been built. Release 67.16 remains the last packaged RPM (compact device cards, Combined topology and FortiGate route repairs). **MC-11 Topology-Aware Change Planning** remains the final feature slice; **NI-7 L3/VRF Path & Route Dependency Intelligence** and schema `mc11-topology-change-planning-1` remain. **Do not create MC-12.** Offline artifact checks do not replace live AlmaLinux/device qualification or promote production status. Git stays user-managed.
 
 > **Document applicability:** this document is maintained against [ROADMAP.md](ROADMAP.md) and [AI_HANDOFF.md](AI_HANDOFF.md). Older release-numbered sections, test counts, fingerprints and Current/Next pointers below are historical unless explicitly restated in this 2026-10-13 update.
 

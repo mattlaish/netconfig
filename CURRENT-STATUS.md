@@ -1,3 +1,9 @@
+# 2027-01-02 — Release identity 2.0.0-67.17 (IMPLEMENTED_TESTING_DEFERRED / NO-GO)
+
+See `patch.md` `PATCH-20270102-02`. All source after the 67.16 RPM now carries
+release 67.17; `qualification/r67_17_runner.py` is the current-release runner
+(identity gate PASS). No 67.17 RPM built; all 12 LIVE_RC gates NOT_RUN.
+
 # 2026-12-28 — DSC-04 fixes, inventory/web hygiene & DSC-05..DSC-10 (PARTIAL / NO-GO)
 
 See `patch.md` `PATCH-20261228-01` and `AI_HANDOFF.md` top entry.

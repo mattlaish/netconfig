@@ -1,6 +1,6 @@
 Name:           netconfig
 Version:        2.0.0
-Release:        67.16%{?dist}
+Release:        67.17%{?dist}
 Summary:        Network configuration and security operations console
 License:        Proprietary
 BuildArch:      noarch
@@ -115,6 +115,12 @@ exit 0
 %dir %attr(0755,root,root) %{_sysconfdir}/netconfig/http.d
 
 %changelog
+* Sat Jan 02 2027 NetConfig Maintainers <noreply@netconfig.invalid> - 2.0.0-67.17
+- Consolidated corrective source release for all source changed after 67.16.
+- Repair qualification full-regression budgets, summary parsing and child-process source path.
+- Q-1 ruff and mypy gates clean; no intended runtime behaviour change from lint repairs.
+- Add the R67.17 qualification runner; live AlmaLinux, PostgreSQL and device qualification remain deferred.
+
 * Wed Dec 02 2026 OpenAI <noreply@openai.com> - 2.0.0-67.16
 - Compact Devices cards with accessible floating details.
 - Move Combined connected subnets to device details and preserve next-hop lines.
