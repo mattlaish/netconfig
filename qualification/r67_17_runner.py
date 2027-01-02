@@ -59,8 +59,18 @@ def sha256(path):
 
 
 def candidate_fingerprint():
+    """Bind evidence to the frozen source manifest, and say when the tree drifted from it."""
     manifest = ROOT / "R67_17_SOURCE_MANIFEST.json"
     if manifest.is_file():
+        sys.path.insert(0, str(ROOT / "tools"))
+        try:
+            import freeze_candidate
+            problems = freeze_candidate.drift(ROOT)
+        finally:
+            sys.path.pop(0)
+        if problems:
+            return {"kind": "R67_17_SOURCE_MANIFEST_DRIFT", "sha256": sha256(manifest),
+                    "drift": problems[:20], "drift_count": len(problems)}
         return {"kind": "R67_17_SOURCE_MANIFEST_SHA256", "sha256": sha256(manifest)}
     # Before final freeze, bind evidence to the critical release metadata rather
     # than pretending that an unfinished source manifest exists.
@@ -210,6 +220,13 @@ def gate_result(gate, env, out, hook_dir, include_local, live):
         if not env["live_rc_opt_in"]:
             result["status"] = BLOCKED
             result["reason"] = "NETCONFIG_R67_17_LIVE_RC=1 not set"
+            return result
+        fingerprint = candidate_fingerprint()
+        if fingerprint["kind"] != "R67_17_SOURCE_MANIFEST_SHA256":
+            # Live evidence counts only against one frozen, unchanged candidate.
+            result["status"] = BLOCKED
+            result["reason"] = ("candidate not frozen" if fingerprint["kind"].startswith("PRE_FREEZE")
+                                else "source drifted from the frozen candidate manifest")
             return result
         hook = hook_dir / f"{gate.hook_name}.sh" if hook_dir else None
         if not hook or not hook.is_file():

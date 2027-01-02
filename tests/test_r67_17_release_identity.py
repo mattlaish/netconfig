@@ -25,7 +25,8 @@ def test_r67_17_release_identity_is_synchronized():
     assert "- 2.0.0-67.17\n" in spec.split("%changelog", 1)[1].split("\n\n", 1)[0] + "\n"
     manifest = json.loads((ROOT / "RELEASE_MANIFEST.json").read_text())
     assert manifest["current_package"] == "2.0.0-67.17"
-    assert manifest["r67_17"]["rpm_built"] is False
+    assert manifest["r67_17"]["rpm_built"] is True
+    assert manifest["r67_17"]["live_qualification"].startswith("NOT_RUN")
     assert manifest["release_promotion"] == "NOT_PERFORMED"
     assert "netconfig-2.0.0-67.17.el10.noarch.rpm" in (ROOT / "packaging/install-rpm.sh").read_text()
     assert "r67.17" in (ROOT / "ROADMAP.md").read_text().lower()
@@ -101,3 +102,33 @@ def test_r67_17_executable_hygiene_and_ci_contract():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text()
     assert "test -x qualification/r67_17_runner.py" in workflow
     assert "qualification/r67_17_runner.py" in workflow.split("python -m py_compile", 1)[1]
+
+
+def test_candidate_freeze_manifest_detects_every_kind_of_drift(tmp_path):
+    freeze = _load(ROOT / "tools/freeze_candidate.py", "freeze_candidate_test")
+    (tmp_path / "a.txt").write_text("one")
+    (tmp_path / "b.txt").write_text("two")
+    (tmp_path / freeze.MANIFEST_NAME).write_text(json.dumps(freeze.build(tmp_path)))
+    assert freeze.drift(tmp_path) == []
+    (tmp_path / "a.txt").write_text("changed")
+    (tmp_path / "b.txt").unlink()
+    (tmp_path / "c.txt").write_text("new")
+    assert freeze.drift(tmp_path) == ["removed b.txt", "added c.txt", "changed a.txt"]
+    assert freeze.drift(tmp_path / "missing") == ["manifest absent"]
+
+
+def test_r67_17_live_gate_refuses_unfrozen_or_drifted_candidate(tmp_path):
+    mod = _load(RUNNER, "r67_17_runner_live_test")
+    gate = next(g for g in mod.GATES if g.gate_id == "R67.17-RC-012")
+    hooks = tmp_path / "hooks"
+    hooks.mkdir()
+    hook = hooks / f"{gate.hook_name}.sh"
+    hook.write_text("#!/bin/sh\nexit 0\n")
+    hook.chmod(0o755)
+    env = {"tools": {}, "live_rc_opt_in": True}
+    for kind, reason in (("PRE_FREEZE_CRITICAL_METADATA_SHA256", "candidate not frozen"),
+                         ("R67_17_SOURCE_MANIFEST_DRIFT", "source drifted from the frozen candidate manifest")):
+        mod.candidate_fingerprint = lambda kind=kind: {"kind": kind, "sha256": "0" * 64}
+        result = mod.gate_result(gate, env, tmp_path, hooks, False, True)
+        assert result["status"] == "BLOCKED_ENVIRONMENT"
+        assert result["reason"] == reason

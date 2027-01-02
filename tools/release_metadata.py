@@ -27,12 +27,12 @@ def digest(path: Path, algorithm: str) -> str:
     return h.hexdigest()
 
 
-def source_files():
+def source_files(root: Path = ROOT):
     result = []
     # Sort by the POSIX relative path: Path ordering is case-insensitive on Windows,
     # which made Windows-generated metadata fail the drift check on Linux.
-    for path in sorted(ROOT.rglob("*"), key=lambda p: p.relative_to(ROOT).as_posix()):
-        if not path.is_file() or any(part in EXCLUDE_PARTS for part in path.parts):
+    for path in sorted(root.rglob("*"), key=lambda p: p.relative_to(root).as_posix()):
+        if not path.is_file() or any(part in EXCLUDE_PARTS for part in path.relative_to(root).parts):
             continue
         if path.name in EXCLUDE_NAMES or path.suffix in {".pyc", ".rpm"}:
             continue
@@ -113,14 +113,16 @@ def build_release_manifest(sbom):
         "feature_freeze": True,
         "mc12_defined": False,
         "monitoring_correlation_lineage": "CLOSED at R59/MC-11; do not create MC-12",
-        "authority_boundary": "Feature lineage remains frozen. R67.17 gives one release identity to all source changed after the 67.16 RPM (PARITY and capability slices recorded in PRODUCT_CAPABILITIES and patch.md, plus qualification-harness and Q-1 source-gate repairs); no 67.17 RPM has been built or live-qualified. R67.16 packaged compact device cards and Combined topology/FortiGate route corrections, preserving R67.15 seven-day detail, thirty UTC+8-calendar-day daily summaries, bounded compaction and offline rebuild tooling. It preserves prior topology, security, Devices/Traffic and operator workflow repairs. No live deployment or release promotion is claimed.",
+        "authority_boundary": "Feature lineage remains frozen. R67.17 gives one release identity to all source changed after the 67.16 RPM (PARITY and capability slices recorded in PRODUCT_CAPABILITIES and patch.md, plus qualification-harness and Q-1 source-gate repairs); packaged as an unsigned offline RPM from the stdlib builder, candidate frozen in R67_17_SOURCE_MANIFEST.json, not live-qualified. R67.16 packaged compact device cards and Combined topology/FortiGate route corrections, preserving R67.15 seven-day detail, thirty UTC+8-calendar-day daily summaries, bounded compaction and offline rebuild tooling. It preserves prior topology, security, Devices/Traffic and operator workflow repairs. No live deployment or release promotion is claimed.",
         "r67_17": {
             "date": "2027-01-02",
             "reason": "Shipped source changed after the 67.16 RPM; package release advances",
             "qualification_runner": "qualification/r67_17_runner.py",
             "source_gates": "Q-1 source gates PASS; Q2 bounded regression 6,353 passed / 0 failed; PostgreSQL integration tier 123 passed",
-            "rpm_built": False,
-            "live_qualification": "NOT_RUN: all 12 LIVE_RC gates",
+            "rpm_built": True,
+            "rpm_builder": "unsigned stdlib offline builder (tools/rpm-builder); repeat builds byte-identical and verifier PASS; artifact SHA-256 recorded outside source in dist/ to avoid a source/artifact hash cycle",
+            "candidate_manifest": "R67_17_SOURCE_MANIFEST.json (tools/freeze_candidate.py); live gates refused on drift",
+            "live_qualification": "NOT_RUN: all 12 LIVE_RC gates and live AlmaLinux DNF/systemd/SELinux install",
         },
         "source_update": {
             "date": "2026-12-07",

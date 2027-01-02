@@ -2,7 +2,9 @@
 
 See `patch.md` `PATCH-20270102-02`. All source after the 67.16 RPM now carries
 release 67.17; `qualification/r67_17_runner.py` is the current-release runner
-(identity gate PASS). No 67.17 RPM built; all 12 LIVE_RC gates NOT_RUN.
+(identity gate PASS). Candidate frozen in `R67_17_SOURCE_MANIFEST.json`;
+unsigned offline 67.17 RPM built and verified (PATCH-20270102-03). All 12
+LIVE_RC gates NOT_RUN.
 
 # 2026-12-28 — DSC-04 fixes, inventory/web hygiene & DSC-05..DSC-10 (PARTIAL / NO-GO)
 

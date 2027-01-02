@@ -73,6 +73,7 @@ REQUIRED_EXECUTABLES = (
     "tools/rpm-builder/rpm_builder.py",
     "tools/rpm-builder/verify_rpm.py",
     "tools/release_metadata.py",
+    "tools/freeze_candidate.py",
 )
 
 

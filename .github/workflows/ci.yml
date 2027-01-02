@@ -117,7 +117,7 @@ jobs:
           test -x qualification/r67_17_runner.py
           test -x packaging/bootstrap-postgres-core.sh
           python -m compileall -q opt/netconfig/netconfig
-          python -m py_compile qualification/q2_runner.py qualification/r60_runner.py qualification/r61_runner.py qualification/r61_benchmark.py qualification/r62_runner.py qualification/r63_runner.py qualification/r64_runner.py qualification/r65_runner.py qualification/r66_runner.py qualification/r67_runner.py qualification/r67_1_runner.py qualification/r67_2_runner.py qualification/r67_17_runner.py qualification/run_bounded_regression.py tools/release_metadata.py
+          python -m py_compile qualification/q2_runner.py qualification/r60_runner.py qualification/r61_runner.py qualification/r61_benchmark.py qualification/r62_runner.py qualification/r63_runner.py qualification/r64_runner.py qualification/r65_runner.py qualification/r66_runner.py qualification/r67_runner.py qualification/r67_1_runner.py qualification/r67_2_runner.py qualification/r67_17_runner.py qualification/run_bounded_regression.py tools/release_metadata.py tools/freeze_candidate.py
       - name: Q2 qualification harness gates
         run: ./packaging/q2-source-gates.sh
       - name: Verify release manifest and source SBOM
